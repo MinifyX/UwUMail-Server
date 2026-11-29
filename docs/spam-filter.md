@@ -594,6 +594,10 @@ report = false  # report spam and not-spam
 url = "https://spamnet.minifyx.de"
 ```
 
+The hub is reached over https only. Its name may resolve to an address in the local network, for a
+hub in the same house; loopback and link-local addresses are refused, and redirects are not
+followed.
+
 The first time either switch is on, the server registers with the hub and keeps the key it gets
 sealed in the database. Registration sends the server's host name and `UwUMail <version>`, nothing
 else; the host name names the server and its domain, and the version tells the hub which release

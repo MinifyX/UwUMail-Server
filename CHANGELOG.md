@@ -3,6 +3,13 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.39.1
+
+- Spam-Netz: a hub in the server's own network is reached. Where the hub's name resolves to a local
+  address, as it does behind split DNS, fetching and reporting failed with "the link does not lead
+  to a public address". Requests to the hub may now go to private addresses as well, still over
+  https only and without following redirects; loopback and link-local stay refused.
+
 ## 0.39.0
 
 - Spam filter: a clear sign decides again. A sending server on Spamhaus ZEN or a link on Spamhaus
