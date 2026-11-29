@@ -25,6 +25,7 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   login.
 - Dependencies: lettre 0.11.24, url 2.5.9 and curve25519-dalek 5.1.0, which close advisories in how
   addresses and URLs are read and in the AVX-512 arithmetic (RUSTSEC-2026-0560 to -0565, -0592, -0620).
+- Container image: newer distroless base (Debian 13.8) with the fixed libzstd (CVE-2026-124851).
 
 ## 0.38.2
 
