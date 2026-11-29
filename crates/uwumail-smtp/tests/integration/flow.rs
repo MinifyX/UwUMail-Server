@@ -1337,7 +1337,9 @@ async fn wait_until_learned(server: &TestServer, account: Option<i64>, expected:
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_bayes_filter_learns_and_a_person_can_see_it_differently() {
-    let a = spam_test_server_for(&["mini", "leni"], SpamConfig::default(), None).await;
+    // The test sender has no SPF and no reverse name, so greylisting is set above what that costs.
+    let config = SpamConfig { greylist_score: 4.0, ..SpamConfig::default() };
+    let a = spam_test_server_for(&["mini", "leni"], config, None).await;
     let offer = |n: u32| {
         format!(
             "From: deals@shop.test\r\nSubject: Gratis Gewinnspiel {n}\r\n\r\nJetzt gratis teilnehmen und Luxusuhren gewinnen, nur heute {n}\r\n"
@@ -1374,6 +1376,51 @@ async fn the_bayes_filter_learns_and_a_person_can_see_it_differently() {
     let inbox = a.inbox("mini@a.test").await;
     let school_mail = inbox.iter().find(|email| email.subject.contains("998")).expect("in the inbox");
     assert!(a.raw(school_mail).await.contains("BAYES_HAM"));
+}
+
+/// Mail the old weights let in is looked at once more after the update: a listed link is junk now,
+/// whatever was learned about the sender. A second run finds nothing left to do.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_look_back_moves_what_is_junk_by_the_new_weights_once() {
+    let a = spam_test_server(SpamConfig::default(), None).await;
+    let store = a.smtp.store();
+    let account = store.account("mini@a.test").await.unwrap().unwrap().id;
+    let hit = |rule: &str, points: f32| uwumail_store::SpamLogHit { rule: rule.into(), points, detail: None };
+    for (subject, hits) in [
+        ("Listed", vec![hit("URIBL_BLACK", 4.0), hit("KNOWN_GOOD_SENDER", -2.5), hit("BAYES_HAM", -3.0)]),
+        ("Plain", vec![hit("NO_REVERSE_DNS", 1.0)]),
+    ] {
+        let request = IngestRequest {
+            account_id: account,
+            raw: format!("From: news@sender.test\r\nSubject: {subject}\r\n\r\nHello\r\n").into_bytes(),
+            mailboxes: vec![MailboxTarget::Role(MailboxRole::Inbox)],
+            keywords: vec![],
+            received_at: None,
+        };
+        let stored = store.ingest(request).await.unwrap();
+        let entry = uwumail_store::NewSpamLogEntry {
+            smtp_id: subject.into(),
+            action: "delivered".into(),
+            envelope_from: "news@sender.test".into(),
+            header_from: "News <news@sender.test>".into(),
+            client_ip: "192.0.2.7".into(),
+            hits,
+            blob_hash: Some(stored.blob.to_string()),
+            recipients: vec![uwumail_store::SpamLogRecipient {
+                address: "mini@a.test".into(),
+                action: "delivered".into(),
+                mailbox: Some("inbox".into()),
+            }],
+            ..Default::default()
+        };
+        store.add_spam_log(entry).await.unwrap();
+    }
+
+    uwumail_smtp::run_recheck(a.smtp.clone()).await;
+    let junk = a.mailbox("mini@a.test", MailboxRole::Junk).await;
+    assert_eq!(junk.iter().map(|email| email.subject.as_str()).collect::<Vec<_>>(), ["Listed"]);
+    assert_eq!(a.inbox("mini@a.test").await.len(), 1, "mail without a strong sign stays");
+    assert_eq!(store.setting("spam.recheck").await.unwrap(), None, "done for good");
 }
 
 fn list_entry(scope: ListScope, list: SenderList, value: &str) -> NewSenderListEntry {

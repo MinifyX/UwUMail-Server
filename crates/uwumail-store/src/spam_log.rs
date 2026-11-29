@@ -148,6 +148,19 @@ pub struct SpamLogFilter {
     pub limit: usize,
 }
 
+/// A message the filter let into an inbox and that still lies there, with what the filter found.
+#[derive(Debug, Clone)]
+pub struct DeliveredEmail {
+    pub email_id: i64,
+    pub account_id: i64,
+    pub hits: Vec<SpamLogHit>,
+    pub envelope_from: String,
+    pub header_from: String,
+    pub client_ip: String,
+    pub reverse_name: Option<String>,
+    pub recipients: Vec<SpamLogRecipient>,
+}
+
 fn json_of<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "[]".into())
 }
@@ -254,6 +267,47 @@ impl Store {
             Ok(found)
         })
         .await
+    }
+
+    /// What was delivered untouched in the last `since_secs` and is still in an inbox, unless its
+    /// owner said it is not spam.
+    ///
+    /// shortcut: matched by content alone, so a byte-identical copy in another account's inbox
+    /// comes along with the hits of this delivery; match by recipient if this ever runs regularly.
+    pub async fn delivered_in_inboxes(&self, since_secs: i64) -> Result<Vec<DeliveredEmail>> {
+        self.read(move |conn| {
+            let mut statement = conn.prepare(
+                "SELECT e.id, e.account_id, l.hits, l.envelope_from, l.header_from, l.client_ip, l.reverse_name,
+                        l.recipients
+                 FROM spam_log l JOIN emails e ON e.blob_hash = l.blob_hash
+                 WHERE l.action = 'delivered' AND l.at >= ?1
+                   AND EXISTS (SELECT 1 FROM email_mailboxes em JOIN mailboxes m ON m.id = em.mailbox_id
+                               WHERE em.email_id = e.id AND m.role = 'inbox')
+                   AND NOT EXISTS (SELECT 1 FROM email_keywords k
+                                   WHERE k.email_id = e.id AND k.keyword = '$notjunk')",
+            )?;
+            let found = statement
+                .query_map(params![now() - since_secs], |row| {
+                    Ok(DeliveredEmail {
+                        email_id: row.get(0)?,
+                        account_id: row.get(1)?,
+                        hits: from_json(&row.get::<_, String>(2)?),
+                        envelope_from: row.get(3)?,
+                        header_from: row.get(4)?,
+                        client_ip: row.get(5)?,
+                        reverse_name: row.get(6)?,
+                        recipients: from_json(&row.get::<_, String>(7)?),
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(found)
+        })
+        .await
+    }
+
+    /// Counts these emails as junk for whoever sent them, as if their owner had marked them.
+    pub async fn count_as_junk(&self, email_ids: Vec<i64>) -> Result<()> {
+        self.write(move |tx| email_ids.iter().try_for_each(|&id| crate::spam::rebook_verdict(tx, id, true))).await
     }
 
     /// How many entries there are, and the oldest one's time, for the page to say what it covers.

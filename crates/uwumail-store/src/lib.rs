@@ -258,8 +258,8 @@ pub use spam::{
     SpamLimits,
 };
 pub use spam_log::{
-    FetchedVerdicts, NewSpamLogEntry, SPAM_LOG_MAX_ROWS, SpamAction, SpamLogEntry, SpamLogFilter, SpamLogHit,
-    SpamLogRecipient,
+    DeliveredEmail, FetchedVerdicts, NewSpamLogEntry, SPAM_LOG_MAX_ROWS, SpamAction, SpamLogEntry, SpamLogFilter,
+    SpamLogHit, SpamLogRecipient,
 };
 pub use spamnet::{
     SPAMNET_FEATURES_DAYS, SPAMNET_QUEUE_DAYS, SpamNetEntry, SpamNetFeatures, SpamNetRemoved, SpamNetReport,

@@ -41,13 +41,13 @@ pub(crate) static URI_LISTS: [UriList; 2] = [
     UriList {
         name: "SURBL",
         zone: "multi.surbl.org",
-        bits: &[(8, "SURBL_PH", 6.0), (16, "SURBL_MW", 6.0), (64, "SURBL_ABUSE", 4.0), (128, "SURBL_CR", 2.0)],
+        bits: &[(8, "SURBL_PH", 6.0), (16, "SURBL_MW", 6.0), (64, "SURBL_ABUSE", 5.0), (128, "SURBL_CR", 2.0)],
         warned: AtomicBool::new(false),
     },
     UriList {
         name: "URIBL",
         zone: "multi.uribl.com",
-        bits: &[(2, "URIBL_BLACK", 4.0), (8, "URIBL_RED", 1.0), (4, "URIBL_GREY", 0.5)],
+        bits: &[(2, "URIBL_BLACK", 5.0), (8, "URIBL_RED", 1.0), (4, "URIBL_GREY", 0.5)],
         warned: AtomicBool::new(false),
     },
 ];

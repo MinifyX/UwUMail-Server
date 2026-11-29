@@ -121,6 +121,8 @@ pub async fn run(
     tasks.spawn(uwumail_smtp::run_queue(smtp.clone(), shutdown_rx.clone()));
     tasks.spawn(uwumail_smtp::run_exempt_resolver(smtp.clone(), shutdown_rx.clone()));
     tasks.spawn(uwumail_smtp::run_learning(smtp.clone(), shutdown_rx.clone()));
+    // Once after the update to 0.39.0: mail the old spam weights let through (docs/spam-filter.md).
+    tokio::spawn(uwumail_smtp::run_recheck(smtp.clone()));
     tasks.spawn(uwumail_smtp::run_list_updates(smtp.clone(), shutdown_rx.clone()));
     // A message's remote pictures, fetched here instead of by the reader; through a VPN when one is set.
     // The admin panel changes it while the server runs, and may send update checks and fetching there too.

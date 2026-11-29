@@ -32,7 +32,7 @@ pub const PROVIDER_DMARC_FAIL: f32 = 2.5;
 /// Nothing vouches for the message: no signature of ours held, and the provider says nothing.
 pub const FETCHED_NO_AUTH: f32 = 1.0;
 /// It lay in the provider's junk folder.
-pub const PROVIDER_JUNK: f32 = 2.5;
+pub const PROVIDER_JUNK: f32 = 4.0;
 /// The provider marked it as spam in the headers.
 pub const PROVIDER_SPAM_FLAG: f32 = 2.0;
 /// The fetched address is in neither `To` nor `Cc`.
@@ -439,7 +439,7 @@ mod tests {
     }
 
     #[test]
-    fn the_junk_folder_and_a_spam_flag_add_points_but_do_not_decide() {
+    fn the_junk_folder_or_a_spam_flag_alone_does_not_decide() {
         let raw = message("X-Spam-Flag: YES\r\nTo: mini@icloud.example");
         let prov = read(&mailbox(), true, &raw);
         let rules = prov.rules(false, true);
@@ -447,7 +447,8 @@ mod tests {
         let names: Vec<&str> = rules.iter().map(|(rule, _, _)| *rule).collect();
         assert!(names.contains(&"PROVIDER_JUNK") && names.contains(&"PROVIDER_SPAM_FLAG"));
         let bar = crate::config::SpamConfig::default().junk_score;
-        assert!(points < bar, "the provider's verdict alone does not fill the bar");
+        assert!(PROVIDER_JUNK < bar, "one sign from the provider does not fill the bar");
+        assert!(points >= bar, "a provider that says it twice is believed");
     }
 
     #[test]
