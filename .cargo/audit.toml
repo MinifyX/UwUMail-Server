@@ -12,4 +12,12 @@ ignore = [
     # size; fixed only in zip 9 as well. The same holds: nothing here calls `extract` (security
     # audit 2026-11 M-19).
     "RUSTSEC-2026-0429",
+    # zip 8 again, fixed only in zip 9: AES entries without their authentication code, `extract`
+    # through symlink targets, the legacy Shrink/Reduce/Implode decoders and `ZipStreamReader`.
+    # mail-auth builds zip with deflate alone (no `aes-crypto`, no `legacy-zip`) and reads reports
+    # with `ZipArchive::new` over memory; nothing extracts or streams.
+    "RUSTSEC-2026-0545",
+    "RUSTSEC-2026-0546",
+    "RUSTSEC-2026-0547",
+    "RUSTSEC-2026-0548",
 ]

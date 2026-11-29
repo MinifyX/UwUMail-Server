@@ -75,7 +75,11 @@ const fn regional(
 /// The brands that are checked. Real domains are product data here, not examples.
 pub const BRANDS: &[Brand] = &[
     brand(&["PayPal"], &["paypal"], &["paypal-communication.com", "paypal-community.com", "paypalobjects.com"]),
-    brand(&["Amazon", "Amazon Prime"], &["amazon"], &["amazonses.com", "amazonaws.com", "primevideo.com"]),
+    brand(
+        &["Amazon", "Amazon Prime"],
+        &["amazon"],
+        &["amazonses.com", "amazonaws.com", "primevideo.com", "amazonmusic.com"],
+    ),
     common(&["Apple", "Apple ID", "iCloud", "App Store", "iTunes"], &["apple", "icloud"], &["me.com", "mac.com"]),
     brand(
         &["Microsoft", "Microsoft 365", "Office 365", "Outlook", "OneDrive", "SharePoint", "Microsoft Teams"],
@@ -232,6 +236,10 @@ const CREDENTIAL_CUES: &[&str] = &[
     "legitimation",
     "pushtan-verfahren",
     "verifizierung erforderlich",
+    "konto wurde deaktiviert",
+    "konto reaktivieren",
+    "vorübergehend gesperrt",
+    "vorübergehend eingeschränkt",
 ];
 
 /// What the checks look at.

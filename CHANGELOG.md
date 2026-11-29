@@ -3,6 +3,29 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.39.0
+
+- Spam filter: a clear sign decides again. A sending server on Spamhaus ZEN or a link on Spamhaus
+  DBL, SURBL abuse or URIBL black is worth 5.0 instead of 4.0 and so enough for Junk by itself, and
+  the junk folder of a fetched mailbox counts 4.0 instead of 2.5. On a real mailbox most spam that
+  reached the inbox had exactly one of these and was talked out of Junk by what the server had
+  learned.
+- Spam filter: what was learned no longer rescues such mail. `KNOWN_GOOD_SENDER` and `BAYES_HAM` are
+  left out once a message reaches the Junk score on its own merits, and `BAYES_HAM` takes off at
+  most 1.5 instead of 3.0.
+- Spam filter: the Bayes filter no longer drowns in wanted mail. It learns wanted mail by itself only
+  while it knows at most three times as many wanted as spam messages, and learns spam by itself
+  from 8 points instead of 12.
+- Spam filter: one look back after the update (migration 0101). Mail of the last 30 days that is
+  still in an inbox is weighed again from the spam history and moved to Junk when it is junk by the
+  new weights; mail marked „Kein Spam“ and mail from allowed senders stays. After that the Bayes
+  filter learns every Junk folder and inbox as they are now. Nothing learned is thrown away.
+- Phishing checks: `amazonmusic.com` is Amazon's own, and „Konto wurde deaktiviert“, „Konto
+  reaktivieren“, „vorübergehend gesperrt“ and „vorübergehend eingeschränkt“ count as asking for a
+  login.
+- Dependencies: lettre 0.11.24, url 2.5.9 and curve25519-dalek 5.1.0, which close advisories in how
+  addresses and URLs are read and in the AVX-512 arithmetic (RUSTSEC-2026-0560 to -0565, -0592, -0620).
+
 ## 0.38.2
 
 - Parcels: a status word in a promise no longer counts. „Sobald deine Bestellung versendet wird,

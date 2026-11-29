@@ -153,6 +153,11 @@ fn specificity(entry: &SenderListEntry) -> u32 {
 }
 
 impl Lists {
+    /// Lists from entries already read and host names already known.
+    pub(crate) fn of(entries: Vec<SenderListEntry>, hosts: Vec<String>) -> Lists {
+        Lists { entries, hosts }
+    }
+
     fn matches(&self, entry: &SenderListEntry, sender: &Sender) -> bool {
         let block = entry.list == SenderList::Block;
         // Anyone can write any From, so allowing by it needs SPF or DKIM to vouch. Blocking may also go

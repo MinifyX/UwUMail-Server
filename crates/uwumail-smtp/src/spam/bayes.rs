@@ -126,6 +126,13 @@ pub(crate) fn has_learned_enough(totals: BayesTotals) -> bool {
     totals.spam >= MIN_LEARNED && totals.ham >= MIN_LEARNED
 }
 
+/// Whether clean mail may still teach the server what wanted mail is without anyone marking it:
+/// until it knows enough, and then only while wanted mail is not far ahead of spam. What people mark
+/// themselves is always learned.
+pub(crate) fn takes_more_ham(totals: BayesTotals) -> bool {
+    totals.ham < MIN_LEARNED || totals.ham <= 3 * totals.spam
+}
+
 /// How strongly an unseen or rarely seen token is pulled towards undecided (Robinson's s and x).
 const PRIOR_STRENGTH: f64 = 0.45;
 const PRIOR: f64 = 0.5;
@@ -183,13 +190,13 @@ pub(crate) fn spam_chance(tokens: &[i64], counts: &HashMap<i64, (i64, i64)>, tot
     Some((spam - ham + 1.0) / 2.0)
 }
 
-/// Points for a chance: none between 20 % and 80 %, then up to +5 for certain spam and down to −3
+/// Points for a chance: none between 20 % and 80 %, then up to +5 for certain spam and down to −1.5
 /// for certainly wanted mail.
 pub(crate) fn points(chance: f64) -> f32 {
     let points = if chance >= 0.8 {
         5.0 * (chance - 0.8) / 0.2
     } else if chance <= 0.2 {
-        -3.0 * (0.2 - chance) / 0.2
+        -1.5 * (0.2 - chance) / 0.2
     } else {
         0.0
     };
@@ -333,7 +340,10 @@ mod tests {
     #[test]
     fn chances_become_points_and_a_persons_own_view_counts_more_as_they_learn() {
         assert_eq!((points(0.5), points(0.8), points(0.9), points(1.0)), (0.0, 0.0, 2.5, 5.0));
-        assert_eq!((points(0.2), points(0.0)), (0.0, -3.0));
+        assert_eq!((points(0.2), points(0.0)), (0.0, -1.5));
+        assert!(takes_more_ham(BayesTotals { spam: 0, ham: 10 }), "still learning what wanted mail is");
+        assert!(takes_more_ham(BayesTotals { spam: 100, ham: 300 }));
+        assert!(!takes_more_ham(BayesTotals { spam: 100, ham: 301 }), "wanted mail is far ahead");
         assert!((personal_weight(totals(50, 50)) - 0.6).abs() < 1e-9);
         assert!((personal_weight(totals(300, 300)) - 0.9).abs() < 1e-9);
         assert_eq!(blended(Some(0.2), None), Some(0.2));

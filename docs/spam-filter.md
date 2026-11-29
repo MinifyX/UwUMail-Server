@@ -94,7 +94,7 @@ Mail in Junk is never forwarded to other addresses.
 | `HELO_NOT_A_NAME` | +1.0 | the server greeted with an address, a name without a dot, or our own name |
 | `NO_REVERSE_DNS` | +1.5 | the sending address has no reverse name |
 | `GENERIC_REVERSE_DNS` | +1.0 | the reverse name is made from the address, as on home connections |
-| `SPAMHAUS_ZEN` | +4.0 | listed by Spamhaus ZEN |
+| `SPAMHAUS_ZEN` | +5.0 | listed by Spamhaus ZEN |
 | `SPAMCOP` | +2.5 | listed by SpamCop |
 | `BARRACUDA` | +2.0 | listed by Barracuda |
 | `KNOWN_GOOD_SENDER` | −2.5 | at least 5 earlier messages, at most 10 % of them junk |
@@ -116,14 +116,14 @@ delivery and the mail apps.
 | `LINK_TO_IP` | +1.5 | a link leads to a bare IP address |
 | `LOOKALIKE_LINK` | +3.0 | a link domain mixes Latin with Cyrillic or Greek letters, or spells a Latin-looking name in them |
 | `FROM_NAME_SPOOFS_ADDRESS` | +3.0 | the sender's display name shows an address of another site, like "service@bank.example" |
-| `SPAMHAUS_DBL` | +4.0 | a link domain is on Spamhaus DBL as a spam domain |
+| `SPAMHAUS_DBL` | +5.0 | a link domain is on Spamhaus DBL as a spam domain |
 | `SPAMHAUS_DBL_MALICIOUS` | +6.0 | a link domain is on Spamhaus DBL for phishing, malware or a botnet |
 | `SPAMHAUS_DBL_ABUSED` | +1.5 | a link domain is on Spamhaus DBL as a real domain that spammers abuse |
 | `SURBL_PH` | +6.0 | a link's registrable domain is on SURBL's phishing list (only with `spam.uri_blocklists`) |
 | `SURBL_MW` | +6.0 | … on SURBL's malware list |
-| `SURBL_ABUSE` | +4.0 | … on SURBL's abuse list: spam sites, often on otherwise real hosting |
+| `SURBL_ABUSE` | +5.0 | … on SURBL's abuse list: spam sites, often on otherwise real hosting |
 | `SURBL_CR` | +2.0 | … on SURBL's list of cracked sites, real sites taken over |
-| `URIBL_BLACK` | +4.0 | … on URIBL black: domains used in spam |
+| `URIBL_BLACK` | +5.0 | … on URIBL black: domains used in spam |
 | `URIBL_RED` | +1.0 | … on URIBL red: new domains just seen in spam |
 | `URIBL_GREY` | +0.5 | … on URIBL grey: bulk senders people may well have signed up for |
 | `EXECUTABLE_ATTACHMENT` | +3.0 | a program, script, shortcut, installer or disk image is attached |
@@ -261,6 +261,12 @@ Reputation counts every delivered message for its sender: by From domain when
 the message passed DMARC, otherwise by sending network, because a domain name
 that nothing vouches for could be anyone's.
 
+What was learned never talks a message out of Junk. Once a message reaches
+`junk_score` on its own merits — a listed sending server or a listed link is
+enough since 0.39.0 — `KNOWN_GOOD_SENDER` and `BAYES_HAM` are left out. Before,
+a sender whose mail was simply never marked collected −2.5 for its history and
+−3.0 for its wording, and a link on a blocklist (+4.0) could not get past that.
+
 ### Examples
 
 A forged message from a server without a reverse name, for a domain that
@@ -301,7 +307,7 @@ from wanted mail the other, and tokens seen only a few times count little. The
 | Rule | Points | When |
 | --- | --- | --- |
 | `BAYES_SPAM` | up to +5.0 | the chance is 80 % or more, +5.0 at 100 % |
-| `BAYES_HAM` | down to −3.0 | the chance is 20 % or less, −3.0 at 0 % |
+| `BAYES_HAM` | down to −1.5 | the chance is 20 % or less, −1.5 at 0 % |
 
 In between it gives no points. For a message DMARC vouches for that collects
 at most 1 point otherwise, it adds at most +3.5: word statistics tell one
@@ -321,9 +327,12 @@ It learns from:
 - **Marks.** "Spam" and "Not spam" in the apps (moving into or out of Junk, or
   `$junk` / `$notjunk`) teach the whole server and the person who marked the
   message. Changing one's mind unlearns the earlier verdict first.
-- **Clear cases**, for the whole server only: 12 points or more on the
+- **Clear cases**, for the whole server only: 8 points or more on the
   message's own merits, or DMARC passed with nothing against it and not in
-  Junk.
+  Junk. Wanted mail is only learned this way while the server knows fewer than
+  50 wanted messages or at most three times as many wanted as spam ones:
+  almost all mail is wanted, and without that limit everything that arrives
+  ends up looking like wanted mail, spam included.
 - **Mail that is already sorted**, once and on request: in the portal under
   *Mein Konto → Spamfilter* for one's own mail, under *Server → Spamfilter* for
   everyone's, or with `uwumail-server spam learn [address]`. Mail in Junk
@@ -343,6 +352,17 @@ server (HMAC-SHA-256, cut to 64 bits), so the database holds numbers instead
 of words, and without the key nobody can check whether a word was learned.
 Learning runs in the background. Tokens seen only once and not for 90 days are
 forgotten, and what a message was learned as is forgotten after a year.
+
+The update to 0.39.0 looks back once (migration 0101): mail of the last 30
+days that is still in an inbox is weighed again from the hits the spam history
+kept, with the weights above, and moved to Junk when it reaches the person's
+limit. Mail marked "Not spam" and mail from an allowed sender stays. Moved mail
+that is junk by the server's limit without the learned rules counts as junk for
+its sender's reputation, and afterwards every person's
+folders are queued for learning as under "Mail that is already sorted" — the
+mail just moved included, as spam. The
+network is not asked again, and a person's own Bayes knowledge and word lists
+are not in the history, so they play no part.
 
 With `spam.bayes` off, the filter gives no points and does not learn clear
 cases, but it keeps learning from marks, so it is ready when it is turned on

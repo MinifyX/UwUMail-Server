@@ -232,7 +232,7 @@ still can:
 | Rule | Points | When |
 | --- | --- | --- |
 | `FETCHED` | 0 | always, naming the mailbox it came from — so the headers and the history say that this one was fetched |
-| `PROVIDER_JUNK` | +2.5 | it lay in the provider's junk folder |
+| `PROVIDER_JUNK` | +4.0 | it lay in the provider's junk folder |
 | `PROVIDER_SPAM_FLAG` | +2.0 | the provider marked it as spam in the headers (`X-Spam-Flag` and the like) |
 | `PROVIDER_SPF_FAIL` | +2.0 | SPF failed, by the provider's own header or an unsigned `Received-SPF` |
 | `PROVIDER_DKIM_FAIL` | +1.0 | the provider says a signature did not hold |
@@ -244,9 +244,10 @@ The three authentication rules only count when this server could not check the
 sending address itself; when it could, SPF, DKIM and DMARC are scored the usual
 way and nothing is counted twice.
 
-The provider's verdict alone — junk folder and spam flag together, 4.5 points —
-stays under the 5.0 that Junk starts at. It takes the message's own doing to
-get there. See [spam-filter.md](spam-filter.md) for everything else that
+One sign from the provider alone — the junk folder (4.0) or the spam flag (2.0)
+— stays under the 5.0 that Junk starts at. Both together (6.0) are believed:
+on real mail the provider's junk folder was right far more often than this
+server's second guess. See [spam-filter.md](spam-filter.md) for everything else that
 scores.
 
 ## How a run works

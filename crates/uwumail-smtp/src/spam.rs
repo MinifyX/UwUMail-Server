@@ -17,13 +17,16 @@ pub(crate) mod links;
 mod lists;
 mod parcels;
 pub mod phishing;
+mod recheck;
 pub(crate) mod spamnet;
 mod uri_lists;
 mod words;
 
 pub use bayes::run_learning;
+pub(crate) use bayes::takes_more_ham;
 pub use feeds::{FEEDS, Feed, feed, run_list_updates};
 pub(crate) use feeds::{refresh_feed, refresh_word_source};
+pub use recheck::run_recheck;
 pub use spamnet::{SpamNetStatus, run_spamnet};
 pub(crate) use spamnet::{spamnet_status, sync_spamnet};
 
@@ -96,7 +99,7 @@ fn domain_listing(codes: &[Ipv4Addr]) -> DomainListing {
 fn domain_rule(listing: DomainListing) -> Option<(&'static str, f32)> {
     match listing {
         DomainListing::Malicious => Some(("SPAMHAUS_DBL_MALICIOUS", 6.0)),
-        DomainListing::Spam => Some(("SPAMHAUS_DBL", 4.0)),
+        DomainListing::Spam => Some(("SPAMHAUS_DBL", 5.0)),
         DomainListing::Abused => Some(("SPAMHAUS_DBL_ABUSED", 1.5)),
         DomainListing::Clean | DomainListing::Unknown => None,
     }
@@ -143,7 +146,7 @@ const LEARNED_RULES: [&str; 4] = ["KNOWN_GOOD_SENDER", "KNOWN_JUNK_SENDER", "BAY
 
 /// From this score on the message's own merits, a message teaches the Bayes filter what spam is
 /// without anyone marking it.
-pub(crate) const AUTOLEARN_SPAM: f32 = 12.0;
+pub(crate) const AUTOLEARN_SPAM: f32 = 8.0;
 
 /// One reason the score is what it is.
 #[derive(Debug, Clone, Serialize)]
@@ -310,7 +313,7 @@ fn helo_looks_wrong(helo: &str, hostname: &str) -> bool {
 /// the only one that answers for IPv6 at all.
 fn blocklist_rule(list: &Blocklist) -> (&'static str, f32) {
     match list.zone {
-        "zen.spamhaus.org" => ("SPAMHAUS_ZEN", 4.0),
+        "zen.spamhaus.org" => ("SPAMHAUS_ZEN", 5.0),
         "bl.spamcop.net" => ("SPAMCOP", 2.5),
         _ => ("BARRACUDA", 2.0),
     }
@@ -555,7 +558,7 @@ pub async fn score(ctx: &Context, config: &SpamConfig, source: Source<'_>, raw: 
     // Last of the message's own rules, because how far it may go depends on them.
     score.bayes_ceiling = bayes_ceiling(verdict.is_some_and(|verdict| verdict.dmarc_passed), &score, history, chance);
     if let Some(chance) = chance {
-        let points = bayes::points(chance).min(score.bayes_ceiling.unwrap_or(f32::MAX));
+        let points = bayes_points(config, &score, chance, score.bayes_ceiling.unwrap_or(f32::MAX));
         let detail = Some(format!("{:.0} %", chance * 100.0));
         if points > 0.0 {
             score.add("BAYES_SPAM", points, detail);
@@ -568,6 +571,7 @@ pub async fn score(ctx: &Context, config: &SpamConfig, source: Source<'_>, raw: 
 
     if let Some(reputation) = reputation {
         match History::of(reputation.junk_share()) {
+            History::Good if convicted(config, &score) => {}
             History::Good => {
                 score.add("KNOWN_GOOD_SENDER", -2.5, Some(format!("{} delivered before", reputation.good)))
             }
@@ -716,7 +720,20 @@ pub(crate) async fn personal_bayes_points(ctx: &Context, config: &SpamConfig, sc
     let blended = bayes::blended(score.server_chance, Some((own, totals))).unwrap_or(own);
     let ceiling = personal_ceiling(score.bayes_ceiling, own);
     let server: f32 = score.hits.iter().filter(|hit| hit.rule.starts_with("BAYES_")).map(|hit| hit.points).sum();
-    bayes::points(blended).min(ceiling) - server
+    bayes_points(config, score, blended, ceiling) - server
+}
+
+/// Junk by what the message itself shows, before anything learned is counted.
+fn convicted(config: &SpamConfig, score: &Score) -> bool {
+    score.points_on_its_own() >= config.junk_score
+}
+
+/// The Bayes points for a chance. A message that is junk by its own evidence gets no bonus for
+/// sounding like wanted mail or for who sent it: spam through a hijacked or listed sender reads like
+/// the newsletters people keep, and the learned bonuses used to pull exactly that back into the inbox.
+fn bayes_points(config: &SpamConfig, score: &Score, chance: f64, ceiling: f32) -> f32 {
+    let points = bayes::points(chance).min(ceiling);
+    if points < 0.0 && convicted(config, score) { 0.0 } else { points }
 }
 
 fn tenths(points: f32) -> f32 {

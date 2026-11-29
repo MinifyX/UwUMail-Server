@@ -2465,7 +2465,12 @@ pub(crate) async fn receive(
         let dmarc_passed = verdict.as_ref().is_some_and(|verdict| verdict.dmarc_passed);
         // Nobody allowed the sender for the server to learn their mail as spam.
         let spam = points >= spam::AUTOLEARN_SPAM && !allowed;
-        let wanted = !junk && dmarc_passed && points <= 0.0;
+        // Wanted mail outnumbers spam many times over; learned unchecked, it taught the filter that
+        // everything looks wanted.
+        let wanted = !junk
+            && dmarc_passed
+            && points <= 0.0
+            && ctx.store.bayes_totals(None).await.is_ok_and(spam::takes_more_ham);
         if live.spam.bayes
             && (spam || wanted)
             && let Err(err) = ctx.store.queue_bayes_learning(stored.clone(), None, spam).await
