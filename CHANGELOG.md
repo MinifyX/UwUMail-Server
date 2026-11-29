@@ -23,6 +23,8 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
 - Phishing checks: `amazonmusic.com` is Amazon's own, and „Konto wurde deaktiviert“, „Konto
   reaktivieren“, „vorübergehend gesperrt“ and „vorübergehend eingeschränkt“ count as asking for a
   login.
+- Dependencies: lettre 0.11.24 and url 2.5.9, which close advisories in how addresses and URLs are
+  read (RUSTSEC-2026-0560 to -0565, -0592).
 
 ## 0.38.2
 

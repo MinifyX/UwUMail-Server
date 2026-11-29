@@ -56,3 +56,10 @@ The threat model is the one in `docs/security-audit-0.38.0.md`: a stranger contr
 - Taking the From as vouched for in `allowed` can only leave mail where it already is.
 - Dropping the learned bonuses only touches mail that is at `junk_score` on its own evidence.
 - `amazonmusic.com` is Amazon's; the new German phrases only add points.
+
+## Dependencies
+
+`cargo audit` reported new advisories while this release was open. lettre 0.11.24 and url 2.5.9 close
+the ones that reach the server (RUSTSEC-2026-0560 to -0565, -0592). Four more in zip 8 (RUSTSEC-2026-0545
+to -0548) are fixed only in zip 9, which mail-auth cannot take yet; they are ignored in
+`.cargo/audit.toml` with the reason: zip is built with deflate alone and reports are read from memory.
