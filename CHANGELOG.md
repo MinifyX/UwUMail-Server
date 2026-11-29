@@ -3,6 +3,15 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.39.2
+
+- Spam: advertising that brings a "catalogue" goes to Junk. A mail that says of itself it is a mailing
+  (`List-Unsubscribe` or `Precedence: bulk`) and still carries a PDF or Office document gets the new
+  rule `MAILING_WITH_DOCUMENT` (+3.5). Such mail came cleanly signed from freshly registered domains
+  that no list knew yet, and scored 0.
+- Spam: car makers (Porsche, Mercedes-Benz, BMW, Audi, Volkswagen) are known brands, so a sender
+  domain that only carries their name counts as `BRAND_IN_FROM_DOMAIN`.
+
 ## 0.39.1
 
 - Spam-Netz: a hub in the server's own network is reached. Where the hub's name resolves to a local

@@ -129,6 +129,7 @@ delivery and the mail apps.
 | `EXECUTABLE_ATTACHMENT` | +3.0 | a program, script, shortcut, installer or disk image is attached |
 | `MACRO_ATTACHMENT` | +2.0 | an Office file that can carry macros is attached |
 | `HTML_ATTACHMENT` | +1.5 | a web page is attached, a common way to bring in a fake login page |
+| `MAILING_WITH_DOCUMENT` | +3.5 | a mailing (`List-Unsubscribe` or `Precedence: bulk`) carries a PDF or Office document: the "catalogue" of cold advertising. Newsletters link, they do not attach |
 | `DISGUISED_ATTACHMENT` | +2.0 | such a file hides its real ending: "rechnung.pdf.exe", a long gap of spaces, or direction marks |
 | `ARCHIVE_WITH_PROGRAM` | +3.0 | a zip archive holds a program or a macro file |
 | `ARCHIVE_UNCHECKED` | +0.5 | a zip archive has more than 10,000 entries, too many to look into |

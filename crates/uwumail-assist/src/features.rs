@@ -1738,6 +1738,7 @@ const RULE_MEANINGS: &[(&str, &str)] = &[
     ("EXECUTABLE_ATTACHMENT", "an attachment is a program"),
     ("MACRO_ATTACHMENT", "an attachment is a document with macros"),
     ("HTML_ATTACHMENT", "an attachment is a web page"),
+    ("MAILING_WITH_DOCUMENT", "a mailing carries a document, as unasked advertising does"),
     ("DISGUISED_ATTACHMENT", "an attachment's name hides its real type"),
     ("ARCHIVE_WITH_PROGRAM", "an archive attached holds a program"),
     ("ARCHIVE_UNCHECKED", "an archive attached has too many files to look into"),
