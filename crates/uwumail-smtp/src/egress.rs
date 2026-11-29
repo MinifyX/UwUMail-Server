@@ -112,7 +112,7 @@ pub enum Purpose {
     Parcels,
 }
 
-/// Which addresses a request may reach. Everything but the AI assistant reaches public addresses only.
+/// Which addresses a request may reach. Everything but the AI assistant, a UwUAuth and the spam net hub reaches public addresses only.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Reach {
@@ -1039,7 +1039,13 @@ impl Egress {
     pub fn dialer(&self, purpose: Purpose) -> Dialer {
         let setup = self.setup();
         let proxy = setup.proxy.clone().filter(|_| setup.routes.takes(purpose));
-        Dialer { connector: self.connector(proxy, setup.fallback, &setup.breaker) }
+        let mut connector = self.connector(proxy, setup.fallback, &setup.breaker);
+        // The hub is a server the admin named (`[spamnet] url`), and one in the same house resolves to a
+        // local address there. Still https only, and redirects are not followed.
+        if purpose == Purpose::SpamNet {
+            connector.reach = Reach::Lan;
+        }
+        Dialer { connector }
     }
 
     /// Straight from the server, whatever the proxy says: for requests between servers that name this one
@@ -1783,6 +1789,8 @@ pub(crate) mod tests {
         assert!(asked.lock().unwrap().is_empty(), "pictures leave directly now");
         assert!(!egress.dialer(Purpose::Updates).proxied());
         assert!(egress.dialer(Purpose::SpamNet).proxied());
+        assert_eq!(egress.dialer(Purpose::SpamNet).connector.reach, Reach::Lan, "a hub next door is reached");
+        assert_eq!(egress.dialer(Purpose::Fetch).connector.reach, Reach::Public);
 
         let dialer = egress.dialer(Purpose::Fetch);
         assert!(dialer.proxied());
