@@ -87,6 +87,9 @@ const MACROS: &[&str] =
 /// (XRechnung, ZUGFeRD) come as .xml every day.
 const WEB_PAGES: &[&str] = &["html", "htm", "xhtml", "xht", "xsl", "xslt", "shtml", "mht", "mhtml"];
 
+/// Documents an advertiser attaches as a "catalogue".
+const DOCUMENTS: &[&str] = &["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf"];
+
 /// Endings a disguised program pretends to have.
 const HARMLESS_LOOKING: &[&str] = &[
     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "txt", "rtf", "jpg", "jpeg", "png", "gif", "mp3", "mp4",
@@ -180,8 +183,16 @@ fn once(hits: &mut Vec<Hit>, rule: &'static str, points: f32, detail: String) {
 
 pub(crate) fn judge(message: &Message<'_>) -> Vec<Hit> {
     let mut hits = Vec::new();
+    // Newsletters link to what they offer; a mailing that says of itself it is one and still carries a
+    // document is how cold advertising brings its "catalogue". An invoice sent that way gets the
+    // points too and stays under the junk score on them alone.
+    let mailing = message.header_raw("List-Unsubscribe").is_some()
+        || message.header_raw("Precedence").is_some_and(|value| value.trim().eq_ignore_ascii_case("bulk"));
     for part in message.attachments() {
         let Some(name) = part.attachment_name() else { continue };
+        if mailing && ending(name).is_some_and(|ending| DOCUMENTS.contains(&ending.as_str())) {
+            once(&mut hits, "MAILING_WITH_DOCUMENT", 3.5, shown(name));
+        }
         let zipped = ending(name).as_deref() == Some("zip")
             || part.content_type().is_some_and(|ct| ct.subtype().is_some_and(|sub| sub.contains("zip")));
         judge_one(&mut hits, name, zipped, part.contents());
@@ -257,6 +268,23 @@ mod tests {
     fn rules(raw: &[u8]) -> Vec<&'static str> {
         let message = MessageParser::default().parse(raw).unwrap();
         judge(&message).into_iter().map(|hit| hit.rule).collect()
+    }
+
+    #[test]
+    fn a_mailing_that_carries_a_document_is_noticed() {
+        let plain = message_with(&[("Katalog.pdf", b"%PDF")]);
+        assert!(rules(&plain).is_empty(), "a document in ordinary mail is nothing");
+        let as_mailing = |header: &str, file: &str| {
+            let raw = String::from_utf8(message_with(&[(file, b"%PDF")])).unwrap();
+            rules(format!("{header}\r\n{raw}").as_bytes())
+        };
+        assert_eq!(
+            as_mailing("List-Unsubscribe: <https://shop.example/out>", "Katalog.PDF"),
+            ["MAILING_WITH_DOCUMENT"]
+        );
+        assert_eq!(as_mailing("Precedence: bulk", "Angebot.docx"), ["MAILING_WITH_DOCUMENT"]);
+        assert!(as_mailing("Precedence: bulk", "bild.png").is_empty());
+        assert!(as_mailing("Precedence: first-class", "Katalog.pdf").is_empty());
     }
 
     #[test]

@@ -98,6 +98,15 @@ pub const BRANDS: &[Brand] = &[
     ),
     brand(&["Google", "Gmail", "Google Drive"], &["google", "gmail"], &["googlemail.com", "youtube.com"]),
     brand(&["Netflix"], &["netflix"], &["netflix.net"]),
+    // Car makers: "catalogue" advertising is sent from domains like `porsche-fahrzeuge.de`. As
+    // `common`, so that a person called Mercedes or a dealer's display name is left alone.
+    // shortcut: a short label like "bmw" is not found inside a hyphenated domain, make them `brand` if
+    // such mail shows up.
+    common(&["Porsche"], &["porsche"], &[]),
+    common(&["Mercedes-Benz", "Mercedes"], &["mercedes-benz", "mercedesbenz", "mercedes"], &["daimler.com"]),
+    common(&["BMW"], &["bmw"], &[]),
+    common(&["Audi"], &["audi"], &[]),
+    common(&["Volkswagen", "VW"], &["volkswagen"], &["vw.com"]),
     brand(&["Spotify"], &["spotify"], &[]),
     brand(&["DHL", "DHL Paket", "Deutsche Post"], &["dhl", "deutschepost"], &["dpdhl.com", "dhl-news.com"]),
     brand(&["DPD"], &["dpd"], &[]),
@@ -913,6 +922,14 @@ mod tests {
             let address = format!("info@{domain}");
             assert!(rules(&Input { from_address: Some(&address), ..Input::default() }).is_empty(), "{domain}");
         }
+        let named = Input {
+            from_address: Some("mercedes@shop.example"),
+            from_name: Some("Mercedes Muster"),
+            ..Input::default()
+        };
+        assert!(rules(&named).is_empty(), "a first name is no car maker");
+        let cars = Input { from_address: Some("anfrage@porsche-fahrzeuge.example"), ..Input::default() };
+        assert_eq!(rules(&cars), ["BRAND_IN_FROM_DOMAIN"]);
         // A brand's own domain is its own.
         let paypal = format!("service@{}", own("PayPal"));
         let input = Input { from_address: Some(&paypal), from_name: Some("PayPal"), ..Input::default() };
