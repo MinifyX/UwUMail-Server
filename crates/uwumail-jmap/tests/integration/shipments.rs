@@ -458,7 +458,9 @@ async fn the_carriers_are_asked_on_request_and_the_session_says_whom() {
 async fn cards_are_put_together_and_what_was_deleted_stays_away() {
     let server = server().await;
     let account = server.account_id(MINI).await;
-    deliver(&server, SHIPPED).await;
+    // A shop's mail: a carrier's own address is never ignored.
+    let shipped = SHIPPED.replace("noreply@dhl.example", "versand@shop.example");
+    deliver(&server, &shipped).await;
     let by_hand =
         json!({ "accountId": account, "create": { "b": { "carrier": "dhl", "number": "00340434161234567891" } } });
     let other = call(&server, "Shipment/set", by_hand).await["created"]["b"]["id"].as_str().unwrap().to_owned();
@@ -486,8 +488,8 @@ async fn cards_are_put_together_and_what_was_deleted_stays_away() {
     let gone = json!({ "accountId": account, "destroy": [mine], "onDestroyIgnoreSenders": true });
     assert_eq!(call(&server, "Shipment/set", gone).await["destroyed"], json!([mine]));
     let ignored = call(&server, "Shipment/ignored", json!({ "accountId": account })).await;
-    assert_eq!(ignored["list"][0]["sender"], "noreply@dhl.example", "{ignored}");
-    let next = SHIPPED.replace("shipped-1@", "shipped-2@").replace("00340434161234567890", NEXT);
+    assert_eq!(ignored["list"][0]["sender"], "versand@shop.example", "{ignored}");
+    let next = shipped.replace("shipped-1@", "shipped-2@").replace("00340434161234567890", NEXT);
     deliver(&server, &next).await;
     assert_eq!(call(&server, "Shipment/get", all.clone()).await["list"].as_array().unwrap().len(), 1);
     let back = json!({ "accountId": account, "remove": [ignored["list"][0]["id"]] });
