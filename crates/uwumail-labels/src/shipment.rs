@@ -326,7 +326,7 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         || find_any(subject, NO_SHIPMENT_SUBJECT_WORDS).is_some()
         // A subject with the recipient's own address in it is a mass mailing's.
         || mail.to.iter().any(|to| !to.is_empty() && subject.contains(to.as_str()));
-    let status = status_of(subject).or_else(|| status_of(text));
+    let status = status_of(subject).or_else(|| status_of(&without_progress_bar(text)));
     // A label for a return the person still has to send is no shipment yet.
     if status != Some(ShipmentStatus::Returned)
         && (find_any(subject, RETURN_LABEL_WORDS).is_some() || find_any(text, RETURN_LABEL_WORDS).is_some())
@@ -373,9 +373,16 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
     let order_subject = find_any(subject, ORDER_SUBJECT_WORDS).is_some() || find_any(subject, SHIPPING_WORDS).is_some();
     let mut confidence;
     if numbers.is_empty() {
+        // Food from a delivery service and things that only download never travel as a parcel: no
+        // card, and the model is not asked either.
+        let sender = format!("{from_name} {}", mail.from_domain());
+        no_card |= [subject, sender.as_str()].iter().any(|part| find_any(part, NO_PARCEL_SENDER_WORDS).is_some())
+            || find_any(text, NO_PARCEL_TEXT_WORDS).is_some();
         // An order confirmation or a shop's shipping notice without a number: by shop and order.
+        // Without a status it says nothing a card could show ("Deine Bestellung bei …").
         if !no_card
             && (order_ref.is_none()
+                || status.is_none()
                 || facts.mass_mail()
                 || !order_subject
                 || is_ticket(mail, subject, text)
@@ -430,7 +437,7 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         .flatten();
     let shop_tracking_url = if facts.authenticated { shop_link(mail) } else { None };
     Some(ShipmentFacts {
-        merchant: merchant_of(mail),
+        merchant: merchant_of(mail).or_else(|| if carrier_sends { shop_in_subject(&mail.subject) } else { None }),
         carrier,
         numbers,
         tracking_url,
@@ -441,6 +448,54 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         pickup,
         confidence,
     })
+}
+
+/// Senders (name, domain) and subjects of orders that never become a parcel: food, audio books.
+const NO_PARCEL_SENDER_WORDS: &[&str] =
+    &["lieferando", "wolt", "uber eats", "ubereats", "deliveroo", "restaurant", "pizzeria", "audible", "hörbuch"];
+
+/// Words in the text of an order that only downloads.
+const NO_PARCEL_TEXT_WORDS: &[&str] =
+    &["gleich loshören", "jetzt loshören", "download-link", "downloadlink", "lizenzschlüssel", "product key"];
+
+/// The progress bar of a shop's mail names every status at once; folded, with any white space between.
+const PROGRESS_BARS: &[&[&str]] = &[
+    &["bestellt", "versendet", "in zustellung", "zugestellt"],
+    &["bestellt", "versandt", "in zustellung", "zugestellt"],
+    &["ordered", "shipped", "out for delivery", "delivered"],
+];
+
+/// `folded` without such progress bars.
+fn without_progress_bar(folded: &str) -> std::borrow::Cow<'_, str> {
+    for bar in PROGRESS_BARS {
+        for (at, _) in folded.match_indices(bar[0]) {
+            let mut end = at;
+            let whole = bar.iter().all(|step| {
+                let rest = folded[end..].trim_start();
+                let fits = rest.starts_with(step);
+                end = folded.len() - rest.len() + if fits { step.len() } else { 0 };
+                fits
+            });
+            if whole {
+                return format!("{} {}", &folded[..at], without_progress_bar(&folded[end..])).into();
+            }
+        }
+    }
+    folded.into()
+}
+
+/// The shop in a carrier's announcement: "Ihre <Shop> Sendung ist unterwegs".
+fn shop_in_subject(subject: &str) -> Option<String> {
+    let rest = ["Ihre ", "Deine ", "Your "].iter().find_map(|start| subject.trim().strip_prefix(start))?;
+    let end = [" Sendung", " Bestellung", " Lieferung", " shipment", " order"]
+        .iter()
+        .filter_map(|word| rest.find(word))
+        .min()?;
+    let shop = rest[..end].trim();
+    let fits = !shop.is_empty()
+        && shop.chars().count() <= MAX_NAME_CHARS
+        && !CARRIER_NAMES.iter().any(|name| has_word(&fold(shop), name));
+    fits.then(|| shop.to_owned())
 }
 
 /// A ticket for an event: an order with a number but nothing that ever travels.
@@ -548,6 +603,8 @@ const STATUS_WORDS: &[(ShipmentStatus, &[&str])] = &[
             "erfolgreich zugestellt",
             "zugestellt:",
             "wurde geliefert",
+            "geliefert:",
+            "paket ist da",
             "ist angekommen",
             "wurde bei deinem nachbarn",
             "wurde bei ihrem nachbarn",
@@ -601,6 +658,9 @@ const STATUS_WORDS: &[(ShipmentStatus, &[&str])] = &[
         ShipmentStatus::InTransit,
         &[
             "in transit",
+            // Read from the subject before the text's "falls … zurück an den Absender".
+            "beim transport beschädigt",
+            "auf dem transportweg beschädigt",
             "im paketzentrum",
             "im zielpaketzentrum",
             "im start-paketzentrum",

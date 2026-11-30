@@ -579,6 +579,9 @@ pub(crate) fn own_number(word: &str) -> Option<(&'static str, String)> {
         word.strip_prefix(prefix)
             .is_some_and(|rest| lengths.contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_digit()))
     };
+    if !check_digit_holds(word) {
+        return None;
+    }
     let carrier = if word.len() == 18 && word.starts_with("1z") && word.bytes().all(|b| b.is_ascii_alphanumeric()) {
         "UPS"
     } else if digits_after("tba", 12..=12) {
@@ -597,6 +600,32 @@ pub(crate) fn own_number(word: &str) -> Option<(&'static str, String)> {
         return None;
     };
     Some((carrier, word.to_ascii_uppercase()))
+}
+
+/// Whether a number's check digit holds, where its shape has one: UPS `1Z…` and the postal union's
+/// S10 (`RR123456785DE`). Any other shape passes. A typo, or a number a model made up, fails.
+pub fn check_digit_holds(number: &str) -> bool {
+    let word = number.to_ascii_lowercase();
+    let bytes = word.as_bytes();
+    if bytes.len() == 18 && word.starts_with("1z") && bytes.iter().all(u8::is_ascii_alphanumeric) {
+        // Letters count as (code - 63) mod 10, every second character twice.
+        let value = |b: u8| u32::from(if b.is_ascii_digit() { b - b'0' } else { (b.to_ascii_uppercase() - 63) % 10 });
+        let total: u32 = bytes[2..17].iter().enumerate().map(|(i, b)| value(*b) * if i % 2 == 1 { 2 } else { 1 }).sum();
+        return (10 - total % 10) % 10 == u32::from(bytes[17].wrapping_sub(b'0'));
+    }
+    if bytes.len() == 13
+        && bytes[..2].iter().chain(&bytes[11..]).all(u8::is_ascii_alphabetic)
+        && bytes[2..11].iter().all(u8::is_ascii_digit)
+    {
+        let sum: u32 = bytes[2..10].iter().zip([8, 6, 4, 2, 3, 5, 9, 7]).map(|(b, w)| u32::from(b - b'0') * w).sum();
+        let check = match 11 - sum % 11 {
+            10 => 0,
+            11 => 5,
+            check => check,
+        };
+        return check == u32::from(bytes[10] - b'0');
+    }
+    true
 }
 
 /// The first carrier a mail names: in folded subject and text, the From domain, or `UPS` in

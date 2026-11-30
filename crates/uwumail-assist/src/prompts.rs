@@ -304,7 +304,8 @@ ordered, shipped, inTransit, outForDelivery, delivered, readyForPickup, delivery
 expectedDate \"YYYY-MM-DD\" when the mail names the day the parcel arrives, read from the date the mail was sent, else \
 null; expectedFrom and expectedTo \"HH:MM\" for a time window that day, else null. merchant: the shop's name or null. \
 orderRef: the order number exactly as written, or null. confidence from 0 to 1 that the mail is about this \
-shipment. {RULES} Answer only with JSON."
+shipment. Only goods a carrier brings count: for food delivery, downloads, licences, subscriptions, \
+tickets, invoices and newsletters answer with confidence 0. {RULES} Answer only with JSON."
     );
     let user = format!("<mail>\n{}\n</mail>", mail.for_prompt(true));
     Prompt { system, user, schema: Some(("shipment_facts", shipment_schema())), max_tokens: 800 }

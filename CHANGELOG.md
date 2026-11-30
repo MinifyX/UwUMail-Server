@@ -3,6 +3,27 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.40.0
+
+- Shipments, reworked: rules and the model write through one way. Both go through the same
+  normalizing, the same check digits and the same matching, and a mail that has told of a parcel
+  never makes a second one. Before, the model reading a mail after the rules could add its own card
+  for the same parcel under another shop name or a slightly different number.
+- Shipments: tracking numbers must pass their check digit where the shape has one (UPS, postal S10),
+  also those the model names. Order numbers and invoice numbers that only looked like a
+  parcel number no longer make cards.
+- Shipments: one shop under two spellings ("Beispiel GmbH", "Beispiel Online Shop") is one shop, and
+  a carrier's mail that names the shop joins the order that was waiting for its number.
+- Shipments: food delivery, downloads, licences, subscriptions and invoices are no parcels.
+- Shipments: cards can be put together and taken apart again (`mergeIds`, `unmergeIds`, the new
+  property `merged`). A deleted card stays away: the server remembers its numbers, order and mails
+  for 90 days, and with `onDestroyIgnoreSenders` its senders for good. `Shipment/ignored` lists and
+  takes back those senders. See `docs/jmap-shipments.md`; nothing existing changed its name or
+  meaning.
+- Shipments: on update, cards that only mail made are built again from the last 30 days with the new
+  detection. Cards a person added, renamed, marked by hand or hid stay as they are.
+- Webmail 0.35.0: merge and split cards, "Kein Paket", and where each entry of a parcel came from.
+
 ## 0.39.2
 
 - Spam: advertising that brings a "catalogue" goes to Junk. A mail that says of itself it is a mailing

@@ -116,16 +116,21 @@ impl Assist {
             .map_err(|err| AssistError::Store(uwumail_store::StoreError::Internal(err.to_string())))?;
         // What the rules read in full was noted at delivery already.
         // Nor one the rules ruled out (confidence 0): no card from the model either.
-        if ruled.is_some_and(|facts| {
+        if ruled.as_ref().is_some_and(|facts| {
             facts.confidence <= 0.0 || (facts.confidence >= SURE && !facts.numbers.is_empty() && facts.status.is_some())
         }) {
             return Ok(());
         }
+        let ruled_status = ruled.is_some_and(|facts| facts.confidence >= SURE && facts.status.is_some());
         let ticket = self.prepare(account, "autoLabels").await?.expecting(TYPICAL_SHIPMENT_TOKENS);
         let (completion, _) = self.send(ticket, &prompts::shipment(text), None).await?;
-        let Some(facts) = llm::json_answer(&completion.text).and_then(|answer| from_model(&answer, mail)) else {
+        let Some(mut facts) = llm::json_answer(&completion.text).and_then(|answer| from_model(&answer, mail)) else {
             return Ok(());
         };
+        // A status the rules read stands; the model only fills what they left open.
+        if ruled_status {
+            facts.status = None;
+        }
         self.store()
             .record_shipment_from_model(
                 account.id,
@@ -183,7 +188,9 @@ fn from_model(answer: &Value, mail: &Mail) -> Option<ShipmentFacts> {
     let haystack = format!("{}\n{}", mail.subject, mail.text).to_uppercase();
     let literal = |value: &str| {
         let value = value.trim().to_uppercase();
-        let fits = (6..=40).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric());
+        let fits = (6..=40).contains(&value.len())
+            && value.bytes().all(|b| b.is_ascii_alphanumeric())
+            && uwumail_labels::check_digit_holds(&value);
         (fits && haystack.contains(&value)).then_some(value)
     };
     let mut numbers: Vec<String> = Vec::new();
@@ -196,7 +203,9 @@ fn from_model(answer: &Value, mail: &Mail) -> Option<ShipmentFacts> {
         let text = text.trim();
         (!text.is_empty() && text.len() <= 64 && haystack.contains(&text.to_uppercase())).then(|| text.to_string())
     });
-    if numbers.is_empty() && order_ref.is_none() {
+    let status = answer["status"].as_str().and_then(ShipmentStatus::from_id);
+    // An order alone is a receipt, not a parcel: without a number it needs a status, as the rules do.
+    if numbers.is_empty() && (order_ref.is_none() || status.is_none()) {
         return None;
     }
     let day = answer["expectedDate"].as_str().and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok());
@@ -220,7 +229,7 @@ fn from_model(answer: &Value, mail: &Mail) -> Option<ShipmentFacts> {
         numbers,
         tracking_url: None,
         shop_tracking_url: None,
-        status: answer["status"].as_str().and_then(ShipmentStatus::from_id),
+        status,
         expected,
         merchant: merchant.map(str::to_string),
         order_ref,
@@ -262,5 +271,10 @@ mod tests {
         assert!(from_model(&made_up, &mail).is_none());
         let unsure = json!({ "numbers": ["ZZ1234567890"], "orderRef": null, "confidence": 0.5 });
         assert!(from_model(&unsure, &mail).is_none());
+        let receipt = json!({ "numbers": [], "orderRef": "4711-0815", "confidence": 0.9 });
+        assert!(from_model(&receipt, &mail).is_none(), "an order without number or status");
+        let typo = Mail { text: "Sendung 1Z999AA10123456785".into(), ..Mail::default() };
+        let answer = json!({ "numbers": ["1Z999AA10123456785"], "status": "shipped", "confidence": 0.9 });
+        assert!(from_model(&answer, &typo).is_none(), "a UPS number whose check digit is off");
     }
 }
