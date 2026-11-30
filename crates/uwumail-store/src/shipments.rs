@@ -23,6 +23,11 @@ pub const SHIPMENT_MAX_EVENTS: i64 = 200;
 const MAX_PER_ACCOUNT: i64 = 2000;
 /// At the limit, a shipment without news this long gives way to a new one.
 const ROOM_STALE_SECS: i64 = 7 * 86_400;
+/// How long a deleted card's mails, numbers and order make no card again: longer than any
+/// shipment keeps writing.
+const IGNORED_SECS: i64 = 90 * 86_400;
+/// Shipments merged or taken out again in one `Shipment/set` update.
+const MERGE_MAX: usize = 50;
 /// A look back reaches this far at most, in days.
 pub const SHIPMENT_RESCAN_MAX_DAYS: i64 = 90;
 /// What a look back reaches when the person switches shipments on.
@@ -92,8 +97,28 @@ pub struct Shipment {
     /// `rateLimited`.
     pub looked_up_at: Option<i64>,
     pub lookup_error: Option<String>,
-    /// Oldest first.
+    /// Oldest first; with the events of the shipments merged into this one.
     pub events: Vec<ShipmentEvent>,
+    /// The shipments a person put into this one (`mergeIds`), oldest first.
+    pub merged: Vec<MergedShipment>,
+}
+
+/// A shipment shown inside another: what tells it apart, to take it out again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergedShipment {
+    pub id: i64,
+    pub carrier: String,
+    pub number: Option<String>,
+    pub tracking_url: Option<String>,
+    pub merchant: Option<String>,
+    pub order_ref: Option<String>,
+}
+
+/// A sender whose mail makes no shipments (`Shipment/ignored`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoredSender {
+    pub id: i64,
+    pub sender: String,
 }
 
 impl Shipment {
@@ -126,6 +151,9 @@ pub struct ShipmentUpdate {
     pub add_events: Vec<NewShipmentEvent>,
     /// Events an app added before, by `at` and status, to take back (`removeEvents`).
     pub remove_events: Vec<(i64, ShipmentStatus)>,
+    /// Other shipments to show inside this one, and merged ones to take out again.
+    pub merge: Vec<i64>,
+    pub unmerge: Vec<i64>,
 }
 
 /// A parcel to ask its carrier about.
@@ -227,7 +255,7 @@ pub(crate) fn follow_setting(tx: &Transaction<'_>, account_id: i64, was_on: bool
     }
     tx.execute("DELETE FROM shipment_rescans WHERE account_id = ?1", [account_id])?;
     let ids: Vec<i64> = {
-        let mut stmt = tx.prepare("SELECT id FROM shipments WHERE account_id = ?1")?;
+        let mut stmt = tx.prepare("SELECT id FROM shipments WHERE account_id = ?1 AND merged_into IS NULL")?;
         stmt.query_map([account_id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
     };
     let mut last = None;
@@ -250,7 +278,12 @@ fn queue_rescan(conn: &Connection, account_id: i64, days: i64) -> Result<Shipmen
 }
 
 /// Records a change of a shipment for the owner's JMAP state.
+/// A shipment merged into another is not an object of its own: its change is the other's.
 fn changed(conn: &Connection, account_id: i64, id: i64, change: &str) -> Result<i64> {
+    let (id, change) = match parent_of(conn, id)? {
+        Some(parent) => (parent, "updated"),
+        None => (id, change),
+    };
     let modseq = next_modseq(conn, account_id)?;
     let column = if change == "created" { "created_modseq = ?1, updated_modseq = ?1" } else { "updated_modseq = ?1" };
     conn.execute(&format!("UPDATE shipments SET {column} WHERE id = ?2"), params![modseq, id])?;
@@ -258,11 +291,77 @@ fn changed(conn: &Connection, account_id: i64, id: i64, change: &str) -> Result<
     Ok(modseq)
 }
 
+fn parent_of(conn: &Connection, id: i64) -> Result<Option<i64>> {
+    Ok(conn.query_row("SELECT merged_into FROM shipments WHERE id = ?1", [id], |row| row.get(0)).optional()?.flatten())
+}
+
+/// Deletes a shipment with those merged into it; a merged one only leaves the one it is in.
 fn destroy(conn: &Connection, account_id: i64, id: i64) -> Result<i64> {
-    let modseq = next_modseq(conn, account_id)?;
+    let parent = parent_of(conn, id)?;
     conn.execute("DELETE FROM shipments WHERE id = ?1", [id])?;
+    if let Some(parent) = parent {
+        return changed(conn, account_id, parent, "updated");
+    }
+    let modseq = next_modseq(conn, account_id)?;
     record_change(conn, account_id, modseq, "Shipment", id, "destroyed")?;
     Ok(modseq)
+}
+
+/// The same shop under two names: „Amazon“ and „Amazon.de“, „Apple“ and „Apple Store GmbH“. The
+/// words of one are all among the other's, legal forms and „shop“ aside.
+fn same_merchant(a: &str, b: &str) -> bool {
+    const FILLER: [&str; 16] = [
+        "gmbh",
+        "ag",
+        "kg",
+        "co",
+        "ug",
+        "inc",
+        "ltd",
+        "se",
+        "shop",
+        "onlineshop",
+        "store",
+        "de",
+        "com",
+        "eu",
+        "der",
+        "team",
+    ];
+    let words = |name: &str| -> Vec<String> {
+        let name = name.to_lowercase();
+        let all = name.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty());
+        let kept: Vec<String> = all.clone().filter(|word| !FILLER.contains(word)).map(str::to_owned).collect();
+        if kept.is_empty() { all.map(str::to_owned).collect() } else { kept }
+    };
+    let (a, b) = (words(a), words(b));
+    !a.is_empty() && !b.is_empty() && (a.iter().all(|word| b.contains(word)) || b.iter().all(|word| a.contains(word)))
+}
+
+fn ignored(conn: &Connection, account_id: i64, kind: &str, value: &str) -> Result<bool> {
+    Ok(conn
+        .prepare_cached("SELECT 1 FROM shipment_ignored WHERE account_id = ?1 AND kind = ?2 AND value = ?3")?
+        .exists(params![account_id, kind, value])?)
+}
+
+fn ignore(conn: &Connection, account_id: i64, kind: &str, value: &str) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO shipment_ignored (account_id, kind, value, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![account_id, kind, value, now()],
+    )?;
+    Ok(())
+}
+
+/// What a card shows that a mail may change, to tell whether reading the mail changed it.
+fn print(conn: &Connection, id: i64) -> Result<String> {
+    Ok(conn.query_row(
+        "SELECT quote(carrier) || quote(number) || quote(tracking_url) || quote(merchant) || quote(order_ref)
+             || quote(status) || quote(expected_day) || quote(expected_from) || quote(expected_to)
+             || quote(pickup_json) || quote(shop_tracking_url)
+         FROM shipments WHERE id = ?1",
+        [id],
+        |row| row.get(0),
+    )?)
 }
 
 /// A person filed `email_id` as spam: what it told of shipments goes. A shipment only that mail (or
@@ -272,13 +371,13 @@ pub(crate) fn forget_junk_mail(tx: &Connection, account_id: i64, email_id: i64) 
     let ids: Vec<i64> = {
         let mut stmt = tx.prepare_cached(
             "SELECT DISTINCT e.shipment_id FROM shipment_events e JOIN shipments s ON s.id = e.shipment_id
-             WHERE e.email_id = ?1 AND s.account_id = ?2 AND e.source IN ('mail', 'model')",
+             WHERE e.email_id = ?1 AND s.account_id = ?2 AND e.source IN ('mail', 'ai')",
         )?;
         stmt.query_map(params![email_id, account_id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
     };
     for id in ids {
         tx.execute(
-            "DELETE FROM shipment_events WHERE shipment_id = ?1 AND email_id = ?2 AND source IN ('mail', 'model')",
+            "DELETE FROM shipment_events WHERE shipment_id = ?1 AND email_id = ?2 AND source IN ('mail', 'ai')",
             params![id, email_id],
         )?;
         let keep: bool = tx.query_row(
@@ -372,6 +471,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Shipment> {
         looked_up_at: row.get(18)?,
         lookup_error: row.get(19)?,
         events: Vec::new(),
+        merged: Vec::new(),
     })
 }
 
@@ -435,7 +535,8 @@ fn room(tx: &Transaction<'_>, account_id: i64) -> Result<bool> {
     }
     let oldest: Option<i64> = tx
         .query_row(
-            "SELECT id FROM shipments WHERE account_id = ?1
+            "SELECT id FROM shipments s WHERE account_id = ?1 AND merged_into IS NULL
+               AND NOT EXISTS (SELECT 1 FROM shipments c WHERE c.merged_into = s.id)
                AND (status IN ('delivered', 'returned', 'cancelled') OR updated_at < ?2)
              ORDER BY status IN ('delivered', 'returned', 'cancelled') DESC, updated_at, id LIMIT 1",
             params![account_id, now() - ROOM_STALE_SECS],
@@ -471,15 +572,10 @@ fn insert(
     Ok(tx.last_insert_rowid())
 }
 
-/// Works the status out again from the events left, in the order they came, by the rules of
-/// [`add_event`]. With none left the status stays.
-fn replay(tx: &Connection, id: i64) -> Result<()> {
-    let mut stmt = tx.prepare_cached("SELECT at, status FROM shipment_events WHERE shipment_id = ?1 ORDER BY id")?;
-    let events: Vec<(i64, String)> =
-        stmt.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+/// The status, when it was reached and when delivered, after events in the order they came.
+fn play(events: impl IntoIterator<Item = (i64, ShipmentStatus)>) -> Option<(ShipmentStatus, i64, Option<i64>)> {
     let mut state: Option<(ShipmentStatus, i64, Option<i64>)> = None;
     for (at, status) in events {
-        let status = status_of(&status)?;
         let at = at.min(now());
         let delivered = (status == ShipmentStatus::Delivered).then_some(at);
         state = match state {
@@ -490,7 +586,18 @@ fn replay(tx: &Connection, id: i64) -> Result<()> {
             keep => keep,
         };
     }
-    if let Some((status, at, delivered)) = state {
+    state
+}
+
+/// Works the status out again from the events left, in the order they came, by the rules of
+/// [`add_event`]. With none left the status stays.
+fn replay(tx: &Connection, id: i64) -> Result<()> {
+    let mut stmt = tx.prepare_cached("SELECT at, status FROM shipment_events WHERE shipment_id = ?1 ORDER BY id")?;
+    let events: Vec<(i64, String)> =
+        stmt.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let events = events.into_iter().map(|(at, status)| Ok((at, status_of(&status)?)));
+    let events: Vec<(i64, ShipmentStatus)> = events.collect::<rusqlite::Result<_>>()?;
+    if let Some((status, at, delivered)) = play(events) {
         tx.execute(
             "UPDATE shipments SET status = ?2, status_at = ?3, delivered_at = ?4 WHERE id = ?1",
             params![id, status.id(), at, delivered],
@@ -517,9 +624,29 @@ fn record_mail(
     let carrier = facts.carrier.as_ref().map(Carrier::id);
     let merchant = facts.merchant.as_deref().and_then(|merchant| clipped(merchant, TITLE_MAX_CHARS));
     let order_ref = facts.order_ref.as_deref().and_then(|order| clipped(order, NUMBER_MAX_CHARS));
-    let numbers: Vec<&str> =
+    let mut numbers: Vec<&str> =
         facts.numbers.iter().map(String::as_str).filter(|number| number.chars().count() <= NUMBER_MAX_CHARS).collect();
     if numbers.is_empty() && order_ref.is_none() {
+        return Ok(None);
+    }
+    // What the person said is no parcel stays none: the mail, its sender, the order, the number.
+    let sender: Option<String> = tx
+        .query_row("SELECT lower(json_extract(from_addr, '$[0].email')) FROM emails WHERE id = ?1", [email_id], |row| {
+            row.get(0)
+        })
+        .optional()?
+        .flatten();
+    let named = numbers.len();
+    for number in std::mem::take(&mut numbers) {
+        if !ignored(tx, account_id, "number", number)? {
+            numbers.push(number);
+        }
+    }
+    if ignored(tx, account_id, "email", &email_id.to_string())?
+        || sender.as_deref().is_some_and(|sender| ignored(tx, account_id, "sender", sender).unwrap_or(false))
+        || order_ref.as_deref().is_some_and(|order| ignored(tx, account_id, "order", order).unwrap_or(false))
+        || (named > 0 && numbers.is_empty())
+    {
         return Ok(None);
     }
     let tz = timezone(tx, account_id)?;
@@ -534,19 +661,25 @@ fn record_mail(
         email_id: Some(email_id),
         client_name: None,
     };
-    // The same shop may sign as „Apple“ and as „Apple Store“: one name starting the other counts.
+    // Candidates of a query whose shop is the mail's ([`same_merchant`]); `open` lets a card or
+    // a mail without a shop through.
+    let of_shop = |rows: Vec<(i64, Option<String>)>, open: bool| -> Vec<i64> {
+        let fits = |theirs: &Option<String>| match (theirs, &merchant) {
+            (Some(theirs), Some(ours)) => same_merchant(theirs, ours),
+            _ => open,
+        };
+        rows.into_iter().filter(|(_, theirs)| fits(theirs)).map(|(id, _)| id).collect()
+    };
     let order_of = |tx: &Connection, number_is_null: bool| -> Result<Vec<i64>> {
         if let Some(order_ref) = &order_ref {
             let mut stmt = tx.prepare_cached(
-                "SELECT id FROM shipments WHERE account_id = ?1 AND order_ref = ?2
-               AND (?3 IS NULL OR merchant IS NULL OR merchant = ?3
-                    OR substr(?3, 1, length(merchant) + 1) = merchant || ' '
-                    OR substr(merchant, 1, length(?3) + 1) = ?3 || ' ')
-               AND (?4 = 0 OR number IS NULL)
+                "SELECT id, merchant FROM shipments WHERE account_id = ?1 AND order_ref = ?2
+               AND (?3 = 0 OR number IS NULL)
              ORDER BY id",
             )?;
-            let rows = stmt.query_map(params![account_id, order_ref, merchant, number_is_null], |row| row.get(0))?;
-            let ids: Vec<i64> = rows.collect::<rusqlite::Result<_>>()?;
+            let rows =
+                stmt.query_map(params![account_id, order_ref, number_is_null], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            let ids = of_shop(rows.collect::<rusqlite::Result<_>>()?, true);
             if !ids.is_empty() {
                 return Ok(ids);
             }
@@ -556,20 +689,58 @@ fn record_mail(
         // Only authenticated mail: an item name is easier to guess than an order number.
         let Some(item) = quoted_item(subject).filter(|_| authenticated) else { return Ok(Vec::new()) };
         let mut stmt = tx.prepare_cached(
-            "SELECT DISTINCT s.id FROM shipments s JOIN shipment_events e ON e.shipment_id = s.id
-             WHERE s.account_id = ?1 AND s.merchant = ?2 AND (?3 = 0 OR s.number IS NULL)
-               AND s.status NOT IN ('delivered', 'returned', 'cancelled') AND s.status_at >= ?4
-               AND e.email_id IS NOT NULL AND instr(e.text, ?5) > 0
+            "SELECT DISTINCT s.id, s.merchant FROM shipments s JOIN shipment_events e ON e.shipment_id = s.id
+             WHERE s.account_id = ?1 AND (?2 = 0 OR s.number IS NULL)
+               AND s.status NOT IN ('delivered', 'returned', 'cancelled') AND s.status_at >= ?3
+               AND e.email_id IS NOT NULL AND instr(e.text, ?4) > 0
              ORDER BY s.id",
         )?;
         let since = received_at - 30 * 86_400;
-        let rows = stmt.query_map(params![account_id, merchant, number_is_null, since, item], |row| row.get(0))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let rows =
+            stmt.query_map(params![account_id, number_is_null, since, item], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(of_shop(rows.collect::<rusqlite::Result<_>>()?, false))
+    };
+    // A carrier's mail names the shop but no order („Ihre Beispielshop Sendung“): when exactly one
+    // order of that shop from the last 30 days still waits for its number, it is that one.
+    let waiting_order = |tx: &Connection| -> Result<Option<i64>> {
+        if order_ref.is_some() || merchant.is_none() || !authenticated {
+            return Ok(None);
+        }
+        let mut stmt = tx.prepare_cached(
+            "SELECT id, merchant FROM shipments WHERE account_id = ?1 AND number IS NULL AND merchant IS NOT NULL
+               AND status NOT IN ('delivered', 'returned', 'cancelled') AND status_at BETWEEN ?2 AND ?3",
+        )?;
+        let rows = stmt.query_map(params![account_id, received_at - 30 * 86_400, received_at], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        let ids = of_shop(rows.collect::<rusqlite::Result<_>>()?, false);
+        Ok(if ids.len() == 1 { Some(ids[0]) } else { None })
     };
 
+    // A mail read before (by the rules, the model, a look back) is about the cards it made then:
+    // reading it again only fills what is missing there and never makes another card.
+    let seen: Vec<i64> = {
+        let mut stmt = tx.prepare_cached(
+            "SELECT DISTINCT e.shipment_id FROM shipment_events e JOIN shipments s ON s.id = e.shipment_id
+             WHERE e.email_id = ?1 AND s.account_id = ?2 ORDER BY e.shipment_id",
+        )?;
+        stmt.query_map(params![email_id, account_id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    if let ([card], [number]) = (seen.as_slice(), numbers.as_slice()) {
+        // The one number the rules missed, unless another card has it.
+        tx.execute(
+            "UPDATE shipments SET number = ?2, carrier = coalesce(?3, carrier), tracking_url = coalesce(?4, tracking_url)
+             WHERE id = ?1 AND number IS NULL
+               AND NOT EXISTS (SELECT 1 FROM shipments WHERE account_id = ?5 AND number = ?2)",
+            params![card, number, carrier, carrier_tracking(facts, number, 1), account_id],
+        )?;
+    }
+
     // Which shipments the mail is about, and whether each is new.
-    let mut targets: Vec<(i64, bool)> = Vec::new();
-    if numbers.is_empty() {
+    let mut targets: Vec<(i64, bool)> = seen.iter().map(|id| (*id, false)).collect();
+    if !seen.is_empty() {
+        numbers.clear();
+    } else if numbers.is_empty() {
         targets.extend(order_of(tx, false)?.into_iter().map(|id| (id, false)));
     }
     for number in &numbers {
@@ -587,7 +758,11 @@ fn record_mail(
             continue;
         }
         // Rules 2 and 3: the order confirmation becomes the shipment once its number comes.
-        if let Some(id) = order_of(tx, true)?.into_iter().next() {
+        let order = match order_of(tx, true)?.into_iter().next() {
+            Some(id) => Some(id),
+            None => waiting_order(tx)?,
+        };
+        if let Some(id) = order {
             // The carrier's page replaces the shop's link the order had.
             tx.execute(
                 "UPDATE shipments SET number = ?2, carrier = coalesce(?3, carrier), tracking_url = coalesce(?4, tracking_url)
@@ -615,7 +790,7 @@ fn record_mail(
         )?;
         targets.push((id, true));
     }
-    if numbers.is_empty() && targets.is_empty() && room(tx, account_id)? {
+    if seen.is_empty() && numbers.is_empty() && targets.is_empty() && room(tx, account_id)? {
         let id = insert(
             tx,
             account_id,
@@ -643,9 +818,15 @@ fn record_mail(
         if !created && !authenticated && status.is_done() {
             continue;
         }
+        let before = print(tx, id)?;
         let added = add_event(tx, id, &event)?;
-        if !added && !created {
-            continue;
+        // The model read a status in a mail the rules found none in.
+        if !added && source == "ai" && facts.status.is_some() {
+            tx.execute(
+                "UPDATE shipment_events SET status = ?3 WHERE shipment_id = ?1 AND email_id = ?2 AND source != 'client'",
+                params![id, email_id, status.id()],
+            )?;
+            replay(tx, id)?;
         }
         let number: Option<String> =
             tx.query_row("SELECT number FROM shipments WHERE id = ?1", [id], |row| row.get(0))?;
@@ -655,10 +836,12 @@ fn record_mail(
             None => facts.tracking_url.clone(),
         };
         // What the newest mail says wins; an older one only fills in what is missing.
-        let newest: bool =
-            tx.query_row("SELECT status_at <= ?2 FROM shipments WHERE id = ?1", params![id, received_at], |row| {
-                row.get(0)
-            })?;
+        let newest: bool = added
+            && tx.query_row(
+                "SELECT status_at <= ?2 FROM shipments WHERE id = ?1",
+                params![id, received_at],
+                |row| row.get(0),
+            )?;
         let (day, from, to) = match &expected {
             Some((day, from, to)) => (Some(day.clone()), from.clone(), to.clone()),
             None => (None, None, None),
@@ -680,6 +863,9 @@ fn record_mail(
              WHERE id = ?1",
             params![id, carrier, tracking, merchant, order_ref, day, from, to, newest, pickup_json, shop],
         )?;
+        if !added && !created && print(tx, id)? == before {
+            continue;
+        }
         last = Some(changed(tx, account_id, id, if created { "created" } else { "updated" })?);
     }
     Ok(last)
@@ -706,19 +892,23 @@ fn load(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<S
     let ids_json = ids.map(|ids| serde_json::to_string(ids).unwrap_or_else(|_| "[]".into()));
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM shipments
-         WHERE account_id = ?1 AND (?2 IS NULL OR id IN (SELECT value FROM json_each(?2)))
+         WHERE account_id = ?1 AND merged_into IS NULL AND (?2 IS NULL OR id IN (SELECT value FROM json_each(?2)))
          ORDER BY id"
     ))?;
     let mut shipments: Vec<Shipment> =
         stmt.query_map(params![account_id, ids_json], from_row)?.collect::<rusqlite::Result<_>>()?;
+    let mut merged =
+        conn.prepare_cached(&format!("SELECT {COLUMNS} FROM shipments WHERE merged_into = ?1 ORDER BY id"))?;
+    // With their row id: the status is played in the order the events came, as `replay` does.
     let mut events = conn.prepare_cached(
-        "SELECT at, status, text, location, source, email_id, client_name FROM shipment_events
-         WHERE shipment_id = ?1 ORDER BY at, id",
+        "SELECT at, status, text, location, source, email_id, client_name, id FROM shipment_events
+         WHERE shipment_id = ?1 OR shipment_id IN (SELECT id FROM shipments WHERE merged_into = ?1)
+         ORDER BY at, id",
     )?;
     for shipment in &mut shipments {
-        shipment.events = events
+        let rows: Vec<(i64, ShipmentEvent)> = events
             .query_map([shipment.id], |row| {
-                Ok(ShipmentEvent {
+                let event = ShipmentEvent {
                     at: row.get(0)?,
                     status: status_of(&row.get::<_, String>(1)?)?,
                     text: row.get(2)?,
@@ -726,9 +916,48 @@ fn load(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<S
                     source: row.get(4)?,
                     email_id: row.get(5)?,
                     client_name: row.get(6)?,
-                })
+                };
+                Ok((row.get(7)?, event))
             })?
             .collect::<rusqlite::Result<_>>()?;
+        let parts: Vec<Shipment> = merged.query_map([shipment.id], from_row)?.collect::<rusqlite::Result<_>>()?;
+        if !parts.is_empty() {
+            let mut order: Vec<(i64, i64, ShipmentStatus)> =
+                rows.iter().map(|(id, event)| (*id, event.at, event.status)).collect();
+            order.sort_by_key(|(id, ..)| *id);
+            if let Some((status, at, delivered)) = play(order.into_iter().map(|(_, at, status)| (at, status))) {
+                (shipment.status, shipment.status_at, shipment.delivered_at) = (status, at, delivered);
+            }
+        }
+        for part in parts {
+            // One parcel under two cards: what this one lacks, the merged one fills in.
+            if shipment.number.is_none() && part.number.is_some() {
+                shipment.carrier = part.carrier.clone();
+                shipment.number = part.number.clone();
+                shipment.tracking_url = part.tracking_url.clone();
+                shipment.looked_up_at = part.looked_up_at;
+                shipment.lookup_error = part.lookup_error.clone();
+            }
+            if shipment.expected_day.is_none() {
+                shipment.expected_day = part.expected_day;
+                shipment.expected_from = part.expected_from;
+                shipment.expected_to = part.expected_to;
+            }
+            shipment.merchant = shipment.merchant.take().or_else(|| part.merchant.clone());
+            shipment.order_ref = shipment.order_ref.take().or_else(|| part.order_ref.clone());
+            shipment.pickup = shipment.pickup.take().or(part.pickup);
+            shipment.shop_tracking_url = shipment.shop_tracking_url.take().or(part.shop_tracking_url);
+            shipment.updated_at = shipment.updated_at.max(part.updated_at);
+            shipment.merged.push(MergedShipment {
+                id: part.id,
+                carrier: part.carrier,
+                number: part.number,
+                tracking_url: part.tracking_url,
+                merchant: part.merchant,
+                order_ref: part.order_ref,
+            });
+        }
+        shipment.events = rows.into_iter().map(|(_, event)| event).collect();
     }
     Ok(shipments)
 }
@@ -870,6 +1099,10 @@ impl Store {
                         message: format!("at most {MAX_PER_ACCOUNT} shipments"),
                     });
                 }
+                tx.execute(
+                    "DELETE FROM shipment_ignored WHERE account_id = ?1 AND kind = 'number' AND value = ?2",
+                    params![account_id, number],
+                )?;
                 let at = now();
                 let tracking = carrier.tracking_url(&number);
                 let id = insert(
@@ -931,17 +1164,44 @@ impl Store {
                 client_name: client_name.clone(),
             });
         }
+        if update.merge.len() + update.unmerge.len() > MERGE_MAX || update.merge.contains(&id) {
+            return Err(StoreError::Invalid(format!("at most {MERGE_MAX} other shipments at once")));
+        }
         let hidden = update.hidden;
         let remove = update.remove_events;
+        let (merge, unmerge) = (update.merge, update.unmerge);
         let modseq = self
             .write(move |tx| {
                 let found: bool = tx.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM shipments WHERE id = ?1 AND account_id = ?2)",
+                    "SELECT EXISTS (SELECT 1 FROM shipments WHERE id = ?1 AND account_id = ?2 AND merged_into IS NULL)",
                     params![id, account_id],
                     |row| row.get(0),
                 )?;
                 if !found {
                     return Err(StoreError::NotFound(format!("shipment {id}")));
+                }
+                for other in merge {
+                    // The other card goes for the apps; its row, number and events stay inside this one.
+                    let moved = tx.execute(
+                        "UPDATE shipments SET merged_into = ?1 WHERE id = ?2 AND account_id = ?3 AND merged_into IS NULL",
+                        params![id, other, account_id],
+                    )?;
+                    if moved == 0 {
+                        return Err(StoreError::NotFound(format!("shipment {other}")));
+                    }
+                    tx.execute("UPDATE shipments SET merged_into = ?1 WHERE merged_into = ?2", params![id, other])?;
+                    let modseq = next_modseq(tx, account_id)?;
+                    record_change(tx, account_id, modseq, "Shipment", other, "destroyed")?;
+                }
+                for other in unmerge {
+                    let moved = tx.execute(
+                        "UPDATE shipments SET merged_into = NULL WHERE id = ?2 AND merged_into = ?1",
+                        params![id, other],
+                    )?;
+                    if moved == 0 {
+                        return Err(StoreError::NotFound(format!("shipment {other}")));
+                    }
+                    changed(tx, account_id, other, "created")?;
                 }
                 if let Some(title) = &title {
                     tx.execute("UPDATE shipments SET title = ?2 WHERE id = ?1", params![id, title])?;
@@ -974,22 +1234,77 @@ impl Store {
         Ok(())
     }
 
-    pub async fn destroy_shipment(&self, account_id: i64, id: i64) -> Result<()> {
+    /// Deletes a shipment for good: its mails, numbers and order make no card again. With
+    /// `ignore_senders` neither does any later mail of who sent them.
+    pub async fn destroy_shipment(&self, account_id: i64, id: i64, ignore_senders: bool) -> Result<()> {
         let modseq = self
             .write(move |tx| {
-                let found: bool = tx.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM shipments WHERE id = ?1 AND account_id = ?2)",
-                    params![id, account_id],
-                    |row| row.get(0),
-                )?;
-                if !found {
+                let cards: Vec<(Option<String>, Option<String>)> = {
+                    let mut stmt = tx.prepare(
+                        "SELECT number, order_ref FROM shipments
+                         WHERE account_id = ?2 AND (id = ?1 OR merged_into = ?1)
+                           AND EXISTS (SELECT 1 FROM shipments WHERE id = ?1 AND merged_into IS NULL)",
+                    )?;
+                    let rows = stmt.query_map(params![id, account_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                    rows.collect::<rusqlite::Result<_>>()?
+                };
+                if cards.is_empty() {
                     return Err(StoreError::NotFound(format!("shipment {id}")));
+                }
+                for (number, order) in &cards {
+                    if let Some(number) = number {
+                        ignore(tx, account_id, "number", number)?;
+                    }
+                    if let Some(order) = order {
+                        ignore(tx, account_id, "order", order)?;
+                    }
+                }
+                let mails: Vec<(i64, Option<String>)> = {
+                    let mut stmt = tx.prepare(
+                        "SELECT DISTINCT e.email_id, lower(json_extract(m.from_addr, '$[0].email'))
+                         FROM shipment_events e JOIN shipments s ON s.id = e.shipment_id JOIN emails m ON m.id = e.email_id
+                         WHERE s.id = ?1 OR s.merged_into = ?1",
+                    )?;
+                    stmt.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+                };
+                for (email, sender) in &mails {
+                    ignore(tx, account_id, "email", &email.to_string())?;
+                    if let Some(sender) = sender.as_deref().filter(|_| ignore_senders) {
+                        ignore(tx, account_id, "sender", sender)?;
+                    }
                 }
                 destroy(tx, account_id, id)
             })
             .await?;
         self.notify_change(account_id, modseq);
         Ok(())
+    }
+
+    /// The senders whose mail makes no shipments for an account, oldest first.
+    pub async fn shipment_ignored_senders(&self, account_id: i64) -> Result<Vec<IgnoredSender>> {
+        self.read(move |conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, value FROM shipment_ignored WHERE account_id = ?1 AND kind = 'sender' ORDER BY id",
+            )?;
+            let rows =
+                stmt.query_map([account_id], |row| Ok(IgnoredSender { id: row.get(0)?, sender: row.get(1)? }))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+        .await
+    }
+
+    /// Takes senders off that list again; unknown ids are passed over.
+    pub async fn remove_shipment_ignored_senders(&self, account_id: i64, ids: Vec<i64>) -> Result<()> {
+        self.write(move |tx| {
+            for id in ids {
+                tx.execute(
+                    "DELETE FROM shipment_ignored WHERE id = ?1 AND account_id = ?2 AND kind = 'sender'",
+                    params![id, account_id],
+                )?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     /// Deletes delivered, returned and cancelled shipments after [`SHIPMENT_DONE_SECS`] and the
@@ -1000,16 +1315,26 @@ impl Store {
             .write(move |tx| {
                 let stale: Vec<(i64, i64)> = {
                     let mut stmt = tx.prepare(
-                        "SELECT s.id, s.account_id FROM shipments s
-                         WHERE (s.status IN ('delivered', 'returned', 'cancelled') AND s.status_at < ?1)
-                            OR coalesce((SELECT max(e.at) FROM shipment_events e
-                                         WHERE e.shipment_id = s.id AND e.at <= ?3),
-                                        s.updated_at) < ?2",
+                        // A card with merged ones goes when each of them would.
+                        "WITH stale AS (
+                             SELECT s.id, s.account_id, s.merged_into FROM shipments s
+                             WHERE (s.status IN ('delivered', 'returned', 'cancelled') AND s.status_at < ?1)
+                                OR coalesce((SELECT max(e.at) FROM shipment_events e
+                                             WHERE e.shipment_id = s.id AND e.at <= ?3),
+                                            s.updated_at) < ?2)
+                         SELECT id, account_id FROM stale
+                         WHERE merged_into IS NULL
+                           AND NOT EXISTS (SELECT 1 FROM shipments c WHERE c.merged_into = stale.id
+                                             AND c.id NOT IN (SELECT id FROM stale))",
                     )?;
                     let limits = params![now - SHIPMENT_DONE_SECS, now - SHIPMENT_STALE_SECS, now];
                     let rows = stmt.query_map(limits, |row| Ok((row.get(0)?, row.get(1)?)))?;
                     rows.collect::<rusqlite::Result<_>>()?
                 };
+                tx.execute(
+                    "DELETE FROM shipment_ignored WHERE kind != 'sender' AND created_at < ?1",
+                    [now - IGNORED_SECS],
+                )?;
                 let mut gone = Vec::with_capacity(stale.len());
                 for (id, account_id) in stale {
                     gone.push((account_id, destroy(tx, account_id, id)?));
@@ -1340,6 +1665,168 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
     }
 
     #[tokio::test]
+    async fn rules_and_model_reading_one_mail_make_one_card() {
+        let (store, _dir, account) = setup().await;
+        let t = 1_794_699_000;
+        // The rules read an order without a status; the model then finds number and status.
+        let one = mail(&store, account).await;
+        store
+            .record_shipment_mail(account, one, t, "Bestellung".into(), facts(&[], None, Some("A-1")), true)
+            .await
+            .unwrap();
+        let mut model = facts(&["00340434000000000001"], Some(ShipmentStatus::InTransit), None);
+        model.merchant = Some("Beispielshop GmbH".into());
+        assert!(
+            store.record_shipment_from_model(account, one, t, "Bestellung".into(), model.clone(), true).await.unwrap()
+        );
+        let all = store.shipments(account, None).await.unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].number.as_deref(), Some("00340434000000000001"));
+        assert_eq!(all[0].status, ShipmentStatus::InTransit);
+        assert_eq!(all[0].merchant.as_deref(), Some("Beispielshop"), "what the rules read stands");
+        assert_eq!(all[0].events.len(), 1);
+        assert!(!store.record_shipment_from_model(account, one, t, "Bestellung".into(), model, true).await.unwrap());
+
+        // The model first, the rules after (a look back): still one card.
+        let two = mail(&store, account).await;
+        let found = facts(&["00340434000000000002"], Some(ShipmentStatus::Shipped), None);
+        store.record_shipment_from_model(account, two, t, "Versandt".into(), found, true).await.unwrap();
+        store
+            .record_shipment_mail(account, two, t, "Versandt".into(), facts(&[], None, Some("B-2")), true)
+            .await
+            .unwrap();
+        let all = store.shipments(account, None).await.unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[1].order_ref.as_deref(), Some("B-2"));
+    }
+
+    #[tokio::test]
+    async fn one_shop_under_two_names_and_the_carrier_naming_it() {
+        assert!(same_merchant("Amazon", "Amazon.de"));
+        assert!(same_merchant("Beispielshop GmbH", "beispielshop"));
+        assert!(!same_merchant("Beispielshop", "Anderer Laden"));
+        let (store, _dir, account) = setup().await;
+        let t = 1_794_699_000;
+        let order = mail(&store, account).await;
+        store
+            .record_shipment_mail(account, order, t, "Bestellung".into(), facts(&[], None, Some("A-1")), true)
+            .await
+            .unwrap();
+        // The carrier writes „Ihre Beispielshop.de Sendung“ and knows no order number.
+        let carrier = mail(&store, account).await;
+        let mut sent = facts(&["00340434000000000001"], Some(ShipmentStatus::InTransit), None);
+        sent.merchant = Some("Beispielshop.de".into());
+        store.record_shipment_mail(account, carrier, t + 60, "Sendung".into(), sent.clone(), true).await.unwrap();
+        let all = store.shipments(account, None).await.unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].email_ids(), vec![order, carrier]);
+        // With two orders waiting nobody knows which: a card of its own.
+        for order_ref in ["B-1", "B-2"] {
+            let id = mail(&store, account).await;
+            let waiting = facts(&[], None, Some(order_ref));
+            store.record_shipment_mail(account, id, t + 120, "Bestellung".into(), waiting, true).await.unwrap();
+        }
+        let next = mail(&store, account).await;
+        sent.numbers = vec!["00340434000000000002".into()];
+        store.record_shipment_mail(account, next, t + 180, "Sendung".into(), sent, true).await.unwrap();
+        assert_eq!(store.shipments(account, None).await.unwrap().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn merged_cards_show_as_one_and_come_apart_again() {
+        let (store, _dir, account) = setup().await;
+        let t = 1_794_699_000;
+        let order = mail(&store, account).await;
+        let mut ordered = facts(&[], Some(ShipmentStatus::Ordered), Some("A-1"));
+        ordered.merchant = Some("Laden".into());
+        store.record_shipment_mail(account, order, t, "Bestellung".into(), ordered, true).await.unwrap();
+        let sent = mail(&store, account).await;
+        let mut shipped = facts(&["00340434000000000001"], Some(ShipmentStatus::Shipped), None);
+        shipped.merchant = None;
+        store.record_shipment_mail(account, sent, t + 60, "Versandt".into(), shipped, true).await.unwrap();
+        let all = store.shipments(account, None).await.unwrap();
+        let (card, parcel) = (all[0].id, all[1].id);
+
+        let merge = ShipmentUpdate { merge: vec![parcel], ..Default::default() };
+        store.update_shipment(account, card, merge.clone(), None).await.unwrap();
+        assert!(store.update_shipment(account, card, merge, None).await.is_err(), "it is no card of its own now");
+        let all = store.shipments(account, None).await.unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].status, ShipmentStatus::Shipped);
+        assert_eq!(all[0].number.as_deref(), Some("00340434000000000001"));
+        assert_eq!(all[0].order_ref.as_deref(), Some("A-1"));
+        assert_eq!(all[0].email_ids(), vec![order, sent]);
+        assert_eq!(all[0].merged[0].id, parcel);
+        assert!(store.shipments(account, Some(vec![parcel])).await.unwrap().is_empty());
+
+        // Mail about the merged parcel moves the card the person sees.
+        let state = store.shipments(account, None).await.unwrap()[0].updated_at;
+        let done = mail(&store, account).await;
+        let delivered = facts(&["00340434000000000001"], Some(ShipmentStatus::Delivered), None);
+        store.record_shipment_mail(account, done, t + 120, "Zugestellt".into(), delivered, true).await.unwrap();
+        let all = store.shipments(account, None).await.unwrap();
+        assert_eq!((all.len(), all[0].status, all[0].delivered_at), (1, ShipmentStatus::Delivered, Some(t + 120)));
+        assert!(all[0].updated_at >= state);
+        let changes: Vec<(i64, String)> = store
+            .read(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT object_id, change FROM changes WHERE account_id = ?1 AND kind = 'Shipment' ORDER BY modseq",
+                )?;
+                Ok(stmt.query_map([account], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(changes.last().unwrap(), &(card, "updated".to_string()));
+        assert!(changes.contains(&(parcel, "destroyed".to_string())));
+
+        let apart = ShipmentUpdate { unmerge: vec![parcel], ..Default::default() };
+        store.update_shipment(account, card, apart, None).await.unwrap();
+        let all = store.shipments(account, None).await.unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!((all[0].status, all[0].number.as_deref()), (ShipmentStatus::Ordered, None));
+        assert_eq!(all[1].status, ShipmentStatus::Delivered);
+    }
+
+    #[tokio::test]
+    async fn what_a_person_deleted_is_no_parcel_again() {
+        let (store, _dir, account) = setup().await;
+        let t = 1_794_699_000;
+        let first = mail(&store, account).await;
+        let sent = facts(&["00340434000000000001"], Some(ShipmentStatus::Shipped), Some("A-1"));
+        store.record_shipment_mail(account, first, t, "Versandt".into(), sent.clone(), true).await.unwrap();
+        let id = store.shipments(account, None).await.unwrap()[0].id;
+        store.destroy_shipment(account, id, false).await.unwrap();
+        // The mail again (a look back), another mail of the order, another with the number.
+        let again = mail(&store, account).await;
+        for (mail, facts) in [
+            (first, sent.clone()),
+            (again, facts(&[], Some(ShipmentStatus::InTransit), Some("A-1"))),
+            (again, facts(&["00340434000000000001"], Some(ShipmentStatus::InTransit), None)),
+        ] {
+            assert!(!store.record_shipment_mail(account, mail, t + 60, "Paket".into(), facts, true).await.unwrap());
+        }
+        // Another order of the same shop is a parcel still, until the sender is ignored too.
+        let other = facts(&["00340434000000000002"], Some(ShipmentStatus::Shipped), Some("B-2"));
+        assert!(store.record_shipment_mail(account, again, t + 60, "Versandt".into(), other, true).await.unwrap());
+        let id = store.shipments(account, None).await.unwrap()[0].id;
+        store.destroy_shipment(account, id, true).await.unwrap();
+        let senders = store.shipment_ignored_senders(account).await.unwrap();
+        assert_eq!(senders.iter().map(|one| one.sender.as_str()).collect::<Vec<_>>(), ["shop@shop.example"]);
+        let third = mail(&store, account).await;
+        let new = facts(&["00340434000000000003"], Some(ShipmentStatus::Shipped), Some("C-3"));
+        assert!(
+            !store.record_shipment_mail(account, third, t + 120, "Versandt".into(), new.clone(), true).await.unwrap()
+        );
+        store.remove_shipment_ignored_senders(account, vec![senders[0].id]).await.unwrap();
+        assert!(store.record_shipment_mail(account, third, t + 120, "Versandt".into(), new, true).await.unwrap());
+        // A number added by hand is wanted again.
+        store.create_shipment(account, Carrier::Dhl, "00340434000000000001".into(), None, None).await.unwrap();
+        let late = mail(&store, account).await;
+        let moved = facts(&["00340434000000000001"], Some(ShipmentStatus::InTransit), None);
+        assert!(store.record_shipment_mail(account, late, t + 180, "Unterwegs".into(), moved, true).await.unwrap());
+    }
+
+    #[tokio::test]
     async fn mails_make_one_shipment_that_only_moves_forward() {
         let (store, _dir, account) = setup().await;
         let t = 1_794_699_000;
@@ -1501,7 +1988,7 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         store.update_preferences(account, off).await.unwrap();
         assert!(store.shipments(account, None).await.unwrap().is_empty());
         assert!(store.shipment_rescan(account).await.unwrap().is_none());
-        assert!(store.destroy_shipment(account, id).await.is_err());
+        assert!(store.destroy_shipment(account, id, false).await.is_err());
         let email = mail(&store, account).await;
         let found = facts(&["00340434000000000001"], None, None);
         assert!(!store.record_shipment_mail(account, email, now(), "Versandt".into(), found, true).await.unwrap());
@@ -1537,7 +2024,8 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         let done = facts(&["00340434000000000001"], Some(ShipmentStatus::Delivered), None);
         store.record_shipment_mail(account, email, old, "Zugestellt".into(), done, true).await.unwrap();
         let fresh = facts(&["00340434000000000002"], None, None);
-        store.record_shipment_mail(account, email, now(), "Versandt".into(), fresh, true).await.unwrap();
+        let second = mail(&store, account).await;
+        store.record_shipment_mail(account, second, now(), "Versandt".into(), fresh, true).await.unwrap();
         assert_eq!(store.prune_shipments().await.unwrap(), 1);
         let left = store.shipments(account, None).await.unwrap();
         assert_eq!(left.len(), 1);

@@ -14,6 +14,8 @@ use crate::common::{PASSWORD, Server, args, basic, server};
 const MINI: &str = "mini@example.org";
 const USING: [&str; 3] = ["urn:ietf:params:jmap:core", "urn:uwumail:jmap:shipments", "urn:uwumail:jmap:settings"];
 const SHIPMENTS: &str = "urn:uwumail:jmap:shipments";
+/// Another number whose check digit holds.
+const NEXT: &str = "00340434161234567803";
 
 const SHIPPED: &str = "From: DHL Paket <noreply@dhl.example>
 To: mini@example.org
@@ -450,4 +452,46 @@ async fn the_carriers_are_asked_on_request_and_the_session_says_whom() {
     assert!(responses[0][1]["updated"].is_object(), "{responses:?}");
     let mine = server.session_of(MINI).await;
     assert_eq!(mine["accounts"][&account]["accountCapabilities"][SHIPMENTS]["lookupCarriers"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cards_are_put_together_and_what_was_deleted_stays_away() {
+    let server = server().await;
+    let account = server.account_id(MINI).await;
+    deliver(&server, SHIPPED).await;
+    let by_hand =
+        json!({ "accountId": account, "create": { "b": { "carrier": "dhl", "number": "00340434161234567891" } } });
+    let other = call(&server, "Shipment/set", by_hand).await["created"]["b"]["id"].as_str().unwrap().to_owned();
+    let all = json!({ "accountId": account, "ids": null });
+    let list = call(&server, "Shipment/get", all.clone()).await["list"].clone();
+    let mine = list.as_array().unwrap().iter().find(|one| one["id"] != other.as_str()).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let merge = json!({ "accountId": account, "update": { &mine: { "mergeIds": [other] } } });
+    assert_eq!(call(&server, "Shipment/set", merge).await["updated"], json!({ &mine: null }));
+    let list = call(&server, "Shipment/get", all.clone()).await["list"].clone();
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["merged"][0]["id"], other.as_str());
+    assert_eq!(list[0]["merged"][0]["number"], "00340434161234567891");
+    let itself = json!({ "accountId": account, "update": { &mine: { "mergeIds": [mine] } } });
+    assert_eq!(call(&server, "Shipment/set", itself).await["notUpdated"][&mine]["type"], "invalidProperties");
+
+    let apart = json!({ "accountId": account, "update": { &mine: { "unmergeIds": [other] } } });
+    assert_eq!(call(&server, "Shipment/set", apart).await["updated"], json!({ &mine: null }));
+    assert_eq!(call(&server, "Shipment/get", all.clone()).await["list"].as_array().unwrap().len(), 2);
+
+    // Deleted with its sender: the next mail of that sender makes no card, until taken back.
+    let gone = json!({ "accountId": account, "destroy": [mine], "onDestroyIgnoreSenders": true });
+    assert_eq!(call(&server, "Shipment/set", gone).await["destroyed"], json!([mine]));
+    let ignored = call(&server, "Shipment/ignored", json!({ "accountId": account })).await;
+    assert_eq!(ignored["list"][0]["sender"], "noreply@dhl.example", "{ignored}");
+    let next = SHIPPED.replace("shipped-1@", "shipped-2@").replace("00340434161234567890", NEXT);
+    deliver(&server, &next).await;
+    assert_eq!(call(&server, "Shipment/get", all.clone()).await["list"].as_array().unwrap().len(), 1);
+    let back = json!({ "accountId": account, "remove": [ignored["list"][0]["id"]] });
+    assert_eq!(call(&server, "Shipment/ignored", back).await["list"], json!([]));
+    deliver(&server, &next.replace("shipped-2@", "shipped-3@")).await;
+    assert_eq!(call(&server, "Shipment/get", all).await["list"].as_array().unwrap().len(), 2);
 }

@@ -40,6 +40,7 @@ const DEFAULTS: &[&str] = &[
     "updated",
     "lookedUpAt",
     "lookupError",
+    "merged",
 ];
 
 /// The most parcels one Shipment/refresh asks about; each may take up to ten seconds.
@@ -174,6 +175,14 @@ fn to_json(shipment: &Shipment, tz: Tz) -> Map<String, Value> {
         "updated": dates::format(shipment.updated_at),
         "lookedUpAt": shipment.looked_up_at.map(dates::format),
         "lookupError": shipment.lookup_error,
+        "merged": shipment.merged.iter().map(|part| json!({
+            "id": id(part.id),
+            "carrier": part.carrier,
+            "number": part.number,
+            "trackingUrl": part.tracking_url,
+            "merchant": part.merchant,
+            "orderRef": part.order_ref,
+        })).collect::<Vec<_>>(),
     }) else {
         unreachable!("object literal")
     };
@@ -393,7 +402,7 @@ fn refused(err: StoreError) -> SetError {
     }
 }
 
-const UPDATABLE: &[&str] = &["title", "hidden", "addEvents", "removeEvents"];
+const UPDATABLE: &[&str] = &["title", "hidden", "addEvents", "removeEvents", "mergeIds", "unmergeIds"];
 const CREATABLE: &[&str] = &["carrier", "number", "title"];
 
 fn check_known(object: &Map<String, Value>, allowed: &[&str]) -> Result<(), SetError> {
@@ -465,7 +474,22 @@ pub async fn set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Value> {
                     Some(Value::Bool(hidden)) => Some(*hidden),
                     Some(_) => return Err(SetError::invalid_properties(&["hidden"], "hidden is true or false")),
                 };
+                // Other shipments by id: a list of ids the person may change, as the shipment itself.
+                let mut others = [Vec::new(), Vec::new()];
+                for (list, key) in others.iter_mut().zip(["mergeIds", "unmergeIds"]) {
+                    let Some(value) = patch.get(key) else { continue };
+                    let bad = || SetError::invalid_properties(&[key], format!("{key} is a list of shipment ids"));
+                    for other in value.as_array().ok_or_else(bad)? {
+                        list.push(other.as_str().and_then(|other| ctx.parse_id('s', other)).ok_or_else(bad)?);
+                    }
+                }
+                let [merge, unmerge] = others;
+                for other in &merge {
+                    may_change(ctx, *other).await?;
+                }
                 let change = ShipmentUpdate {
+                    merge,
+                    unmerge,
                     title: patch
                         .contains_key("title")
                         .then(|| text(patch, "title"))
@@ -490,11 +514,14 @@ pub async fn set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Value> {
         }
     }
 
+    // „Kein Paket, und von diesem Absender nie“: the senders of a destroyed shipment's mails.
+    let ignore_senders =
+        ctx.shared.is_none() && args.get("onDestroyIgnoreSenders").and_then(Value::as_bool).unwrap_or(false);
     if let Some(destroy) = args.get("destroy").and_then(Value::as_array) {
         for wanted in destroy.iter().filter_map(Value::as_str) {
             let result = match ctx.parse_id('s', wanted) {
                 Some(number) => match may_change(ctx, number).await {
-                    Ok(()) => store.destroy_shipment(account_id, number).await.map_err(refused),
+                    Ok(()) => store.destroy_shipment(account_id, number, ignore_senders).await.map_err(refused),
                     Err(err) => Err(err),
                 },
                 None => Err(SetError::not_found()),
@@ -510,6 +537,20 @@ pub async fn set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Value> {
 
     let new_state = ctx.state().await?;
     Ok(response.finish(ctx.account_id(), old_state, new_state))
+}
+
+/// The senders whose mail makes no shipments; `remove` takes some off the list first.
+pub async fn ignored(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let store = &ctx.jmap.store;
+    if let Some(remove) = args.get("remove").filter(|remove| !remove.is_null()) {
+        let ids = remove.as_array().filter(|ids| ids.len() <= 500);
+        let ids = ids.and_then(|ids| ids.iter().map(|id| id.as_str()?.parse().ok()).collect::<Option<Vec<i64>>>());
+        let ids = ids.ok_or_else(|| MethodError::invalid_arguments("remove is a list of ids from the list"))?;
+        store.remove_shipment_ignored_senders(ctx.account.id, ids).await?;
+    }
+    let list = store.shipment_ignored_senders(ctx.account.id).await?;
+    let list: Vec<Value> = list.iter().map(|one| json!({ "id": one.id.to_string(), "sender": one.sender })).collect();
+    Ok(json!({ "accountId": ctx.account_id(), "list": list }))
 }
 
 fn rescan_json(rescan: ShipmentRescan) -> Value {

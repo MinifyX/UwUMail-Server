@@ -70,7 +70,8 @@ seen only by the owner.
     { "at": "2026-11-15T08:12:00Z", "status": "outForDelivery", "text": "Zustellung heute", "location": "Musterstadt", "source": "client", "clientName": "Home Assistant" }
   ],
   "created": "2026-11-14T18:03:10Z",
-  "updated": "2026-11-15T08:12:04Z"
+  "updated": "2026-11-15T08:12:04Z",
+  "merged": []
 }
 ```
 
@@ -90,6 +91,7 @@ seen only by the owner.
 | `hidden` | the person put it out of sight |
 | `emailIds` | the mails that told of it, oldest first |
 | `events` | the history, oldest first; `source` is `mail` (with `emailId`), `ai` (with `emailId`, see below), `carrier` (the server asked the carrier) or `client` (with `clientName`) |
+| `merged` | the shipments the person put into this one (`mergeIds`), oldest first: `{ "id", "carrier", "number", "trackingUrl", "merchant", "orderRef" }`. Their events and `emailIds` are in this shipment's lists. Since 0.40.0; apps that do not know it lose nothing |
 | `lookedUpAt` | when the server last asked the carrier, or `null` |
 | `lookupError` | how that last question went wrong: `notFound` (the carrier does not know the number), `unavailable` (no answer, a timeout or an error) or `rateLimited`; `null` when it went well or was never asked |
 
@@ -124,6 +126,29 @@ seen only by the owner.
 - When a mail is deleted, the `text` of its events (the subject) is cleared;
   the status and time stay.
 
+- **One way in.** What the rules read and what the model reads of the same
+  mail go through the same steps: the number is normalized, its check digit
+  must hold where the shape has one (UPS `1Z…` and the postal S10 form `RR123456785DE`),
+  and the same matching decides which shipment it belongs to. A mail that has
+  already told of a shipment never makes a second one: reading it again (the
+  model after the rules, a rescan, the same mail in two folders) only fills in
+  what that shipment still lacks.
+- A shop under two spellings is one shop when the words of one name are all in
+  the other, leaving out legal forms and words like "shop" or "store"
+  ("Beispiel GmbH" and "Beispiel Online Shop").
+- A carrier's mail that names the shop but no order joins the one open shipment
+  of that shop without a number from the last 30 days; with two such shipments
+  it stays on its own.
+- Food delivery, downloads, licences, subscriptions and invoices are no
+  shipments.
+- What a person deleted stays away, see `destroy` below.
+
+### Where an entry comes from
+
+Each event says in `source` who told of it, and `emailId` names the mail for
+`mail` and `ai`. Apps show this as the shipment's history ("from this mail",
+"read by the assistant", "asked at the carrier", "added by an app").
+
 ### The model
 
 When the person has AI labels on and the `shipping` label goes on a mail but the rules could not read
@@ -131,7 +156,10 @@ it in full (no number or no status), the label worker asks the model once, in
 the same structured form as the assistant's event extraction. Its answer
 counts only when it is sure (0.8) and a tracking number or order number in it
 appears **word for word** in the mail's subject or text; anything else it names
-is left out, and it never sets a tracking link or a pickup place. Such events
+is left out, and it never sets a tracking link or a pickup place. A number whose
+check digit does not hold is dropped, an answer with neither a number nor a
+status is nothing, and where the rules already read a status the model's is
+not used. Such events
 have `source: "ai"`. The ask goes through the assistant's usual checks: the
 person's permission for AI labels, the provider's daily request and token
 limits, and the cost limits. A failed ask never stops the labels.
@@ -183,8 +211,25 @@ the most recently updated come first.
   given by its `at` and `status` as sent; mail events stay. The status is then
   worked out again from the events left. This is the app's „Undo“ after
   marking a parcel by hand.
-- **destroy** deletes a shipment. A later mail about the same number creates
-  it again.
+  **`mergeIds`** puts other shipments of the account into this one (at most
+  50 per update): they stop being objects of their own (`Shipment/changes`
+  reports them destroyed), appear in `merged`, and their events count for this
+  shipment's status. Later mail about their numbers moves this shipment.
+  **`unmergeIds`** takes them out again (reported as created). A shipment that
+  is itself merged, or the shipment's own id, is `invalidProperties`.
+- **destroy** deletes a shipment, with those merged into it. The server
+  remembers its numbers, its order and its mails for 90 days: mail about them
+  makes no shipment again ("Kein Paket"). With the argument
+  **`onDestroyIgnoreSenders: true`** the senders of its mails are remembered
+  too, without an end, and no mail of theirs makes a shipment. Adding the number
+  by hand (`create`) lifts it for that number.
+
+### Shipment/ignored
+
+`{ "accountId" }` answers `{ "accountId", "list": [{ "id", "sender" }] }`: the
+senders whose mail makes no shipment. With `"remove": ["3", …]` (at most 500
+ids from the list) they are taken back first. Only the owner of the account
+may call it.
 
 This is how Home Assistant (or the app) writes the carrier's live status back:
 it reads `number` and `carrier`, asks the carrier's API itself and sends what it

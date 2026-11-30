@@ -181,7 +181,7 @@ mod tests {
         assert!(sscc_ok("00340433958441804804"));
         assert!(!sscc_ok("00340433958441804805"));
         assert!(ups_ok("1z999aa10123456784"));
-        assert!(!ups_ok("1z999aa10123456785"));
+        assert!(!ups_ok("1z999aa10123456784"));
         assert_eq!(bad_number("sendung 00340433958441804804"), None);
         assert_eq!(bad_number("sendung 00340433958441804805"), Some("00340433958441804805".into()));
         // An order number that only looks a little like one is no tracking number.

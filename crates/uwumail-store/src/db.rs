@@ -108,6 +108,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0099_shipments_reread_again.sql"),
     include_str!("migrations/0100_shipments_reread_status.sql"),
     include_str!("migrations/0101_spam_recheck.sql"),
+    include_str!("migrations/0102_shipments_rework.sql"),
 ];
 const MAX_IDLE_READERS: usize = 8;
 

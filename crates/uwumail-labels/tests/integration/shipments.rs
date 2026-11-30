@@ -79,11 +79,11 @@ fn dhl_by_status() {
 fn deutsche_post_registered_mail() {
     let mail = message(
         &["From: Deutsche Post <einschreiben@deutschepost.example>", "Subject: Ihr Einschreiben wurde zugestellt"],
-        "Ihr Einschreiben RR123456789DE wurde zugestellt.",
+        "Ihr Einschreiben RR123456785DE wurde zugestellt.",
     );
     let facts = found(&mail);
     assert_eq!(facts.carrier, Some(Carrier::DeutschePost));
-    assert_eq!(facts.numbers, ["RR123456789DE"]);
+    assert_eq!(facts.numbers, ["RR123456785DE"]);
     assert_eq!(facts.status, Some(ShipmentStatus::Delivered));
 }
 
@@ -266,11 +266,11 @@ fn shopify_themes() {
     let classic = html_message(
         &["From: Wolle & Garn <shop@wolle-garn.example>", "Subject: Versandbestätigung für Bestellung #2077"],
         r#"<table><tr><td>Deine Artikel wurden versandt.</td></tr>
-        <tr><td>UPS-Sendungsnummer: <a href="https://www.ups.example/track?loc=de_DE&amp;tracknum=1Z999AA10123456785">1Z999AA10123456785</a></td></tr></table>"#,
+        <tr><td>UPS-Sendungsnummer: <a href="https://www.ups.example/track?loc=de_DE&amp;tracknum=1Z999AA10123456784">1Z999AA10123456784</a></td></tr></table>"#,
     );
     let facts = found(&classic);
     assert_eq!(facts.carrier, Some(Carrier::Ups));
-    assert_eq!(facts.numbers, ["1Z999AA10123456785"]);
+    assert_eq!(facts.numbers, ["1Z999AA10123456784"]);
     assert_eq!(facts.order_ref.as_deref(), Some("2077"));
 
     // An English theme: DPD by a query parameter.
@@ -528,4 +528,97 @@ fn a_promised_shipping_confirmation_is_an_order() {
         "Thanks! We will email you once your order has shipped.",
     );
     assert_ne!(shipment(&mail).and_then(|facts| facts.status), Some(ShipmentStatus::Shipped));
+}
+
+/// 0.40.0, from real mails that went wrong (rewritten, nothing of them is left).
+#[test]
+fn statuses_real_mails_got_wrong() {
+    // Amazon's "Geliefert:" subject, above a progress bar that names every status.
+    let delivered = message(
+        &["From: Amazon.de <versandbestaetigung@amazon.example>", "Subject: Geliefert: „Wasserkocher“"],
+        "Bestellt Versendet In Zustellung Zugestellt\n\nDein Paket wurde zugestellt.\nBestellnr. 302-1234567-1234567",
+    );
+    assert_eq!(found(&delivered).status, Some(ShipmentStatus::Delivered));
+    // The bar alone is no status.
+    let shipped = message(
+        &["From: Amazon.de <versandbestaetigung@amazon.example>", "Subject: Versendet: „Wasserkocher“"],
+        "Bestellt\nVersendet\nIn Zustellung\nZugestellt\n\nBestellnr. 302-1234567-1234567",
+    );
+    assert_eq!(found(&shipped).status, Some(ShipmentStatus::Shipped));
+    // Damaged on the way: still travelling, though the text says what happens "falls" it goes back.
+    let damaged = message(
+        &["From: DHL Paket <noreply@dhl.example>", "Subject: Ihre Sendung wurde beim Transport beschädigt"],
+        "Ihre Sendung 00340434161234567890 wurde neu verpackt. Sollte das nicht gehen, geht sie zurück an den Absender.",
+    );
+    assert_eq!(found(&damaged).status, Some(ShipmentStatus::InTransit));
+}
+
+#[test]
+fn food_and_downloads_are_no_parcels() {
+    for mail in [
+        message(
+            &["From: Lieferando <info@lieferando.example>", "Subject: Bestellung erhalten"],
+            "Danke für deine Bestellung! Bestellnummer: ABC12345. Das Restaurant bereitet sie zu.",
+        ),
+        message(
+            &["From: Hörwelt <info@hoerwelt.example>", "Subject: Deine Bestellung bei Hörwelt"],
+            "Vielen Dank für deine Bestellung 4711-0815. Du kannst gleich loshören.",
+        ),
+    ] {
+        let facts = shipment(&mail);
+        assert!(
+            facts.is_some_and(|facts| facts.confidence <= 0.0),
+            "{}: no card, and the model is not asked",
+            mail.subject
+        );
+    }
+    // An order that names no status says nothing a card could show.
+    let vague = message(
+        &["From: Laden <info@laden.example>", "Subject: Deine Bestellung bei Laden"],
+        "Bestellnummer: 4711-0815. Schön, dass du da bist.",
+    );
+    assert_eq!(shipment(&vague), None);
+}
+
+#[test]
+fn a_carrier_names_the_shop_in_its_subject() {
+    let mail = message(
+        &["From: DHL Paket <noreply@dhl.example>", "Subject: Ihre Kaffee Beispiel Sendung ist unterwegs"],
+        "Ihre Sendung 00340434161234567890 ist unterwegs.",
+    );
+    assert_eq!(found(&mail).merchant.as_deref(), Some("Kaffee Beispiel"));
+    let mail = message(
+        &["From: DHL Paket <noreply@dhl.example>", "Subject: Ihre DHL Sendung ist unterwegs"],
+        "Ihre Sendung 00340434161234567890 ist unterwegs.",
+    );
+    assert_eq!(found(&mail).merchant, None);
+}
+
+#[test]
+fn check_digits_rule_typos_out() {
+    assert!(uwumail_labels::check_digit_holds("1Z999AA10123456784"));
+    assert!(!uwumail_labels::check_digit_holds("1Z999AA10123456785"));
+    assert!(uwumail_labels::check_digit_holds("RR123456785DE"));
+    assert!(!uwumail_labels::check_digit_holds("RR123456789DE"));
+    assert!(uwumail_labels::check_digit_holds("00340434161234567890"), "no check for other shapes");
+    let mail = message(
+        &["From: Laden <info@laden.example>", "Subject: Versandbestätigung zu Bestellung 4711-0815"],
+        "Ihre Bestellung 4711-0815 wurde versendet mit UPS, Nummer 1Z999AA10123456785.",
+    );
+    assert!(shipment(&mail).is_none_or(|facts| facts.numbers.is_empty()));
+}
+
+/// What the rules read from one's own mails: `UWUMAIL_SHIPMENT_SAMPLES=<dir of .eml>`, with
+/// `--ignored --nocapture`. Senders count as authenticated.
+#[test]
+#[ignore = "needs UWUMAIL_SHIPMENT_SAMPLES"]
+fn own_samples() {
+    let Ok(root) = std::env::var("UWUMAIL_SHIPMENT_SAMPLES") else { return };
+    let mut files: Vec<_> = std::fs::read_dir(root).unwrap().map(|entry| entry.unwrap().path()).collect();
+    files.sort();
+    for path in files {
+        let mut mail = Mail::parse(&std::fs::read(&path).unwrap());
+        mail.from_trusted = true;
+        println!("{} | {}\n  {:?}", path.display(), mail.subject, shipment(&mail));
+    }
 }
