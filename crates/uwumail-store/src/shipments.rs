@@ -703,7 +703,13 @@ fn record_mail(
     // A carrier's mail names the shop but no order („Ihre Beispielshop Sendung“): when exactly one
     // order of that shop from the last 30 days still waits for its number, it is that one.
     let waiting_order = |tx: &Connection| -> Result<Option<i64>> {
-        if order_ref.is_some() || merchant.is_none() || !authenticated {
+        // Only the rules on the carrier's own authenticated mail: anybody else could name a shop
+        // and a number that checks out, and so take the order's card.
+        let from_carrier = sender
+            .as_deref()
+            .and_then(|sender| sender.rsplit_once('@'))
+            .is_some_and(|(_, host)| Carrier::of_host(host).is_some());
+        if order_ref.is_some() || merchant.is_none() || !authenticated || source != "mail" || !from_carrier {
             return Ok(None);
         }
         let mut stmt = tx.prepare_cached(
@@ -1269,7 +1275,9 @@ impl Store {
                 };
                 for (email, sender) in &mails {
                     ignore(tx, account_id, "email", &email.to_string())?;
-                    if let Some(sender) = sender.as_deref().filter(|_| ignore_senders) {
+                    // Never a carrier's address: that would hide every shop's parcels it carries.
+                    let carrier = |sender: &&str| sender.rsplit_once('@').is_some_and(|(_, host)| Carrier::of_host(host).is_some());
+                    if let Some(sender) = sender.as_deref().filter(|sender| ignore_senders && !carrier(sender)) {
                         ignore(tx, account_id, "sender", sender)?;
                     }
                 }
@@ -1638,7 +1646,11 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
     }
 
     async fn mail(store: &Store, account: i64) -> i64 {
-        let raw = "From: shop@shop.example\r\nTo: mini@example.org\r\nSubject: Paket\r\n\r\nUnterwegs\r\n";
+        mail_from(store, account, "shop@shop.example").await
+    }
+
+    async fn mail_from(store: &Store, account: i64, from: &str) -> i64 {
+        let raw = format!("From: {from}\r\nTo: mini@example.org\r\nSubject: Paket\r\n\r\nUnterwegs\r\n");
         let request = IngestRequest {
             account_id: account,
             raw: raw.as_bytes().to_vec(),
@@ -1712,10 +1724,19 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
             .record_shipment_mail(account, order, t, "Bestellung".into(), facts(&[], None, Some("A-1")), true)
             .await
             .unwrap();
-        // The carrier writes „Ihre Beispielshop.de Sendung“ and knows no order number.
-        let carrier = mail(&store, account).await;
         let mut sent = facts(&["00340434000000000001"], Some(ShipmentStatus::InTransit), None);
         sent.merchant = Some("Beispielshop.de".into());
+        // Anybody can name the shop and a number: only the carrier's own mail takes the order's card.
+        let stranger = mail(&store, account).await;
+        let mut forged = sent.clone();
+        forged.numbers = vec!["00340434000000000009".into()];
+        store.record_shipment_mail(account, stranger, t + 30, "Sendung".into(), forged, true).await.unwrap();
+        let all = store.shipments(account, None).await.unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].number, None);
+        store.destroy_shipment(account, all[1].id, false).await.unwrap();
+        // The carrier writes „Ihre Beispielshop.de Sendung“ and knows no order number.
+        let carrier = mail_from(&store, account, "noreply@dhl.example").await;
         store.record_shipment_mail(account, carrier, t + 60, "Sendung".into(), sent.clone(), true).await.unwrap();
         let all = store.shipments(account, None).await.unwrap();
         assert_eq!(all.len(), 1);
@@ -1726,7 +1747,7 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
             let waiting = facts(&[], None, Some(order_ref));
             store.record_shipment_mail(account, id, t + 120, "Bestellung".into(), waiting, true).await.unwrap();
         }
-        let next = mail(&store, account).await;
+        let next = mail_from(&store, account, "noreply@dhl.example").await;
         sent.numbers = vec!["00340434000000000002".into()];
         store.record_shipment_mail(account, next, t + 180, "Sendung".into(), sent, true).await.unwrap();
         assert_eq!(store.shipments(account, None).await.unwrap().len(), 4);

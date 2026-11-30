@@ -39,10 +39,16 @@ UPDATE accounts SET modseq = modseq + (SELECT count(*) FROM shipments_reread r W
     WHERE id IN (SELECT account_id FROM shipments_reread);
 
 DELETE FROM shipments WHERE id IN (SELECT id FROM shipments_reread);
-DROP TABLE shipments_reread;
 
--- Everyone's last 30 days are read again, also where no card went: the rules find more now.
+-- Everyone's last 30 days are read again, also where no card went: the rules find more now. Where
+-- an older card went, from its first mail on (90 days at most), so no open parcel is lost.
 INSERT INTO shipment_rescans (account_id, since, started_at)
-    SELECT id, CAST(strftime('%s', 'now') AS INTEGER) - 30 * 86400, CAST(strftime('%s', 'now') AS INTEGER)
-    FROM accounts WHERE deleted_at IS NULL
+    SELECT a.id,
+           min(CAST(strftime('%s', 'now') AS INTEGER) - 30 * 86400,
+               max(CAST(strftime('%s', 'now') AS INTEGER) - 90 * 86400,
+                   coalesce((SELECT min(r.first_at) FROM shipments_reread r WHERE r.account_id = a.id),
+                            CAST(strftime('%s', 'now') AS INTEGER)))),
+           CAST(strftime('%s', 'now') AS INTEGER)
+    FROM accounts a WHERE a.deleted_at IS NULL
     ON CONFLICT (account_id) DO UPDATE SET since = min(since, excluded.since), after_id = 0;
+DROP TABLE shipments_reread;
