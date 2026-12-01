@@ -3,6 +3,11 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.40.1
+
+- Webmail 0.35.1: in dark mode, large black areas in images (a bold letter in a logo, a black box)
+  turn light instead of vanishing on the dark background. Colored areas and photos stay as they are.
+
 ## 0.40.0
 
 - Shipments, reworked: rules and the model write through one way. Both go through the same
