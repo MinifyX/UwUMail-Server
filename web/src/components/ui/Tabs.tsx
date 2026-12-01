@@ -13,13 +13,14 @@ export interface Tab<T extends string> {
 }
 
 /**
- * Tabs that are links, so every tab has its own address. On a narrow screen the row scrolls
- * sideways instead of wrapping, and the current tab stays where it is.
+ * Tabs that are links, so every tab has its own address. A row too wide for the screen wraps
+ * onto more lines, so no tab is ever hidden off the edge.
  */
 export function Tabs<T extends string>({ tabs, value, label }: { tabs: Tab<T>[]; value: T; label: string }) {
   return (
-    <nav aria-label={label} className="-mx-1 [scrollbar-width:none] overflow-x-auto px-1 pb-1">
-      <ul className="inline-flex min-w-max gap-1 rounded-full bg-canvas p-1">
+    <nav aria-label={label}>
+      {/* 20px is half a row: a single row stays a pill, wrapped rows get matching corners. */}
+      <ul className="flex w-fit max-w-full flex-wrap gap-1 rounded-[20px] bg-canvas p-1">
         {tabs.map((tab) => {
           const active = tab.value === value;
           const Icon = tab.icon;

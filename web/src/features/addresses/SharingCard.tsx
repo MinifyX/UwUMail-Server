@@ -98,7 +98,7 @@ export function SharingCard() {
                 <ul className="ml-6 flex flex-col gap-1">
                   {folder.shares.map((entry) => (
                     <li key={entry.login} className="flex flex-wrap items-center gap-2 text-[13px]">
-                      <span className="min-w-0 flex-1 truncate">{personName(entry.login)}</span>
+                      <span className="min-w-0 grow basis-40 truncate">{personName(entry.login)}</span>
                       <Select
                         aria-label={t("sharing.level")}
                         className="w-44"

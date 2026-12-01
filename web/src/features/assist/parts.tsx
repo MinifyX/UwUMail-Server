@@ -405,14 +405,9 @@ export function UsageTotals({ sum, currency }: { sum: UsageSum; currency?: strin
   ];
   if (sum.reasoningTokens > 0) tiles.push(["reasoningTokens", formatNumber(sum.reasoningTokens, i18n.language)]);
   if (currency) tiles.push(["cost", costText(sum.amount, currency, i18n.language)]);
-  const columns =
-    tiles.length === 3
-      ? "grid-cols-3"
-      : tiles.length === 4
-        ? "grid-cols-2 sm:grid-cols-4"
-        : "grid-cols-2 sm:grid-cols-5";
+  // Sized by the card, not the window: the tiles sit in narrow cards on wide screens too.
   return (
-    <dl className={cx("grid gap-2 sm:gap-3", columns)}>
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-2 sm:gap-3">
       {tiles.map(([key, value]) => (
         <div key={key} className="min-w-0 rounded-control bg-canvas px-3 py-2">
           <dt className="truncate text-[12px] text-muted">{t(`assist.usage.${key}`)}</dt>

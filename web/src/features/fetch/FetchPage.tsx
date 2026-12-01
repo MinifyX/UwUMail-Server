@@ -759,7 +759,7 @@ export function FetchPage() {
                   key={account.id}
                   className="flex flex-wrap items-center gap-3 border-b border-hairline py-3 last:border-b-0"
                 >
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 grow basis-60">
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="truncate text-sm font-semibold">{account.address}</span>
                       {account.auth !== "password" && (
@@ -779,7 +779,7 @@ export function FetchPage() {
                       {t("fetch.card.brought", { count: account.totalFetched })}
                     </span>
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <IconButton
                       icon={ICONS.refresh}
                       label={t("fetch.actions.runNow")}
@@ -836,7 +836,7 @@ export function FetchPage() {
               ))}
             </ul>
           )}
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-[12px] text-muted">{t("fetch.card.hint")}</p>
             <Button variant="primary" icon={ICONS.add} disabled={full} onClick={() => setAdding(true)}>
               {t("fetch.card.add")}

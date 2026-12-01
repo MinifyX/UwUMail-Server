@@ -3,6 +3,15 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.40.2
+
+- Portal: tab rows (Settings, Spam filter, Accounts and domains, …) wrap onto a second line on
+  narrow windows instead of being cut off at the edge.
+- Portal: rows that were too tight on phones and small windows now wrap: fetched mailboxes (no
+  more sideways scrolling), shares in Calendars and Addresses, cleaning up verification codes.
+- Portal: the spam rules table gives the rule more room, and the AI usage tiles no longer break
+  numbers across lines.
+
 ## 0.40.1
 
 - Webmail 0.35.1: in dark mode, large black areas in images (a bold letter in a logo, a black box)
