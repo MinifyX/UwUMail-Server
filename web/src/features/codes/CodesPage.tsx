@@ -100,6 +100,7 @@ export function CodesPage() {
                   disabled={settings.saving}
                   value={settings.cleanup}
                   onChange={(cleanup) => settings.set({ cleanup })}
+                  className="flex-wrap rounded-[20px] [&>button]:whitespace-nowrap"
                   options={CODE_CLEANUPS.map((value) => ({ value, label: t(`codes.cleanup.options.${value}`) }))}
                 />
               )}

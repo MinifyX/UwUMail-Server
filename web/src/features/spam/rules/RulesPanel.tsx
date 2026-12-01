@@ -491,7 +491,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
         ) : (
           <>
             <div className={cx("overflow-x-auto transition-opacity max-sm:hidden", query.isFetching && "opacity-70")}>
-              <table className="w-full min-w-[720px] table-fixed border-separate border-spacing-0 text-left text-sm">
+              <table className="w-full min-w-[880px] table-fixed border-separate border-spacing-0 text-left text-sm">
                 <thead className="max-sm:hidden">
                   <tr className="text-[12px] text-muted">
                     <th className="w-9 border-b border-hairline py-2 pl-1 text-left">

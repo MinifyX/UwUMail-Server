@@ -199,7 +199,7 @@ function OwnCard({ collection }: { collection: OwnCollection }) {
                 key={person.accountId}
                 className="flex min-h-11 flex-wrap items-center gap-2 border-b border-hairline py-1.5 last:border-b-0"
               >
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 grow basis-40">
                   <span className="block truncate text-sm font-semibold">{person.name || person.address}</span>
                   {person.name && <span className="block truncate text-[12px] text-muted">{person.address}</span>}
                 </span>
