@@ -1698,26 +1698,13 @@ pub(crate) async fn receive(
         fetched: provenance.as_ref(),
         outbound: false,
     };
-    let mut score = if live.spam.enabled && (client.is_some() || provenance.is_some()) {
+    let score = if live.spam.enabled && (client.is_some() || provenance.is_some()) {
         spam::score(&ctx, &live.spam, source, &raw).await
     } else {
         None
     };
     let verified_from =
         verdict.as_ref().and_then(|v| v.from_address.clone().filter(|_| v.from_verified || v.dmarc_passed));
-    // What the hub says never files a recipient's contact who is who they say (security audit
-    // 0.38.0 S-1); an allowed sender is not junk for that recipient anyway.
-    if let Some(score) = score.as_mut()
-        && score.hits.iter().any(|hit| hit.rule.starts_with("SPAMNET_"))
-        && let Some(from) = verified_from.clone()
-    {
-        for (account_id, _) in &targets {
-            if ctx.store.knows_sender(*account_id, from.clone()).await.unwrap_or(false) {
-                score.without_spamnet();
-                break;
-            }
-        }
-    }
     let outcome = score.as_ref().map_or(spam::Outcome::Deliver, |score| spam::outcome(&live.spam, score.points));
     // What the filter saw, for the log: the score and the rules behind it.
     let spam_score = score.as_ref().map(|score| score.points);
@@ -1798,11 +1785,6 @@ pub(crate) async fn receive(
             virus: None,
         };
         note_spam(&ctx, &live.spam.log, note).await;
-        // Only what the score refuses: a person's blocked senders are their own business.
-        if server_rejects && let Some(features) = score.as_ref().and_then(|score| score.spamnet.as_ref()) {
-            let authenticated = verdict.as_ref().is_some_and(|verdict| verdict.dmarc_passed);
-            spam::spamnet::report_refused(&ctx, features, authenticated).await;
-        }
         ctx.store.stats().count(uwumail_store::Stat::RefusedSpam);
         return "550 5.7.1 This message looks like spam\r\n".into();
     }
@@ -2442,12 +2424,6 @@ pub(crate) async fn receive(
         });
         let sender = spam::reputation_subject(client.as_ref().map(|(ip, _)| *ip), verdict.as_ref());
         tokio::spawn(crate::parcels::cross_check(smtp.clone(), entry, sender, parcel_checks, crate::now()));
-    }
-
-    // What the Spam-Netz would hear of it, should a person mark it as junk or not junk later.
-    if let (Some(features), Some(stored)) = (score.as_ref().and_then(|score| score.spamnet.as_ref()), &stored) {
-        let authenticated = verdict.as_ref().is_some_and(|verdict| verdict.dmarc_passed);
-        spam::spamnet::keep(&ctx, stored.clone(), features, authenticated).await;
     }
 
     // Count the message for whoever sent it, so a sender that keeps behaving gets the benefit

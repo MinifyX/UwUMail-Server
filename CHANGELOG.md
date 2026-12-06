@@ -3,6 +3,10 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- Spam filter: the opt-in Spam-Netz (shared spam list) is removed; its stored data is deleted on update.
+
 ## 0.40.2
 
 - Portal: tab rows (Settings, Spam filter, Accounts and domains, …) wrap onto a second line on
