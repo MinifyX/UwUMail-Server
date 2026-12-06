@@ -3,7 +3,7 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.41.0
 
 - PRM: private notes about people for the webmail and the apps (`urn:uwumail:jmap:prm`, see
   `docs/jmap-prm.md`). Per account and never in the vCard: favorites, tags, archive, how you
@@ -18,14 +18,17 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   card.
 - Spam filter: the opt-in Spam-Netz (shared spam list) is removed; its stored data is deleted on update.
 - Spam traps remember what they caught for 30 days (sending network, sender domain or freemail
-  address, link domains, text digest); matching mail goes to Junk for everybody. Contacts and
+  address, link domains, text digest); matching mail goes to Junk for everybody. Sender keys only
+  count from a signed `From`, link domains and text digests only after two catches. Contacts and
   people anybody here wrote to are never listed. Admins see and edit the list under Logs → Honeypot.
 - Honeypot: decoy accounts and bait credentials lead into a separate fake mailbox over IMAP,
   SMTP submission, JMAP, CalDAV/CardDAV and the webmail (with a fake session that opens nothing
   else in the portal). Nothing there touches real data or sends mail out;
   every step is logged, admins get an alarm, bait links are tracked, and the attacker's network
   is blocked for real accounts for 30 days, including portal sessions it already had (admins can
-  unblock). See docs/honeypot.md.
+  unblock). Private, loopback and CGNAT addresses are never blocked. See docs/honeypot.md.
+- Webmail 0.36.0: contacts as a relationship manager (overview, history and plan tabs).
+- Security audit: docs/security-audit-0.41.0.md.
 
 ## 0.40.2
 
