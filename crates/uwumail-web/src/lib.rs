@@ -914,5 +914,6 @@ impl Web {
         }
         // The webmail routes need the state; the portal ones do not, so it is applied once here.
         api.merge(app.with_state(self.clone()))
+            .layer(axum::middleware::from_fn_with_state(self.clone(), routes::honeypot::fake_portal))
     }
 }

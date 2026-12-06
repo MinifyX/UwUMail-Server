@@ -46,7 +46,7 @@ impl Honeypot {
         self.fake
             .get_or_try_init(|| async {
                 let store = self.store.honeypot_store().await?;
-                let smtp = Smtp::new(
+                let smtp = Smtp::without_dns(
                     store.clone(),
                     SmtpSettings {
                         hostname: self.hostname.clone(),
@@ -84,19 +84,40 @@ fn user_agent(headers: &HeaderMap) -> String {
     headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned()
 }
 
-async fn switch(State(honeypot): State<Arc<Honeypot>>, request: Request, next: Next) -> Response {
-    let Some(login) = basic_login(request.headers()) else {
-        return next.run(request).await;
-    };
-    match honeypot.store.is_honeypot_login(&login).await {
-        Ok(true) => {}
-        Ok(false) => return next.run(request).await,
-        Err(err) => {
-            tracing::warn!(%err, "checking a login against the honeypot failed");
-            return next.run(request).await;
-        }
+/// The login of a webmail session into the fake mailbox: the webmail signs in to JMAP with its
+/// portal cookie, which only the fake store knows.
+async fn webmail_login(honeypot: &Honeypot, path: &str, headers: &HeaderMap, client: ClientInfo) -> Option<String> {
+    if headers.contains_key(header::AUTHORIZATION)
+        || !(path.starts_with("/jmap") || path.starts_with("/.well-known/jmap"))
+    {
+        return None;
     }
-    let ip = request.extensions().get::<ClientInfo>().map(|info| info.ip.to_string()).unwrap_or_default();
+    let token = uwumail_jmap::auth::session_cookie(headers, client.https)?;
+    if !honeypot.store.is_honeypot_web_session(&token) {
+        return None;
+    }
+    let decoy = honeypot.store.honeypot_store().await.ok()?;
+    let session = decoy.web_session(&token, uwumail_jmap::auth::WEB_SESSION_LIFETIME_SECS).await.ok()??;
+    Some(session.account.login)
+}
+
+async fn switch(State(honeypot): State<Arc<Honeypot>>, request: Request, next: Next) -> Response {
+    let client = request.extensions().get::<ClientInfo>().copied().unwrap_or_default();
+    let login = match basic_login(request.headers()) {
+        Some(login) => match honeypot.store.is_honeypot_login(&login).await {
+            Ok(true) => login,
+            Ok(false) => return next.run(request).await,
+            Err(err) => {
+                tracing::warn!(%err, "checking a login against the honeypot failed");
+                return next.run(request).await;
+            }
+        },
+        None => match webmail_login(&honeypot, request.uri().path(), request.headers(), client).await {
+            Some(login) => login,
+            None => return next.run(request).await,
+        },
+    };
+    let ip = client.ip.to_string();
     // Held for the request: a network gets only so many at once into the fake mailbox.
     let Some(_slot) = honeypot.store.honeypot_session(&ip) else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
@@ -167,7 +188,136 @@ async fn link(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+    use uwumail_store::{NewAccount, Role};
+
     use super::*;
+
+    const ATTACKER: &str = "203.0.113.9";
+    const REAL_PASSWORD: &str = "Seifenblase-Wanderweg-17";
+
+    fn basic(login: &str, password: &str) -> String {
+        format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{login}:{password}")))
+    }
+
+    async fn call(app: &Router, request: axum::http::request::Builder, body: Body) -> (StatusCode, Value, String) {
+        let mut request = request.body(body).unwrap();
+        request.extensions_mut().insert(ClientInfo { ip: ATTACKER.parse().unwrap(), https: true });
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 22).await.unwrap();
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null), text)
+    }
+
+    async fn jmap(app: &Router, authorization: &str, calls: Value) -> (StatusCode, Value) {
+        let body = json!({ "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"], "methodCalls": calls });
+        let request = Request::post("/jmap/api")
+            .header(header::AUTHORIZATION, authorization)
+            .header(header::CONTENT_TYPE, "application/json");
+        let (status, body, _) = call(app, request, Body::from(body.to_string())).await;
+        (status, body)
+    }
+
+    #[tokio::test]
+    async fn a_jmap_decoy_sees_fake_mail_its_links_raise_the_alarm_and_real_accounts_stay_shut() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        store.create_domain("example.org").await.unwrap();
+        store
+            .create_account(NewAccount {
+                address: "leni@example.org".into(),
+                display_name: "Leni".into(),
+                password: Some(REAL_PASSWORD.into()),
+                role: Role::User,
+                quota_bytes: 0,
+                protocols: None,
+            })
+            .await
+            .unwrap();
+        store.add_honeypot_decoy("admin@example.org", "en").await.unwrap();
+        let smtp = Smtp::without_dns(
+            store.clone(),
+            SmtpSettings {
+                hostname: "mail.example.org".into(),
+                smtp: SmtpConfig::default(),
+                spam: Default::default(),
+                delivery: Default::default(),
+                tone: Default::default(),
+                server_tls: None,
+            },
+        )
+        .unwrap();
+        let app = wrap(uwumail_jmap::Jmap::new(smtp).router(), store.clone(), "mail.example.org", ("C", "A"));
+
+        // The real account works from a clean network.
+        let real = basic("leni@example.org", REAL_PASSWORD);
+        let (status, _, _) =
+            call(&app, Request::get("/jmap/session").header(header::AUTHORIZATION, &real), Body::empty()).await;
+        assert_eq!(status, StatusCode::OK);
+
+        // The decoy takes any password and shows a mailbox full of mail.
+        let decoy = basic("admin@example.org", "hunter2");
+        let (status, session, _) =
+            call(&app, Request::get("/jmap/session").header(header::AUTHORIZATION, &decoy), Body::empty()).await;
+        assert_eq!(status, StatusCode::OK, "{session}");
+        let account = session["primaryAccounts"]["urn:ietf:params:jmap:mail"].as_str().unwrap().to_owned();
+        let (status, response) = jmap(
+            &app,
+            &decoy,
+            json!([
+                ["Email/query", { "accountId": account }, "q"],
+                ["Email/get", { "accountId": account, "#ids": { "resultOf": "q", "name": "Email/query", "path": "/ids" },
+                  "properties": ["subject", "bodyValues", "textBody"], "fetchTextBodyValues": true }, "g"]
+            ]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        let mails = response["methodResponses"][1][1]["list"].as_array().unwrap();
+        assert!(!mails.is_empty(), "the fake mailbox has mail");
+
+        // A bait link from that mail logs and raises the alarm, with a harmless page.
+        let text = response.to_string();
+        let start = text.find("/l/").expect("a bait link in the fake mail") + 3;
+        let token = &text[start..start + 32];
+        let (status, _, page) = call(&app, Request::get(format!("/l/{token}")), Body::empty()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(page.contains("expired"));
+        let alert =
+            store
+                .honeypot_alert(
+                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+                )
+                .await
+                .unwrap()
+                .expect("the alarm is on");
+        assert_eq!(alert.last_ip, ATTACKER);
+        let kinds: Vec<String> =
+            store.honeypot_events(None, None, 50).await.unwrap().into_iter().map(|event| event.kind).collect();
+        assert!(kinds.contains(&"link".to_owned()) && kinds.contains(&"login".to_owned()), "{kinds:?}");
+        assert_eq!(kinds.iter().filter(|kind| *kind == "login").count(), 1, "one login per session, not per request");
+
+        // The decoy's network is now shut for the real account.
+        let (status, _, _) =
+            call(&app, Request::get("/jmap/session").header(header::AUTHORIZATION, &real), Body::empty()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        // The webmail's session cookie for the fake mailbox reaches the fake JMAP, and only that.
+        let uwumail_store::HoneypotWebLogin::Session { token, .. } =
+            store.honeypot_web_login("admin@example.org", "x", "198.51.100.4", "Firefox").await.unwrap()
+        else {
+            panic!("a webmail session into the fake mailbox");
+        };
+        let cookie = format!("{}={token}", uwumail_jmap::auth::SECURE_SESSION_COOKIE);
+        let (status, session, _) =
+            call(&app, Request::get("/jmap/session").header(header::COOKIE, &cookie), Body::empty()).await;
+        assert_eq!(status, StatusCode::OK, "{session}");
+        assert_eq!(session["primaryAccounts"]["urn:ietf:params:jmap:mail"].as_str(), Some(account.as_str()));
+        let other = format!("{}=0123456789abcdef", uwumail_jmap::auth::SECURE_SESSION_COOKIE);
+        let (status, _, _) =
+            call(&app, Request::get("/jmap/session").header(header::COOKIE, &other), Body::empty()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
 
     #[test]
     fn reads_the_basic_login_and_the_method_names() {

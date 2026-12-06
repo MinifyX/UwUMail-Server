@@ -10,9 +10,11 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   address, link domains, text digest); matching mail goes to Junk for everybody. Contacts and
   people anybody here wrote to are never listed. Admins see and edit the list under Logs → Honeypot.
 - Honeypot: decoy accounts and bait credentials lead into a separate fake mailbox over IMAP,
-  SMTP submission, JMAP and CalDAV/CardDAV. Nothing there touches real data or sends mail out;
+  SMTP submission, JMAP, CalDAV/CardDAV and the webmail (with a fake session that opens nothing
+  else in the portal). Nothing there touches real data or sends mail out;
   every step is logged, admins get an alarm, bait links are tracked, and the attacker's network
-  is blocked for real accounts for 30 days (admins can unblock). See docs/honeypot.md.
+  is blocked for real accounts for 30 days, including portal sessions it already had (admins can
+  unblock). See docs/honeypot.md.
 
 ## 0.40.2
 

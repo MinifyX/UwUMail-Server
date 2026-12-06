@@ -232,6 +232,23 @@ impl Smtp {
                 MessageAuthenticator::new_quad9_tls()
             })
             .map_err(|err| SmtpError::Dns(err.to_string()))?;
+        Smtp::with_authenticator(store, settings, authenticator)
+    }
+
+    /// An `Smtp` whose resolver knows no name server, so every DNS lookup fails at once: for the
+    /// honeypot's fake mailbox, which must never make the server ask anyone anything.
+    pub fn without_dns(store: Store, settings: SmtpSettings) -> Result<Smtp, SmtpError> {
+        let config = mail_auth::hickory_resolver::config::ResolverConfig::from_name_servers(Vec::new());
+        let authenticator =
+            MessageAuthenticator::new(config, Default::default()).map_err(|err| SmtpError::Dns(err.to_string()))?;
+        Smtp::with_authenticator(store, settings, authenticator)
+    }
+
+    fn with_authenticator(
+        store: Store,
+        settings: SmtpSettings,
+        authenticator: MessageAuthenticator,
+    ) -> Result<Smtp, SmtpError> {
         let SmtpSettings { hostname, smtp, spam, delivery, tone, server_tls } = settings;
         let auth_limiter = store.auth_limiter().clone();
         Ok(Smtp {

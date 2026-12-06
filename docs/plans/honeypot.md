@@ -184,7 +184,12 @@ Später kommen die Spamfallen aus Teil A dazu.
 - 06.12.: Umgesetzt, Schritte 2–7 (Migrationen 0107 Honeypot, 0108 Sperrliste der Fallen).
   Portal-Seite liegt unter Protokolle → Honeypot statt unter Sicherheit. Fallen selbst bleiben
   unter Server → Spamfilter (`spam.traps`, jetzt nur exakte Adressen). Webmail-Lockvogel nicht gebaut.
+- 06.12.: Nachlauf: Webmail-Lockvogel (Fake-Sitzung nur im Fake-Store + Speicher, Portal-Middleware
+  beantwortet nur Webmail-Aufrufe, Fake-JMAP nimmt das Cookie), JMAP/DAV-Login einmal je 15 min
+  geloggt, Fake-SMTP ohne DNS, bestehende Portal-/JMAP-Sitzungen aus gesperrten Netzen werden
+  abgewiesen (nicht gelöscht). Fix: IMAP/SMTP/ManageSieve geben `ip:port` weiter, das kannte der
+  Honeypot nicht (Lockvogel-Login und Sperre griffen dort nicht). Integrationstests IMAP, SMTP, Webmail.
 
 ## Offene Punkte
 
-- **Webmail:** Der Webmail-Login läuft über das Portal-Cookie. Ein Fake-Webmail bräuchte eine eigene Fake-Sitzung, die nur der Fake-Router annimmt. Das ist vorerst nicht gebaut, und die Webmail lehnt Lockvögel ab wie das Portal.
+- **Webmail:** Fake-Sitzungen leben nur im Speicher und sind nach einem Neustart weg (dann einfach abgemeldet). Unbekannte Portal-Pfade fallen an die echten Handler durch, die keine Sitzung finden.

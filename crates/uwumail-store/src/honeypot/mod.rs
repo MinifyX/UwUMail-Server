@@ -25,7 +25,8 @@ use crate::{
     NewAccount, NewDavCollection, Result, Role, Store, StoreError, now,
 };
 
-/// The protocols that lead into the fake mailbox. ManageSieve and the portal turn decoys away.
+/// The mail protocols that lead into the fake mailbox; the webmail goes through [`Store::honeypot_web_login`].
+/// ManageSieve turns decoys away.
 pub(crate) const PROTOCOLS: [&str; 4] = ["imap", "smtp", "jmap", "dav"];
 /// How long a network that logged in to the honeypot stays away from real accounts.
 pub const HONEYPOT_BLOCK_SECS: i64 = 30 * 86_400;
@@ -40,6 +41,11 @@ const ALERT_SECS: i64 = 15 * 60;
 const FIRST_ACCOUNT_ID: i64 = 1_000_000_000;
 const SESSIONS_PER_NETWORK: usize = 5;
 const SESSIONS_TOTAL: usize = 50;
+const WEB_SESSIONS_PER_NETWORK: usize = 20;
+const WEB_SESSIONS_TOTAL: usize = 200;
+const WEB_SESSION_SECS: i64 = 86_400;
+/// How many (network, login, protocol) triples the login dedupe remembers.
+const LOGINS_REMEMBERED: usize = 10_000;
 pub const HONEYPOT_LANGUAGES: [&str; 2] = ["de", "en"];
 
 /// The honeypot's part of a store.
@@ -54,8 +60,23 @@ pub(crate) struct State {
     host: RwLock<String>,
     /// One fake mailbox filled at a time, so two logins at once do not both fill it.
     seeding: tokio::sync::Mutex<()>,
+    /// Webmail sessions into the fake store: token, network and until when (main store only).
+    web_sessions: Mutex<HashMap<String, (IpAddr, i64)>>,
+    /// When a network last logged in to a trap over a protocol that logs in on every request.
+    logins: Mutex<HashMap<(IpAddr, String, String), i64>>,
     /// Set in the fake store only: the store it belongs to.
     pub(crate) main: Option<Weak<Inner>>,
+}
+
+/// What a portal login did with the honeypot.
+#[derive(Debug)]
+pub enum HoneypotWebLogin {
+    /// The login names no trap: check it as usual.
+    NoTrap,
+    /// A trap, but the password does not fit or too many sessions are open: a wrong password.
+    Refused,
+    /// A session in the fake store; its cookie works nowhere else.
+    Session { account: Account, token: String, csrf_token: String },
 }
 
 impl State {
@@ -164,7 +185,12 @@ pub(crate) fn clean(text: &str) -> String {
 }
 
 fn network_of(ip: &str) -> Option<IpAddr> {
-    ip.parse::<IpAddr>().ok().map(crate::limiter::key)
+    address_of(ip).map(crate::limiter::key)
+}
+
+/// The address in `ip`: IMAP, SMTP and ManageSieve hand over the peer with its port.
+fn address_of(ip: &str) -> Option<IpAddr> {
+    ip.parse::<IpAddr>().ok().or_else(|| ip.parse::<std::net::SocketAddr>().ok().map(|peer| peer.ip()))
 }
 
 /// Whether `login` is a real account or an address of ours: then it is never a trap.
@@ -279,11 +305,93 @@ impl Store {
             home.honeypot_log(ip, &trap.login, protocol, "", "loginFailed", "").await?;
             return Ok(None);
         }
-        home.honeypot_block(ip, &trap.login).await?;
-        home.honeypot_log(ip, &trap.login, protocol, "", "login", "").await?;
+        if home.first_login_lately(ip, &trap.login, protocol) {
+            home.honeypot_block(ip, &trap.login).await?;
+            home.honeypot_log(ip, &trap.login, protocol, "", "login", "").await?;
+        }
         let decoy = home.honeypot_store().await?;
         let account = home.decoy_account(&decoy, &trap).await?;
         Ok(Some((decoy, account)))
+    }
+
+    /// JMAP and DAV send the password with every request; only the first login of a while is
+    /// logged (and refreshes the block), not each request. IMAP and SMTP log every connection.
+    fn first_login_lately(&self, ip: &str, login: &str, protocol: &str) -> bool {
+        if !matches!(protocol, "jmap" | "dav") {
+            return true;
+        }
+        let Some(network) = network_of(ip) else {
+            return true;
+        };
+        let at = now();
+        let mut logins = self.inner.honeypot.logins.lock().expect("honeypot logins poisoned");
+        if logins.len() >= LOGINS_REMEMBERED {
+            logins.retain(|_, last| *last > at - ALERT_SECS);
+            if logins.len() >= LOGINS_REMEMBERED {
+                logins.clear();
+            }
+        }
+        let last = logins.insert((network, login.to_owned(), protocol.to_owned()), at);
+        last.is_none_or(|last| last <= at - ALERT_SECS)
+    }
+
+    /// A portal login with a trap's login: a session into the fake mailbox for the webmail, if
+    /// the password fits. Blocks and logs like any other honeypot login, and hashes exactly once.
+    pub async fn honeypot_web_login(
+        &self,
+        login: &str,
+        password: &str,
+        ip: &str,
+        user_agent: &str,
+    ) -> Result<HoneypotWebLogin> {
+        let home = self.honeypot_home();
+        let Some(trap) = home.honeypot_trap(login).await? else {
+            return Ok(HoneypotWebLogin::NoTrap);
+        };
+        let Some(network) = network_of(ip) else {
+            home.verify_password(password, None).await?;
+            return Ok(HoneypotWebLogin::Refused);
+        };
+        let full = {
+            let at = now();
+            let mut sessions = home.inner.honeypot.web_sessions.lock().expect("honeypot web sessions poisoned");
+            sessions.retain(|_, (_, until)| *until > at);
+            let mine = sessions.values().filter(|(net, _)| *net == network).count();
+            mine >= WEB_SESSIONS_PER_NETWORK || sessions.len() >= WEB_SESSIONS_TOTAL
+        };
+        if full {
+            home.verify_password(password, None).await?;
+            return Ok(HoneypotWebLogin::Refused);
+        }
+        let Some((decoy, account)) = home.honeypot_grant(trap, password, "web", ip).await? else {
+            return Ok(HoneypotWebLogin::Refused);
+        };
+        let session = decoy.create_web_session(account.id, WEB_SESSION_SECS, ip, &clean(user_agent)).await?;
+        home.inner
+            .honeypot
+            .web_sessions
+            .lock()
+            .expect("honeypot web sessions poisoned")
+            .insert(session.token.clone(), (network, session.expires_at));
+        Ok(HoneypotWebLogin::Session { account, token: session.token, csrf_token: session.csrf_token })
+    }
+
+    /// Whether `token` is a webmail session into the fake mailbox. Kept in memory only.
+    // shortcut: these sessions end with a restart (the cookie then opens nothing); persist them if attackers notice.
+    pub fn is_honeypot_web_session(&self, token: &str) -> bool {
+        let home = self.honeypot_home();
+        let sessions = home.inner.honeypot.web_sessions.lock().expect("honeypot web sessions poisoned");
+        sessions.get(token).is_some_and(|(_, until)| *until > now())
+    }
+
+    /// Ends a webmail session into the fake mailbox (logout).
+    pub async fn end_honeypot_web_session(&self, token: &str) -> Result<()> {
+        let home = self.honeypot_home();
+        let known = home.inner.honeypot.web_sessions.lock().expect("honeypot web sessions poisoned").remove(token);
+        if known.is_some() {
+            home.honeypot_store().await?.delete_web_session(token).await?;
+        }
+        Ok(())
     }
 
     /// A slot for one more connection into the fake mailbox from `ip`, or `None` when its network
@@ -307,7 +415,7 @@ impl Store {
     }
 
     async fn honeypot_block(&self, ip: &str, login: &str) -> Result<()> {
-        let Ok(address) = ip.parse::<IpAddr>() else {
+        let Some(address) = address_of(ip) else {
             return Ok(());
         };
         // The admin's own networks are never blocked, so testing the honeypot locks nobody out.
@@ -317,7 +425,7 @@ impl Store {
         let network = crate::limiter::key(address);
         let since = now();
         let until = since + HONEYPOT_BLOCK_SECS;
-        let (key, ip, login, logged) = (network.to_string(), ip.to_owned(), login.to_owned(), login.to_owned());
+        let (key, ip, login, logged) = (network.to_string(), address.to_string(), login.to_owned(), login.to_owned());
         let (new_block, ip) = self
             .write(move |tx| {
                 let known: bool = tx.query_row(
@@ -364,7 +472,7 @@ impl Store {
     }
 
     pub fn is_honeypot_blocked_at(&self, ip: &str, at: i64) -> bool {
-        let Ok(address) = ip.parse::<IpAddr>() else {
+        let Some(address) = address_of(ip) else {
             return false;
         };
         if self.auth_limiter().is_exempt(address) {
@@ -421,7 +529,8 @@ impl Store {
         detail: &str,
     ) -> Result<()> {
         let network = network_of(ip).map(|n| n.to_string()).unwrap_or_else(|| clean(ip));
-        let row = [clean(ip), network, clean(login), clean(protocol), clean(client), clean(kind), clean(detail)];
+        let ip = address_of(ip).map(|a| a.to_string()).unwrap_or_else(|| clean(ip));
+        let row = [ip, network, clean(login), clean(protocol), clean(client), clean(kind), clean(detail)];
         self.honeypot_home()
             .write(move |tx| {
                 let at = now();
@@ -838,6 +947,7 @@ mod tests {
         ));
         assert!(matches!(login(&store, "admin@example.org", "y", "jmap", ATTACKER).await, MailAuth::Decoy(_)));
         assert!(store.is_honeypot_blocked_at(ATTACKER, now() + HONEYPOT_BLOCK_SECS - 60));
+        assert!(store.is_honeypot_blocked(&format!("{ATTACKER}:40000")), "IMAP and SMTP hand over the port too");
         assert!(!store.is_honeypot_blocked_at(ATTACKER, now() + HONEYPOT_BLOCK_SECS + 60), "the block runs out");
 
         let blocks = store.honeypot_blocks().await.unwrap();

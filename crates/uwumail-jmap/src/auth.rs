@@ -239,7 +239,7 @@ impl Authenticator {
         or_masked: bool,
     ) -> Result<Login, AuthError> {
         if headers.get(header::AUTHORIZATION).is_none() {
-            let account = self.session_account(headers, client.https, changes).await?;
+            let account = self.session_account(headers, client, changes).await?;
             // session_account only answers with a cookie there.
             let token = session_cookie(headers, client.https).unwrap_or_default();
             return Ok(Login {
@@ -259,11 +259,21 @@ impl Authenticator {
     /// The same three conditions the portal shows the way in by. An account that is told it has no
     /// webmail must not get one by asking for it directly — an answer that only the button knows
     /// about is not a rule, it is a decoration.
-    async fn session_account(&self, headers: &HeaderMap, https: bool, changes: bool) -> Result<Account, AuthError> {
+    async fn session_account(
+        &self,
+        headers: &HeaderMap,
+        client: ClientInfo,
+        changes: bool,
+    ) -> Result<Account, AuthError> {
         if !self.webmail.load(Ordering::Relaxed) {
             return Err(AuthError::Missing);
         }
-        let token = session_cookie(headers, https).ok_or(AuthError::Missing)?;
+        let token = session_cookie(headers, client.https).ok_or(AuthError::Missing)?;
+        // A network the honeypot blocked keeps its sessions but cannot use them until the block
+        // ends or an admin lifts it; the fake mailbox's own sessions are what it is meant to see.
+        if !self.store.is_honeypot() && self.store.is_honeypot_blocked(&client.ip.to_string()) {
+            return Err(AuthError::Invalid);
+        }
         let session = match self.store.web_session(&token, WEB_SESSION_LIFETIME_SECS).await {
             Ok(Some(session)) => session,
             Ok(None) => return Err(AuthError::Invalid),

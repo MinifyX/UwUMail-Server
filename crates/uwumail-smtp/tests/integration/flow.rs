@@ -2637,3 +2637,40 @@ async fn internal_only_mail_does_not_leave_through_someone_who_forwards() {
     }
     assert_eq!(a.wait_for_inbox("leni@a.test", 1).await.len(), 1);
 }
+
+/// A decoy login (docs/honeypot.md) may "send": the client hears 250, the honeypot logs it, and
+/// nothing reaches the queue or a mailbox.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_decoy_login_sends_into_nowhere() {
+    let a = start("a.test", &["mini"], &[]).await;
+    let store = a.smtp.store();
+    store.add_honeypot_decoy("admin@example.net", "en").await.unwrap();
+
+    let sent = a.mailer("admin@example.net", "anything", false);
+    let reply = sent.send(mail("admin@example.net", &["victim@b.test", "mini@a.test"], "spam run")).await.unwrap();
+    assert_eq!(reply.code().to_string(), "250", "{reply:?}");
+
+    assert!(store.queue_entries().await.unwrap().is_empty(), "nothing is queued");
+    assert!(a.inbox("mini@a.test").await.is_empty(), "nothing is delivered here either");
+    let events = store.honeypot_events(None, None, 100).await.unwrap();
+    assert!(events.iter().any(|e| e.kind == "login" && e.protocol == "smtp"), "{events:?}");
+    assert!(events.iter().any(|e| e.kind == "send" && e.protocol == "smtp"), "{events:?}");
+}
+
+/// The honeypot's SMTP knows no name server: a lookup ends at once with nothing, never a query.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_honeypot_smtp_asks_no_name_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).await.unwrap();
+    let settings = SmtpSettings {
+        hostname: "mx.a.test".into(),
+        smtp: SmtpConfig::default(),
+        spam: SpamConfig::default(),
+        delivery: DeliveryConfig::default(),
+        tone: ToneConfig::default(),
+        server_tls: None,
+    };
+    let smtp = Smtp::without_dns(store, settings).unwrap();
+    let hosts = tokio::time::timeout(Duration::from_secs(2), smtp.mx_hosts("example.com")).await;
+    assert_eq!(hosts.expect("no waiting on a name server"), Vec::<String>::new());
+}

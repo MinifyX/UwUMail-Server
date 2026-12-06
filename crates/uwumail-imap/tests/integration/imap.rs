@@ -610,3 +610,29 @@ async fn labels_learn_from_store() {
     // Taken off by hand: the sender's mail does not get the label by itself any more.
     assert_eq!(knowledge.senders.get(&label.id), Some(&-1));
 }
+
+/// A decoy login (docs/honeypot.md) opens a fake mailbox full of mail, never Mini's, and shuts
+/// the attacker's address for Mini.
+#[tokio::test]
+async fn a_decoy_login_sees_fake_mail_and_shuts_the_address_for_real_accounts() {
+    let server = server().await;
+    deliver(&server.store, server.account, "Nur fuer Mini").await;
+    server.store.add_honeypot_decoy("admin@example.net", "de").await.unwrap();
+
+    let mut client = Client::connect_from(&server, "203.0.113.9:40000").await;
+    let (_, done) = client.command("LOGIN admin@example.net irgendwas").await;
+    assert!(done.contains("OK"), "{done}");
+    let (lines, done) = client.command("SELECT INBOX").await;
+    assert!(done.contains("OK"), "{done}");
+    let exists = number_after(find(&lines, " EXISTS"), "* ");
+    assert!(exists > 0, "the fake mailbox has mail");
+    let (lines, _) = client.command("UID SEARCH SUBJECT \"Nur fuer Mini\"").await;
+    assert_eq!(find(&lines, "* SEARCH").trim(), "* SEARCH", "Mini's mail is not there");
+    client.command("LOGOUT").await;
+
+    let mut client = Client::connect_from(&server, "203.0.113.9:40001").await;
+    let (_, denied) = client.command(&format!("LOGIN mini@example.org \"{PASSWORD}\"")).await;
+    assert!(denied.contains("NO [AUTHENTICATIONFAILED]"), "{denied}");
+    let events = server.store.honeypot_events(Some("203.0.113.9".into()), None, 100).await.unwrap();
+    assert!(events.iter().any(|e| e.kind == "login" && e.protocol == "imap"));
+}

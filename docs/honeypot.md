@@ -47,7 +47,8 @@ password hash.
 | IMAP | login works, the session sees only the fake mailbox |
 | SMTP submission | login works, every message gets `250` and a made-up queue id, and is dropped |
 | JMAP, CalDAV, CardDAV | Basic auth with a decoy login goes to a separate router over the fake store |
-| ManageSieve, portal, webmail | refused like an unknown login |
+| Portal login, webmail | the login works and gets a fake session: the webmail shows the fake mailbox over the fake JMAP router, the portal answers only the few calls the webmail needs (session, preferences, webmail flag, logout), nothing of the admin area or the account pages |
+| ManageSieve | refused like an unknown login |
 
 ### Isolation
 
@@ -55,8 +56,13 @@ password hash.
   `<data>/honeypot/`. It holds no account, mailbox or blob of the real store and
   has no handle on the main database except a weak link for the one login check
   and the log.
+- The fake webmail session lives only in the fake store and in memory. The real
+  portal and JMAP look a cookie up in the real store, where it does not exist, so
+  the cookie opens nothing real, and the admin area answers it like no login.
+  Such a login never counts as an unknown login for the portal's block either.
 - Nothing leaves: the fake router's egress reaches nothing (not even DNS), the
-  submission session never reaches the queue, and queue, push, reminders, AI and
+  decoy SMTP session has a resolver without name servers, the submission
+  session never reaches the queue, and queue, push, reminders, AI and
   backups only run on the main store.
 - Limits: 50 decoys, 50 baits, 10 MB per fake account, 5 fake sessions per
   network and 50 in all, at most 300 log entries per network and hour and 50,000
@@ -79,4 +85,9 @@ always shows the same harmless page, whether the token exists or not.
   minutes; it is mailed when it starts.
 - The first honeypot login blocks the network for real accounts for 30 days on
   every login path. A blocked login gets the same answer as a wrong password.
+  Portal and webmail sessions that real accounts already have are not deleted
+  but refused while the block lasts: a shared NAT or a stolen cookie gets
+  nothing, and after an unblock the people there are still signed in.
   The fake mailbox stays open. Admins can unblock in the portal.
+- JMAP and DAV send the password with every request; their login is logged
+  once per network, login and protocol within 15 minutes, not per request.
