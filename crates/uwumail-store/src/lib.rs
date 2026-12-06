@@ -42,6 +42,7 @@ mod greylist_hold;
 mod groups;
 mod held;
 pub mod holidays;
+mod honeypot;
 pub mod ical;
 mod identity_grants;
 mod imap;
@@ -168,6 +169,10 @@ pub use forwarding::{ActiveForwarding, FORWARD_LINK_LIFETIME_SECS, ForwardTarget
 pub use greylist_hold::{GreylistHold, GreylistHoldMessage, MAX_HELD_SIZE, NewGreylistHold, Returning, Settled};
 pub use groups::{GROUP_MAX_MEMBERS, Group, GroupDelivery, GroupMember, GroupUpdate, NewGroup, WhoMaySend};
 pub use held::{HeldSubmission, NewHeldSubmission};
+pub use honeypot::{
+    Decoy, HONEYPOT_BLOCK_SECS, HONEYPOT_LANGUAGES, HoneypotAlert, HoneypotBlock, HoneypotEvent, HoneypotSession,
+    HoneypotTrap,
+};
 pub use imap::{DELETED_KEYWORD, FlagChange, ImapEmail, ImapMailbox, ImapMessage, ImapMessages, ImapStatus};
 pub use import::ImportProgress;
 pub use labels::{BASE_LABELS_VERSION, LabelSetup, LabelShot, LabelTokens, LabelTraining, LabelVector};
@@ -347,12 +352,20 @@ struct Inner {
     sharing_generation: std::sync::atomic::AtomicU64,
     /// The admin's switch for parcels on the whole server (`shipments.enabled`, docs/jmap-shipments.md).
     shipments_allowed: std::sync::atomic::AtomicBool,
+    /// Decoys, baits and blocks of the login honeypot (honeypot/mod.rs).
+    honeypot: honeypot::State,
 }
 
 impl Store {
     /// Opens (or creates) the store in `data_dir` and runs pending migrations.
     pub async fn open(data_dir: impl AsRef<Path>) -> Result<Store> {
-        let data_dir = data_dir.as_ref().to_path_buf();
+        let store = Store::build(data_dir.as_ref().to_path_buf(), honeypot::State::default()).await?;
+        store.restore_blocks().await?;
+        store.restore_honeypot_blocks().await?;
+        Ok(store)
+    }
+
+    async fn build(data_dir: PathBuf, honeypot: honeypot::State) -> Result<Store> {
         tokio::fs::create_dir_all(&data_dir).await?;
         let db_path = data_dir.join("uwumail.db");
         let db = tokio::task::spawn_blocking(move || db::Database::open(&db_path))
@@ -382,9 +395,9 @@ impl Store {
                 hashing: password::Gate::new(),
                 sharing_generation: Default::default(),
                 shipments_allowed: std::sync::atomic::AtomicBool::new(true),
+                honeypot,
             }),
         };
-        store.restore_blocks().await?;
         Ok(store)
     }
 
