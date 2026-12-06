@@ -33,8 +33,8 @@ Two homes for the data:
 
 | Data | Home | Who sees it |
 |---|---|---|
-| Nickname, pronouns, social profiles, websites, department, tags, name, emails, phones, addresses, birthday, org/title, picture | the vCard (JSContact standard properties) | everyone who sees the address book, phones over CardDAV |
-| Favorite, archived, stay in touch, how met, food, last contact | `prm_cards`, one row per (account, card) | only that account |
+| Nickname, pronouns, social profiles, websites, department, name, emails, phones, addresses, birthday, org/title, picture | the vCard (JSContact standard properties) | everyone who sees the address book, phones over CardDAV |
+| Favorite, archived, tags, stay in touch, how met, food, last contact | `prm_cards`, one row per (account, card) | only that account |
 | Notes, relationships, pets, life events, activities, reminders, tasks, gifts, debts | `prm_entries`, owned by one account | only that account |
 
 **vCard fields** (no new server storage; calcard maps them, RFC 9555):
@@ -46,10 +46,11 @@ Two homes for the data:
 | Social profiles | `onlineServices: {"s1": {"service": "Mastodon", "user": "@lena@social.example", "uri": "https://social.example/@lena"}}` | `SOCIALPROFILE` / `X-SOCIALPROFILE` |
 | Website | `links: {"l1": {"uri": "https://lena.example"}}` | `URL` |
 | Abteilung | `organizations: {"o1": {"name": "Example GmbH", "units": [{"name": "Einkauf"}]}}` | `ORG:Example GmbH;Einkauf` |
-| Tags | `keywords: {"Familie": true, "Uni": true}` | `CATEGORIES` |
 
-Tags are vCard-native, so sharees of an address book see them. That follows the decision that
-tags are CATEGORIES.
+**Tags are private** (decision 06.12.2026, overrides the earlier CATEGORIES idea): they are the
+per-account property `uwuTags` (§4), stored in `prm_cards`, never in the vCard. Existing
+`keywords` / `CATEGORIES` in cards (written by phones) stay untouched as plain card data; the new
+UI does not show or edit them and the server never copies them into `uwuTags`.
 
 ### relatedTo / RELATED: not mirrored
 
@@ -103,6 +104,7 @@ book each have their own values.
 |---|---|---|---|
 | `uwuFavorite` | `Boolean` | client | default `false` |
 | `uwuArchived` | `Boolean` | client | default `false` |
+| `uwuTags` | `String[]` | client | default `[]`. ≤ 50 tags, each ≤ 64 chars, trimmed, no control chars, non-empty; duplicates removed (exact match, order kept). Replaced as a whole (no per-tag patch paths) |
 | `uwuStayInTouchDays` | `UnsignedInt\|null` | client | 1–730; `null` = off. The UI offers weeks/months and sends days (week = 7, month = 30) |
 | `uwuHowMet` | `HowMet\|null` | client | see below |
 | `uwuFood` | `String\|null` | client | free text, ≤ 2,000 chars, e.g. "vegetarisch, keine Nüsse" |
@@ -146,8 +148,8 @@ Example card (relevant part):
   "name": { "components": [ { "kind": "given", "value": "Lena" }, { "kind": "surname", "value": "Example" } ] },
   "nicknames": { "n1": { "name": "Leni" } },
   "speakToAs": { "pronouns": { "p1": { "pronouns": "sie/ihr" } } },
-  "keywords": { "Uni": true },
   "uwuFavorite": true,
+  "uwuTags": ["Uni", "Familie"],
   "uwuArchived": false,
   "uwuStayInTouchDays": 30,
   "uwuHowMet": { "date": "2019-05", "context": "Ersti-Woche", "introducedBy": null, "introducedByName": "Tom" },
@@ -160,7 +162,7 @@ Example card (relevant part):
 
 ### Rules
 
-- **`ContactCard/get`** returns the six client and server properties above for every card, with
+- **`ContactCard/get`** returns the client and server properties above for every card, with
   their defaults when no row exists. `uwuVcardBlobId` is always returned. All of them are left
   out when the capability is not in `using`, or when `properties` does not name them (normal
   property selection).
@@ -574,7 +576,7 @@ same write, like `holidays`.
 | Money | `^\d{1,12}(\.\d{1,4})?$`, currency `^[A-Z]{3}$` |
 | `Email/query` `uwuContact` | one id per condition |
 | Strings | no control chars except `\n` in `text` and `uwuFood`; trimmed. An empty string after trimming counts as `null` (and is an error when required) |
-| Tags (client-side only, vCard) | ≤ 50 per card, ≤ 50 chars each; the server keeps its 1 MiB card limit |
+| `uwuTags` | ≤ 50 per card, ≤ 64 chars each, non-empty after trimming, no control chars |
 
 Lengths are counted in Unicode scalar values (`chars().count()`).
 
@@ -644,7 +646,8 @@ tabs, chips or the star; take what the package has).
 
 **Editor (vCard part):** new fields for nickname, pronouns, social profiles
 (service + user/URL, repeatable), websites (repeatable), department and tags (chip input with
-suggestions from the tags of all loaded cards).
+suggestions from the `uwuTags` of all loaded cards; tags are private, sent as `uwuTags`, not in
+the vCard).
 
 **Calendar views:** events with `uwuPrm` are read-only. The detail shows "Zum Kontakt" (first
 contactId), and editing, deleting and drag-and-drop are disabled.
@@ -667,6 +670,7 @@ CREATE TABLE prm_cards (
     resource_id         INTEGER NOT NULL REFERENCES dav_resources (id) ON DELETE CASCADE,
     favorite            INTEGER NOT NULL DEFAULT 0,
     archived            INTEGER NOT NULL DEFAULT 0,
+    tags                TEXT,      -- JSON array of strings (uwuTags) or NULL = []
     stay_days           INTEGER,
     stay_since          TEXT,
     how_met             TEXT,      -- JSON HowMet or NULL
@@ -841,9 +845,8 @@ merges second renumbers.
 
 1. **Types** (`src/backend/types.ts`):
    - Extend `ContactRecord` / `ContactInput` with `nicknames: string[]`, `pronouns: string|null`,
-     `socialProfiles: {service, user, uri}[]`, `websites: string[]`, `department: string|null`
-     and `tags: string[]`.
-   - Add `favorite`, `archived`, `stayInTouchDays`, `howMet`, `food`, `lastContact`,
+     `socialProfiles: {service, user, uri}[]`, `websites: string[]` and `department: string|null`.
+   - Add `tags: string[]` (private, `uwuTags`, not the vCard's `keywords`), `favorite`, `archived`, `stayInTouchDays`, `howMet`, `food`, `lastContact`,
      `stayInTouchDue` and `vcardBlobId`. The last three are read-only; `null`/defaults when the
      server lacks the capability.
    - New `ContactEntry` union type per §5 (discriminated on `kind`).
