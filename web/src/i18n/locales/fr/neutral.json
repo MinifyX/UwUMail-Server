@@ -380,14 +380,16 @@
       "backupFailed": "La dernière sauvegarde a échoué.",
       "backupOld": "La dernière sauvegarde réussie date de {{time}}.",
       "updateAvailable": "La version {{version}} est sortie.",
-      "sendingSuspended": "{{login}} ne peut plus envoyer vers d'autres serveurs pendant un moment."
+      "sendingSuspended": "{{login}} ne peut plus envoyer vers d'autres serveurs pendant un moment.",
+      "honeypotActivity": "Nouvelle activité dans le honeypot : {{events}} entrées, la dernière depuis {{lastIp}} {{time}}."
     },
     "hints": {
       "certRenewalFailing": "Le journal du serveur indique pourquoi. Souvent, un nom ne pointe pas (encore) vers ce serveur, ou le port 80 n'est pas joignable de l'extérieur.",
       "backupFailed": "La page des sauvegardes affiche l'erreur. Vérifiez la destination et lancez-en une à la main.",
       "backupOld": "Les sauvegardes ont normalement lieu chaque nuit. La page des sauvegardes indique si elles sont en pause ou ce qui s'est mal passé.",
       "updateAvailable": "La page des mises à jour montre les nouveautés et met à jour en un clic.",
-      "sendingSuspended": "Trop de refus, de rebonds ou de plaintes. L'onglet Envoi sous Journaux en donne la raison et permet de lever la pause."
+      "sendingSuspended": "Trop de refus, de rebonds ou de plaintes. L'onglet Envoi sous Journaux en donne la raison et permet de lever la pause.",
+      "honeypotActivity": "Quelqu'un a utilisé un compte leurre, un mot de passe appât ou un lien appât. L'onglet Honeypot sous Journaux montre ce qui a été fait."
     }
   },
   "stats": {
@@ -1685,6 +1687,7 @@
       "live": "Journal en direct",
       "changes": "Modifications",
       "blocks": "Blocages",
+      "honeypot": "Honeypot",
       "shipping": "Envoi des journaux",
       "sending": "Envoi"
     },
@@ -1728,6 +1731,64 @@
         "duplicate": "C'est déjà dans la liste.",
         "saved": "Exceptions enregistrées.",
         "notResolved": "pas encore résolu"
+      }
+    },
+    "honeypotIntro": "Comptes leurres et identifiants appâts qui mènent à une fausse boîte, ce qui y a été fait et quels réseaux sont tenus à l'écart des vrais comptes.",
+    "honeypot": {
+      "login": "Identifiant",
+      "language": "Langue du contenu",
+      "add": "Ajouter",
+      "remove": "Retirer {{login}}",
+      "removeConfirm": "Retirer {{login}} ? Sa fausse boîte et le journal sont conservés.",
+      "decoys": {
+        "title": "Comptes leurres",
+        "intro": "Des adresses qui n'existent pas ici. N'importe quel mot de passe ouvre une fausse boîte ; rien n'y appartient à un vrai compte.",
+        "hint": "Une adresse libre ici, par ex. admin@example.com.",
+        "empty": "Aucun compte leurre pour l'instant.",
+        "suggestions": "Adresses souvent essayées et libres ici :"
+      },
+      "baits": {
+        "title": "Identifiants appâts",
+        "intro": "Un identifiant avec son propre mot de passe, à déposer quelque part (une note, une vieille sauvegarde). Seul ce mot de passe ouvre la fausse boîte.",
+        "hint": "Une adresse libre ici.",
+        "empty": "Aucun identifiant appât pour l'instant.",
+        "password": "Le mot de passe de {{login}}. Il n'est affiché que maintenant :"
+      },
+      "blocks": {
+        "title": "Tenus à l'écart des vrais comptes",
+        "intro": "Les réseaux qui ont touché un piège ne peuvent pas se connecter aux vrais comptes pendant 30 jours. La fausse boîte leur reste ouverte.",
+        "empty": "Aucun réseau n'est bloqué.",
+        "facts": "{{ip}} · essayé : {{login}} · jusqu'au {{until}}",
+        "unblock": "Débloquer",
+        "unblocked": "{{network}} est débloqué."
+      },
+      "events": {
+        "title": "Ce qui a été fait",
+        "ip": "Adresse IP",
+        "when": "Quand",
+        "what": "Quoi",
+        "client": "Client",
+        "filter": "Filtrer",
+        "empty": {
+          "title": "Rien pour l'instant",
+          "body": "Dès que quelqu'un utilise un piège, cela apparaît ici."
+        }
+      },
+      "kinds": {
+        "login": "Connexion",
+        "loginFailed": "Mauvais mot de passe",
+        "command": "Commande",
+        "request": "Requête",
+        "link": "Lien appât ouvert",
+        "send": "Envoi (retenu)",
+        "block": "Bloqué"
+      },
+      "rulesTitle": "Fonctionnement du honeypot",
+      "rules": {
+        "fake": "Les pièges ne mènent qu'à une fausse boîte séparée. Un vrai compte ne devient jamais un piège.",
+        "nothingLeaves": "Les messages envoyés depuis la fausse boîte semblent partis mais ne quittent jamais le serveur.",
+        "block": "Qui utilise un piège est bloqué des vrais comptes pendant 30 jours ; vous pouvez lever ce blocage ici.",
+        "never": "Sessions, stockage et lignes de journal par réseau sont limités, pour que le honeypot ne puisse pas saturer le serveur."
       }
     },
     "sendingIntro": "Comptes qui ne peuvent plus envoyer vers d'autres serveurs pendant un moment, et plaintes concernant le courrier de ce serveur.",

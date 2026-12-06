@@ -372,14 +372,16 @@
       "backupFailed": "De laatste back-up is mislukt.",
       "backupOld": "De laatste geslaagde back-up was {{time}}.",
       "updateAvailable": "Versie {{version}} is uit.",
-      "sendingSuspended": "{{login}} mag een tijd niet naar andere servers verzenden."
+      "sendingSuspended": "{{login}} mag een tijd niet naar andere servers verzenden.",
+      "honeypotActivity": "Nieuwe activiteit in de honeypot: {{events}} regels, de laatste van {{lastIp}} {{time}}."
     },
     "hints": {
       "certRenewalFailing": "In het serverlog staat waarom. Vaak wijst een naam (nog) niet naar deze server, of is poort 80 van buitenaf niet bereikbaar.",
       "backupFailed": "Op de back-uppagina staat de fout. Controleer het doel en start er één met de hand.",
       "backupOld": "Back-ups lopen normaal elke nacht. Op de back-uppagina zie je of ze gepauzeerd zijn of wat er misging.",
       "updateAvailable": "Op de updatepagina staat wat er nieuw is, en één klik werkt bij.",
-      "sendingSuspended": "Te veel weigeringen, bounces of klachten. Het tabblad Verzenden onder Logboeken toont de reden en heft de pauze op."
+      "sendingSuspended": "Te veel weigeringen, bounces of klachten. Het tabblad Verzenden onder Logboeken toont de reden en heft de pauze op.",
+      "honeypotActivity": "Iemand gebruikte een lokaccount, een lokwachtwoord of een loklink. Het tabblad Honeypot onder Logs toont wat er gedaan is."
     }
   },
   "stats": {
@@ -1653,6 +1655,7 @@
       "live": "Live log",
       "changes": "Wijzigingen",
       "blocks": "Blokkades",
+      "honeypot": "Honeypot",
       "shipping": "Logs doorsturen",
       "sending": "Verzenden"
     },
@@ -1696,6 +1699,64 @@
         "duplicate": "Dat staat al in de lijst.",
         "saved": "Uitzonderingen opgeslagen.",
         "notResolved": "nog niet opgezocht"
+      }
+    },
+    "honeypotIntro": "Lokaccounts en lokgegevens die naar een nep-mailbox leiden, wat daar gedaan is en welke netwerken van echte accounts worden weggehouden.",
+    "honeypot": {
+      "login": "Login",
+      "language": "Taal van de inhoud",
+      "add": "Toevoegen",
+      "remove": "{{login}} verwijderen",
+      "removeConfirm": "{{login}} verwijderen? De nep-mailbox en het log blijven bewaard.",
+      "decoys": {
+        "title": "Lokaccounts",
+        "intro": "Adressen die hier niet bestaan. Elk wachtwoord opent een nep-mailbox; niets daarin hoort bij een echt account.",
+        "hint": "Een adres dat hier vrij is, bijv. admin@example.com.",
+        "empty": "Nog geen lokaccounts.",
+        "suggestions": "Vaak geprobeerde adressen die hier vrij zijn:"
+      },
+      "baits": {
+        "title": "Lokgegevens",
+        "intro": "Een login met een eigen wachtwoord dat je ergens neerlegt (een notitie, een oude back-up). Alleen dat wachtwoord opent de nep-mailbox.",
+        "hint": "Een adres dat hier vrij is.",
+        "empty": "Nog geen lokgegevens.",
+        "password": "Het wachtwoord voor {{login}}. Het wordt alleen nu getoond:"
+      },
+      "blocks": {
+        "title": "Weggehouden van echte accounts",
+        "intro": "Netwerken die een val raakten, mogen 30 dagen niet inloggen op echte accounts. De nep-mailbox blijft voor hen open.",
+        "empty": "Geen netwerk geblokkeerd.",
+        "facts": "{{ip}} · geprobeerd: {{login}} · tot {{until}}",
+        "unblock": "Deblokkeren",
+        "unblocked": "{{network}} is gedeblokkeerd."
+      },
+      "events": {
+        "title": "Wat er gedaan is",
+        "ip": "IP-adres",
+        "when": "Wanneer",
+        "what": "Wat",
+        "client": "Client",
+        "filter": "Filteren",
+        "empty": {
+          "title": "Nog niets",
+          "body": "Zodra iemand een val gebruikt, verschijnt het hier."
+        }
+      },
+      "kinds": {
+        "login": "Inloggen",
+        "loginFailed": "Verkeerd wachtwoord",
+        "command": "Opdracht",
+        "request": "Verzoek",
+        "link": "Loklink geopend",
+        "send": "Verzenden (tegengehouden)",
+        "block": "Geblokkeerd"
+      },
+      "rulesTitle": "Zo werkt de honeypot",
+      "rules": {
+        "fake": "Vallen leiden alleen naar een aparte nep-mailbox. Een echt account wordt nooit een val.",
+        "nothingLeaves": "Mail uit de nep-mailbox lijkt verzonden, maar verlaat de server nooit.",
+        "block": "Wie een val gebruikt, wordt 30 dagen van echte accounts geweerd; dat kun je hier opheffen.",
+        "never": "Sessies, opslag en logregels per netwerk zijn begrensd, zodat de honeypot de server niet kan overspoelen."
       }
     },
     "sendingIntro": "Accounts die een tijd niet naar andere servers mogen verzenden, en klachten over mail van deze server.",

@@ -73,6 +73,8 @@ const MOVED: Record<string, string> = {
   "/admin/setup": SERVER_PATHS.mailFlow,
   "/admin/log": PROTOCOLS_PATHS.changes,
   "/admin/vpn": SETTINGS_PATHS.vpn,
+  // The honeypot alert links here.
+  "/admin/honeypot": PROTOCOLS_PATHS.honeypot,
 };
 
 /** Which tab of a tabbed page an address opens, if any. */

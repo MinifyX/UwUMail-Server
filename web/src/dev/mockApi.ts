@@ -113,6 +113,7 @@ import type {
   MicrosoftIssue,
   MicrosoftIssues,
   RefusedMail,
+  HoneypotView,
 } from "@/lib/api";
 import { guessSenderKind } from "@/features/spam/senders";
 import { assistMockRoutes } from "./mockAssist";
@@ -910,6 +911,54 @@ function log(action: string, target: string, details: Record<string, unknown> = 
 
 const problem = (status: number, code: string): [number, unknown] => [status, { code, detail: code }];
 const link = () => ({ path: `/password/mock-${Math.random().toString(36).slice(2)}`, expiresAt: now + 7 * 86_400 });
+
+const mockHoneypot: HoneypotView = {
+  decoys: [{ login: "admin@example.com", language: "en", createdAt: now - 86400 * 9 }],
+  baits: [{ login: "backup@example.com", language: "de", createdAt: now - 86400 * 30 }],
+  suggestions: ["test@example.com", "info@example.com"],
+  events: [
+    {
+      id: 3,
+      at: now - 600,
+      ip: "203.0.113.7",
+      login: "admin@example.com",
+      protocol: "jmap",
+      client: "python-requests/2.32",
+      kind: "request",
+      detail: "Email/query, Email/get",
+    },
+    {
+      id: 2,
+      at: now - 660,
+      ip: "203.0.113.7",
+      login: "admin@example.com",
+      protocol: "imap",
+      client: "",
+      kind: "command",
+      detail: "FETCH 1:* (BODY[])",
+    },
+    {
+      id: 1,
+      at: now - 700,
+      ip: "203.0.113.7",
+      login: "admin@example.com",
+      protocol: "imap",
+      client: "",
+      kind: "login",
+      detail: "",
+    },
+  ],
+  blocks: [
+    {
+      network: "203.0.113.0/24",
+      ip: "203.0.113.7",
+      login: "admin@example.com",
+      since: now - 700,
+      until: now + 86400 * 30 - 700,
+    },
+  ],
+  languages: ["de", "en"],
+};
 
 type Handler = (body: unknown, params: string[], search: URLSearchParams) => [number, unknown];
 
@@ -3261,6 +3310,36 @@ const routes: [string, RegExp, Handler][] = [
       const wanted = search.get("category")?.split(",") ?? [];
       const lines = wanted.length > 0 ? all.filter((line) => wanted.includes(line.category)) : all;
       return [200, { lines, latest: logSeq }];
+    },
+  ],
+  ["GET", /^\/api\/admin\/honeypot$/, () => [200, mockHoneypot]],
+  [
+    "POST",
+    /^\/api\/admin\/honeypot\/(decoys|baits)$/,
+    (body, [kind]) => {
+      const { login, language } = body as { login: string; language: string };
+      const trap = { login, language, createdAt: now };
+      mockHoneypot[kind as "decoys" | "baits"].push(trap);
+      mockHoneypot.suggestions = mockHoneypot.suggestions.filter((s) => s !== login);
+      return [200, kind === "baits" ? { trap, password: "mock-bait-password-1234" } : trap];
+    },
+  ],
+  [
+    "DELETE",
+    /^\/api\/admin\/honeypot\/(decoys|baits)\/([^/]+)$/,
+    (_, [kind, login]) => {
+      const list = mockHoneypot[kind as "decoys" | "baits"];
+      mockHoneypot[kind as "decoys" | "baits"] = list.filter((trap) => trap.login !== decodeURIComponent(login!));
+      return [204, null];
+    },
+  ],
+  [
+    "POST",
+    /^\/api\/admin\/honeypot\/unblock$/,
+    (body) => {
+      const { network } = body as { network: string };
+      mockHoneypot.blocks = mockHoneypot.blocks.filter((block) => block.network !== network);
+      return [204, null];
     },
   ],
   ["GET", /^\/api\/admin\/blocks$/, () => [200, { blocks, exempt: exemptNetworks, exemptHosts: exemptHosts() }]],

@@ -2426,3 +2426,46 @@ export interface UwuauthView {
   /** Settings the config file holds: pairing cannot change them. */
   locked: string[];
 }
+
+/** A honeypot trap: a decoy (any password opens the fake mailbox) or a bait (only its own password). */
+export interface HoneypotTrap {
+  login: string;
+  /** Language of the fake mailbox content, e.g. "de". */
+  language: string;
+  /** Unix time. */
+  createdAt: number;
+}
+
+/** One line of the honeypot log; every string is cleaned and cut by the server. */
+export interface HoneypotEvent {
+  id: number;
+  /** Unix time. */
+  at: number;
+  ip: string;
+  login: string;
+  protocol: string;
+  client: string;
+  kind: string;
+  detail: string;
+}
+
+/** A network kept away from real accounts after a trap was touched. */
+export interface HoneypotBlock {
+  network: string;
+  ip: string;
+  login: string;
+  /** Unix time. */
+  since: number;
+  /** Unix time. */
+  until: number;
+}
+
+export interface HoneypotView {
+  decoys: HoneypotTrap[];
+  baits: HoneypotTrap[];
+  /** Logins attackers tried that do not exist here, as decoy candidates. */
+  suggestions: string[];
+  events: HoneypotEvent[];
+  blocks: HoneypotBlock[];
+  languages: string[];
+}

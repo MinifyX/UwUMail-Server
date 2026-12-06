@@ -358,14 +358,16 @@
       "backupFailed": "上一次备份失败了。",
       "backupOld": "最近一次成功的备份是在{{time}}。",
       "updateAvailable": "版本 {{version}} 已发布。",
-      "sendingSuspended": "{{login}} 暂时不能向其他服务器发送邮件。"
+      "sendingSuspended": "{{login}} 暂时不能向其他服务器发送邮件。",
+      "honeypotActivity": "蜜罐有新动静:{{events}} 条记录,最近一条来自 {{lastIp}},{{time}}。"
     },
     "hints": {
       "certRenewalFailing": "服务器日志里写着原因。常见情况是某个域名（还）没有指向这台服务器，或者外部无法访问 80 端口。",
       "backupFailed": "备份页面上显示了错误。请检查备份目标，并手动运行一次。",
       "backupOld": "备份通常每晚运行。在备份页面上可以看到是否已暂停或出了什么问题。",
       "updateAvailable": "更新页面会显示新内容，点一下即可更新。",
-      "sendingSuspended": "拒收、退信或投诉过多。日志中的“发送”标签页会显示原因，并可解除暂停。"
+      "sendingSuspended": "拒收、退信或投诉过多。日志中的“发送”标签页会显示原因，并可解除暂停。",
+      "honeypotActivity": "有人使用了诱饵账户、诱饵密码或诱饵链接。日志下的“蜜罐”标签页显示具体做了什么。"
     }
   },
   "stats": {
@@ -1611,6 +1613,7 @@
       "live": "实时日志",
       "changes": "更改记录",
       "blocks": "封禁",
+      "honeypot": "蜜罐",
       "shipping": "日志转发",
       "sending": "发送"
     },
@@ -1654,6 +1657,64 @@
         "duplicate": "已在列表中。",
         "saved": "例外已保存。",
         "notResolved": "尚未解析"
+      }
+    },
+    "honeypotIntro": "通往假邮箱的诱饵账户和诱饵凭据、在那里做了什么,以及哪些网络被挡在真实账户之外。",
+    "honeypot": {
+      "login": "登录名",
+      "language": "内容语言",
+      "add": "添加",
+      "remove": "移除 {{login}}",
+      "removeConfirm": "移除 {{login}}?其假邮箱和日志会保留。",
+      "decoys": {
+        "title": "诱饵账户",
+        "intro": "此处不存在的地址。任何密码都能打开一个假邮箱,其中没有任何属于真实账户的内容。",
+        "hint": "此处未被占用的地址,例如 admin@example.com。",
+        "empty": "还没有诱饵账户。",
+        "suggestions": "常被尝试且此处空闲的地址:"
+      },
+      "baits": {
+        "title": "诱饵凭据",
+        "intro": "带有专属密码的登录名,可放在某处(便签、旧备份)。只有这个密码能打开假邮箱。",
+        "hint": "此处未被占用的地址。",
+        "empty": "还没有诱饵凭据。",
+        "password": "{{login}} 的密码,只在此刻显示:"
+      },
+      "blocks": {
+        "title": "挡在真实账户之外",
+        "intro": "触碰过陷阱的网络在 30 天内不能登录真实账户。假邮箱对它们仍然开放。",
+        "empty": "没有被封锁的网络。",
+        "facts": "{{ip}} · 尝试:{{login}} · 直到 {{until}}",
+        "unblock": "解除封锁",
+        "unblocked": "{{network}} 已解除封锁。"
+      },
+      "events": {
+        "title": "做了什么",
+        "ip": "IP 地址",
+        "when": "时间",
+        "what": "内容",
+        "client": "客户端",
+        "filter": "筛选",
+        "empty": {
+          "title": "暂时没有",
+          "body": "一旦有人使用陷阱,就会显示在这里。"
+        }
+      },
+      "kinds": {
+        "login": "登录",
+        "loginFailed": "密码错误",
+        "command": "命令",
+        "request": "请求",
+        "link": "打开了诱饵链接",
+        "send": "发送(已拦下)",
+        "block": "已封锁"
+      },
+      "rulesTitle": "蜜罐如何运作",
+      "rules": {
+        "fake": "陷阱只通往单独的假邮箱。真实账户永远不会成为陷阱。",
+        "nothingLeaves": "从假邮箱发出的邮件看似已发送,但绝不会离开服务器。",
+        "block": "使用陷阱的人会被挡在真实账户之外 30 天;你可以在这里解除。",
+        "never": "每个网络的会话、存储和日志行数都有上限,蜜罐无法被用来淹没服务器。"
       }
     },
     "sendingIntro": "暂时不能向其他服务器发送邮件的账户，以及针对此服务器邮件的投诉。",

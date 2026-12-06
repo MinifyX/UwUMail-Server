@@ -1,0 +1,337 @@
+import { NyuScene } from "@/components/nyu/scenes";
+import { Button, IconButton, Field, TextInput, Select, EmptyState, Card, ICONS } from "@uwusuite/design";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+import { LoadError, Loading } from "@/components/StatusViews";
+import { CopyButton } from "@/components/ui/Page";
+import { useT } from "@/i18n";
+import { api, type HoneypotTrap, type HoneypotView } from "@/lib/api";
+import { useErrorText } from "@/lib/errors";
+import { formatDateTime } from "@/lib/format";
+import { toast } from "@/state/toasts";
+
+type TrapKind = "decoys" | "baits";
+
+function languageName(code: string, language: string) {
+  try {
+    return new Intl.DisplayNames([language], { type: "language" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** Decoys or baits: the list, an add form and, for decoys, logins attackers already tried. */
+function TrapCard({ kind, view }: { kind: TrapKind; view: HoneypotView }) {
+  const { t, i18n } = useT();
+  const queryClient = useQueryClient();
+  const errorText = useErrorText();
+  const [login, setLogin] = useState("");
+  const [language, setLanguage] = useState(view.languages.includes(i18n.language) ? i18n.language : view.languages[0]!);
+  const [problem, setProblem] = useState<string | null>(null);
+  // A bait's password is shown once, right after it is made, and never again.
+  const [password, setPassword] = useState<{ login: string; password: string } | null>(null);
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["admin", "honeypot"] });
+
+  const add = useMutation({
+    mutationFn: (wanted: string) =>
+      api<HoneypotTrap | { trap: HoneypotTrap; password: string }>(`/api/admin/honeypot/${kind}`, {
+        method: "POST",
+        body: { login: wanted, language },
+      }),
+    onSuccess: (result) => {
+      if ("password" in result) setPassword({ login: result.trap.login, password: result.password });
+      setLogin("");
+      setProblem(null);
+      refresh();
+    },
+    onError: (error) => setProblem(errorText(error)),
+  });
+  const remove = useMutation({
+    mutationFn: (trap: string) =>
+      api<void>(`/api/admin/honeypot/${kind}/${encodeURIComponent(trap)}`, { method: "DELETE" }),
+    onSuccess: refresh,
+    onError: (error) => toast(errorText(error), "error"),
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (login.trim()) add.mutate(login.trim());
+  };
+  const traps = view[kind];
+
+  return (
+    <Card title={t(`logs.honeypot.${kind}.title`)}>
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-muted">{t(`logs.honeypot.${kind}.intro`)}</p>
+        {traps.length === 0 ? (
+          <p className="text-[13px] text-muted">{t(`logs.honeypot.${kind}.empty`)}</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-hairline">
+            {traps.map((trap) => (
+              <li key={trap.login} className="flex items-center justify-between gap-3 py-2">
+                <span className="min-w-0">
+                  <span className="block font-mono text-sm break-all">{trap.login}</span>
+                  <span className="block text-[12px] text-muted">
+                    {languageName(trap.language, i18n.language)} · {formatDateTime(trap.createdAt, i18n.language)}
+                  </span>
+                </span>
+                <IconButton
+                  size="sm"
+                  icon={ICONS.delete}
+                  label={t("logs.honeypot.remove", { login: trap.login })}
+                  disabled={remove.isPending}
+                  onClick={() => {
+                    if (window.confirm(t("logs.honeypot.removeConfirm", { login: trap.login }))) {
+                      remove.mutate(trap.login);
+                    }
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {password && (
+          <div role="status" className="rounded-card border border-hairline bg-canvas p-3 text-sm">
+            <p>{t("logs.honeypot.baits.password", { login: password.login })}</p>
+            <p className="mt-1 flex items-center gap-1">
+              <code className="font-mono break-all">{password.password}</code>
+              <CopyButton value={password.password} />
+            </p>
+          </div>
+        )}
+        <form onSubmit={submit} className="flex flex-col gap-3">
+          <Field label={t("logs.honeypot.login")} hint={t(`logs.honeypot.${kind}.hint`)} error={problem}>
+            {(id) => (
+              <TextInput
+                id={id}
+                className="font-mono sm:max-w-96"
+                type="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={login}
+                onChange={(event) => {
+                  setLogin(event.target.value);
+                  setProblem(null);
+                }}
+              />
+            )}
+          </Field>
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label={t("logs.honeypot.language")}>
+              {(id) => (
+                <Select id={id} value={language} onChange={(event) => setLanguage(event.target.value)}>
+                  {view.languages.map((code) => (
+                    <option key={code} value={code}>
+                      {languageName(code, i18n.language)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Button type="submit" icon={ICONS.add} busy={add.isPending} disabled={!login.trim()}>
+              {t("logs.honeypot.add")}
+            </Button>
+          </div>
+        </form>
+        {kind === "decoys" && view.suggestions.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <p className="text-[13px] text-muted">{t("logs.honeypot.decoys.suggestions")}</p>
+            <ul className="flex flex-wrap gap-2">
+              {view.suggestions.map((suggestion) => (
+                <li key={suggestion}>
+                  <Button size="sm" variant="ghost" icon={ICONS.add} onClick={() => add.mutate(suggestion)}>
+                    <span className="font-mono">{suggestion}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function BlocksCard({ view }: { view: HoneypotView }) {
+  const { t, i18n } = useT();
+  const queryClient = useQueryClient();
+  const errorText = useErrorText();
+  const unblock = useMutation({
+    mutationFn: (network: string) => api<void>("/api/admin/honeypot/unblock", { method: "POST", body: { network } }),
+    onSuccess: (_, network) => {
+      toast(t("logs.honeypot.blocks.unblocked", { network }), "success");
+      void queryClient.invalidateQueries({ queryKey: ["admin", "honeypot"] });
+    },
+    onError: (error) => toast(errorText(error), "error"),
+  });
+  return (
+    <Card title={t("logs.honeypot.blocks.title")}>
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted">{t("logs.honeypot.blocks.intro")}</p>
+        {view.blocks.length === 0 ? (
+          <p className="text-[13px] text-muted">{t("logs.honeypot.blocks.empty")}</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-hairline">
+            {view.blocks.map((block) => (
+              <li key={block.network} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                <span className="min-w-0">
+                  <span className="block font-mono text-sm break-all">{block.network}</span>
+                  <span className="block text-[12px] break-words text-muted">
+                    {t("logs.honeypot.blocks.facts", {
+                      ip: block.ip,
+                      login: block.login,
+                      until: formatDateTime(block.until, i18n.language),
+                    })}
+                  </span>
+                </span>
+                <Button
+                  size="sm"
+                  icon={ICONS.unlocked}
+                  busy={unblock.isPending && unblock.variables === block.network}
+                  onClick={() => unblock.mutate(block.network)}
+                >
+                  {t("logs.honeypot.blocks.unblock")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function EventsCard({
+  view,
+  filter,
+  setFilter,
+}: {
+  view: HoneypotView;
+  filter: Filter;
+  setFilter: (f: Filter) => void;
+}) {
+  const { t, i18n } = useT();
+  const [draft, setDraft] = useState(filter);
+  return (
+    <Card title={t("logs.honeypot.events.title")}>
+      <div className="flex flex-col gap-4">
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setFilter({ ip: draft.ip.trim(), login: draft.login.trim() });
+          }}
+        >
+          <Field label={t("logs.honeypot.events.ip")}>
+            {(id) => (
+              <TextInput
+                id={id}
+                className="font-mono sm:w-56"
+                spellCheck={false}
+                value={draft.ip}
+                onChange={(event) => setDraft({ ...draft, ip: event.target.value })}
+              />
+            )}
+          </Field>
+          <Field label={t("logs.honeypot.login")}>
+            {(id) => (
+              <TextInput
+                id={id}
+                className="font-mono sm:w-64"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={draft.login}
+                onChange={(event) => setDraft({ ...draft, login: event.target.value })}
+              />
+            )}
+          </Field>
+          <Button type="submit" icon={ICONS.search}>
+            {t("logs.honeypot.events.filter")}
+          </Button>
+        </form>
+        {view.events.length === 0 ? (
+          <EmptyState
+            compact
+            art={<NyuScene name="emptyFolder" />}
+            title={t("logs.honeypot.events.empty.title")}
+            body={t("logs.honeypot.events.empty.body")}
+          />
+        ) : (
+          <div
+            className="overflow-x-auto rounded-card border border-hairline"
+            role="region"
+            aria-labelledby="honeypot-events-caption"
+            tabIndex={0}
+          >
+            <table className="w-full min-w-[760px] text-left text-[13px]">
+              <caption id="honeypot-events-caption" className="sr-only">
+                {t("logs.honeypot.events.title")}
+              </caption>
+              <thead className="border-b border-hairline text-[12px] font-bold tracking-wide text-muted uppercase">
+                <tr>
+                  <th className="px-3 py-2">{t("logs.honeypot.events.when")}</th>
+                  <th className="px-3 py-2">{t("logs.honeypot.events.ip")}</th>
+                  <th className="px-3 py-2">{t("logs.honeypot.login")}</th>
+                  <th className="px-3 py-2">{t("logs.honeypot.events.what")}</th>
+                  <th className="px-3 py-2">{t("logs.honeypot.events.client")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.events.map((event) => (
+                  <tr key={event.id} className="border-b border-hairline align-top last:border-b-0">
+                    <td className="px-3 py-1.5 whitespace-nowrap text-muted tabular-nums">
+                      {formatDateTime(event.at, i18n.language)}
+                    </td>
+                    <td className="px-3 py-1.5 font-mono break-all">{event.ip}</td>
+                    <td className="px-3 py-1.5 font-mono break-all">{event.login}</td>
+                    <td className="px-3 py-1.5">
+                      <span className="font-semibold">
+                        {event.protocol.toUpperCase()} · {t(`logs.honeypot.kinds.${event.kind}`, event.kind)}
+                      </span>
+                      {event.detail && <span className="block font-mono break-all text-muted">{event.detail}</span>}
+                    </td>
+                    <td className="px-3 py-1.5 break-all text-muted">{event.client}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+type Filter = { ip: string; login: string };
+
+/** The honeypot: traps, what was done in them, and the networks kept away from real accounts. */
+export function HoneypotPage() {
+  const { t } = useT();
+  const [filter, setFilter] = useState<Filter>({ ip: "", login: "" });
+  const honeypot = useQuery({
+    queryKey: ["admin", "honeypot", filter],
+    queryFn: () => api<HoneypotView>(`/api/admin/honeypot?${new URLSearchParams(filter)}`),
+    refetchInterval: 15_000,
+  });
+
+  if (honeypot.isPending) return <Loading />;
+  if (honeypot.isError) return <LoadError error={honeypot.error} onRetry={() => void honeypot.refetch()} />;
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="grid gap-5 lg:grid-cols-2">
+        <TrapCard kind="decoys" view={honeypot.data} />
+        <TrapCard kind="baits" view={honeypot.data} />
+      </div>
+      <BlocksCard view={honeypot.data} />
+      <EventsCard view={honeypot.data} filter={filter} setFilter={setFilter} />
+      <Card title={t("logs.honeypot.rulesTitle")}>
+        <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm text-muted">
+          <li>{t("logs.honeypot.rules.fake")}</li>
+          <li>{t("logs.honeypot.rules.nothingLeaves")}</li>
+          <li>{t("logs.honeypot.rules.block")}</li>
+          <li>{t("logs.honeypot.rules.never")}</li>
+        </ul>
+      </Card>
+    </div>
+  );
+}

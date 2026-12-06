@@ -372,14 +372,16 @@
       "backupFailed": "The last backup failed.",
       "backupOld": "The last successful backup was {{time}}.",
       "updateAvailable": "Version {{version}} is out.",
-      "sendingSuspended": "{{login}} may not send to other servers for a while."
+      "sendingSuspended": "{{login}} may not send to other servers for a while.",
+      "honeypotActivity": "There is new activity in the honeypot: {{events}} entries, the last from {{lastIp}} {{time}}."
     },
     "hints": {
       "certRenewalFailing": "The server log says why. Often a name does not point to this server (yet), or port 80 cannot be reached from outside.",
       "backupFailed": "The backups page shows the error. Check the target and start one by hand.",
       "backupOld": "Backups normally run every night. The backups page shows whether they are paused or what went wrong.",
       "updateAvailable": "The updates page shows what is new and updates with one click.",
-      "sendingSuspended": "Too many refusals, bounces or complaints. The Sending tab under Logs shows why and lets you lift the pause."
+      "sendingSuspended": "Too many refusals, bounces or complaints. The Sending tab under Logs shows why and lets you lift the pause.",
+      "honeypotActivity": "Someone used a decoy, a bait password or a bait link. The Honeypot tab under Logs shows what was done."
     }
   },
   "stats": {
@@ -1653,6 +1655,7 @@
       "live": "Live log",
       "changes": "Changes",
       "blocks": "Blocks",
+      "honeypot": "Honeypot",
       "shipping": "Log shipping",
       "sending": "Sending"
     },
@@ -1696,6 +1699,64 @@
         "duplicate": "That is already in the list.",
         "saved": "Exceptions saved.",
         "notResolved": "not resolved yet"
+      }
+    },
+    "honeypotIntro": "Decoy accounts and bait credentials that lead into a fake mailbox, what was done there, and which networks are kept away from real accounts.",
+    "honeypot": {
+      "login": "Login",
+      "language": "Content language",
+      "add": "Add",
+      "remove": "Remove {{login}}",
+      "removeConfirm": "Remove {{login}}? Its fake mailbox is kept, the log too.",
+      "decoys": {
+        "title": "Decoy accounts",
+        "intro": "Addresses that do not exist here. Any password opens a fake mailbox; nothing there belongs to a real account.",
+        "hint": "An address that is not taken here, e.g. admin@example.com.",
+        "empty": "No decoy accounts yet.",
+        "suggestions": "Addresses that are often tried and free here:"
+      },
+      "baits": {
+        "title": "Bait credentials",
+        "intro": "A login with its own password that you plant somewhere (a note, an old backup). Only that password opens the fake mailbox.",
+        "hint": "An address that is not taken here.",
+        "empty": "No bait credentials yet.",
+        "password": "The password for {{login}}. It is shown only now:"
+      },
+      "blocks": {
+        "title": "Kept away from real accounts",
+        "intro": "Networks that touched a trap may not log in to real accounts for 30 days. The fake mailbox stays open to them.",
+        "empty": "No network is blocked.",
+        "facts": "{{ip}} · tried {{login}} · until {{until}}",
+        "unblock": "Unblock",
+        "unblocked": "{{network}} is unblocked."
+      },
+      "events": {
+        "title": "What was done",
+        "ip": "IP address",
+        "when": "When",
+        "what": "What",
+        "client": "Client",
+        "filter": "Filter",
+        "empty": {
+          "title": "Nothing yet",
+          "body": "As soon as someone uses a trap, it shows up here."
+        }
+      },
+      "kinds": {
+        "login": "Login",
+        "loginFailed": "Wrong password",
+        "command": "Command",
+        "request": "Request",
+        "link": "Bait link opened",
+        "send": "Sending (kept back)",
+        "block": "Blocked"
+      },
+      "rulesTitle": "How the honeypot works",
+      "rules": {
+        "fake": "Traps only ever lead into a separate fake mailbox. A real account never becomes a trap.",
+        "nothingLeaves": "Mail sent from the fake mailbox looks sent but never leaves the server.",
+        "block": "Whoever uses a trap is blocked from real accounts for 30 days; you can lift that here.",
+        "never": "Sessions, storage and log lines per network are limited, so the honeypot cannot be used to flood the server."
       }
     },
     "sendingIntro": "Accounts that may not send to other servers for a while, and complaints about mail from this server.",
