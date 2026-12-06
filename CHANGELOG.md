@@ -6,6 +6,13 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
 ## Unreleased
 
 - Spam filter: the opt-in Spam-Netz (shared spam list) is removed; its stored data is deleted on update.
+- Spam traps remember what they caught for 30 days (sending network, sender domain or freemail
+  address, link domains, text digest); matching mail goes to Junk for everybody. Contacts and
+  people anybody here wrote to are never listed. Admins see and edit the list under Logs → Honeypot.
+- Honeypot: decoy accounts and bait credentials lead into a separate fake mailbox over IMAP,
+  SMTP submission, JMAP and CalDAV/CardDAV. Nothing there touches real data or sends mail out;
+  every step is logged, admins get an alarm, bait links are tracked, and the attacker's network
+  is blocked for real accounts for 30 days (admins can unblock). See docs/honeypot.md.
 
 ## 0.40.2
 

@@ -34,6 +34,8 @@ pub async fn overview(
         "suggestions": store.honeypot_suggestions().await?,
         "events": store.honeypot_events(nonempty(filter.ip), nonempty(filter.login), EVENTS_SHOWN).await?,
         "blocks": store.honeypot_blocks().await?,
+        "trapCatches": store.trap_catches().await?,
+        "trapBlocks": store.trap_blocks(crate::health::unix_now()).await?,
         "languages": uwumail_store::HONEYPOT_LANGUAGES,
     })))
 }
@@ -99,6 +101,24 @@ pub async fn unblock(
 ) -> ApiResult<StatusCode> {
     if web.store().unblock_honeypot(&request.network).await? {
         audit(&web, &session, "honeypot.unblock", &request.network, json!({})).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct TrapBlockRequest {
+    kind: String,
+    value: String,
+}
+
+/// Takes one entry off what the spam traps caught, for a sender that got there by mistake.
+pub async fn delete_trap_block(
+    State(web): State<Web>,
+    Admin(session): Admin,
+    Json(request): Json<TrapBlockRequest>,
+) -> ApiResult<StatusCode> {
+    if web.store().delete_trap_block(&request.kind, &request.value).await? {
+        audit(&web, &session, "honeypot.deleteTrapBlock", &request.value, json!({ "kind": request.kind })).await;
     }
     Ok(StatusCode::NO_CONTENT)
 }

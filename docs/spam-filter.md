@@ -702,6 +702,16 @@ learning material is worth keeping a virus for.
 The message is learned and then let go: it reaches no mailbox, and nothing of
 it is kept but what the [history](#headers) keeps of any message.
 
+What a trap caught is also remembered for 30 days, so the same spam goes to
+Junk for everybody else ([honeypot.md](honeypot.md), part A): the sending
+network, the sender's domain (only the exact address at a freemail provider),
+the link domains and a digest of the text. A later message that matches any of
+these gets `SPAM_TRAP_LISTED`, worth the junk score: Junk, never refused on its
+own. Every new catch starts the 30 days over. Senders anybody here has in an
+address book or has written to are never put on the list and never matched
+against it, and the message is not learned from either. Admins see the list,
+and can take entries off it, under *Logs → Honeypot*.
+
 Where to get such an address: an old one that only receives spam now does, and
 so does a fresh one that is published nowhere. An address that was once real
 and is still written to by people is a bad trap — it teaches the filter that

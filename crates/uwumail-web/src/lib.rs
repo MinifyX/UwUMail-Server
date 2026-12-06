@@ -786,6 +786,7 @@ impl Web {
             .route("/api/admin/honeypot/baits", post(routes::honeypot::add_bait))
             .route("/api/admin/honeypot/baits/{login}", delete(routes::honeypot::delete_bait))
             .route("/api/admin/honeypot/unblock", post(routes::honeypot::unblock))
+            .route("/api/admin/honeypot/trap-blocks/delete", post(routes::honeypot::delete_trap_block))
             .route("/api/admin/sending/suspensions", get(routes::sending::suspensions))
             .route("/api/admin/sending/suspensions/{account_id}/lift", post(routes::sending::lift))
             .route("/api/admin/abuse-reports", get(routes::sending::abuse_reports))

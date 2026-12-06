@@ -181,6 +181,9 @@ Später kommen die Spamfallen aus Teil A dazu.
 ## Stand
 
 - 06.12.: Plan geschrieben.
+- 06.12.: Umgesetzt, Schritte 2–7 (Migrationen 0107 Honeypot, 0108 Sperrliste der Fallen).
+  Portal-Seite liegt unter Protokolle → Honeypot statt unter Sicherheit. Fallen selbst bleiben
+  unter Server → Spamfilter (`spam.traps`, jetzt nur exakte Adressen). Webmail-Lockvogel nicht gebaut.
 
 ## Offene Punkte
 

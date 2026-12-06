@@ -171,7 +171,7 @@ pub use groups::{GROUP_MAX_MEMBERS, Group, GroupDelivery, GroupMember, GroupUpda
 pub use held::{HeldSubmission, NewHeldSubmission};
 pub use honeypot::{
     Decoy, HONEYPOT_BLOCK_SECS, HONEYPOT_LANGUAGES, HoneypotAlert, HoneypotBlock, HoneypotEvent, HoneypotSession,
-    HoneypotTrap,
+    HoneypotTrap, TRAP_BLOCK_SECS, TRAP_KINDS, TrapBlock, TrapCatches, TrapKey,
 };
 pub use imap::{DELETED_KEYWORD, FlagChange, ImapEmail, ImapMailbox, ImapMessage, ImapMessages, ImapStatus};
 pub use import::ImportProgress;

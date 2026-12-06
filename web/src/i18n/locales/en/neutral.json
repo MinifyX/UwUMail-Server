@@ -1757,6 +1757,24 @@
         "nothingLeaves": "Mail sent from the fake mailbox looks sent but never leaves the server.",
         "block": "Whoever uses a trap is blocked from real accounts for 30 days; you can lift that here.",
         "never": "Sessions, storage and log lines per network are limited, so the honeypot cannot be used to flood the server."
+      },
+      "trapBlocks": {
+        "title": "Caught by spam traps",
+        "intro": "What mail to the spam traps came from. For 30 days after the last catch, mail with the same network, sender domain, link or text is filed as junk. Senders anyone here knows are never listed.",
+        "catches_one": "{{trap}}: {{count}} message, last {{at}}",
+        "catches_other": "{{trap}}: {{count}} messages, last {{at}}",
+        "empty": "Nothing is listed.",
+        "facts_one": "{{trap}} · {{count}} catch · until {{until}}",
+        "facts_other": "{{trap}} · {{count}} catches · until {{until}}",
+        "remove": "Remove {{value}}",
+        "removed": "{{value}} is no longer listed.",
+        "kind": {
+          "network": "Network",
+          "domain": "Sender domain",
+          "address": "Sender address",
+          "link": "Link domain",
+          "digest": "Text fingerprint"
+        }
       }
     },
     "sendingIntro": "Accounts that may not send to other servers for a while, and complaints about mail from this server.",

@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton } from "@/components/ui/Page";
 import { useT } from "@/i18n";
-import { api, type HoneypotTrap, type HoneypotView } from "@/lib/api";
+import { api, type HoneypotTrap, type HoneypotView, type TrapBlock } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 import { toast } from "@/state/toasts";
@@ -201,6 +201,78 @@ function BlocksCard({ view }: { view: HoneypotView }) {
   );
 }
 
+/** What the spam traps caught: hits per trap and what is filed as junk because of it. */
+function TrapBlocksCard({ view }: { view: HoneypotView }) {
+  const { t, i18n } = useT();
+  const queryClient = useQueryClient();
+  const errorText = useErrorText();
+  const remove = useMutation({
+    mutationFn: (block: TrapBlock) =>
+      api<void>("/api/admin/honeypot/trap-blocks/delete", {
+        method: "POST",
+        body: { kind: block.kind, value: block.value },
+      }),
+    onSuccess: (_, block) => {
+      toast(t("logs.honeypot.trapBlocks.removed", { value: block.value }), "success");
+      void queryClient.invalidateQueries({ queryKey: ["admin", "honeypot"] });
+    },
+    onError: (error) => toast(errorText(error), "error"),
+  });
+  return (
+    <Card title={t("logs.honeypot.trapBlocks.title")}>
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted">{t("logs.honeypot.trapBlocks.intro")}</p>
+        {view.trapCatches.length > 0 && (
+          <ul className="flex flex-col gap-1">
+            {view.trapCatches.map((catches) => (
+              <li key={catches.trap} className="text-[13px] break-words">
+                {t("logs.honeypot.trapBlocks.catches", {
+                  trap: catches.trap,
+                  count: catches.hits,
+                  at: formatDateTime(catches.lastAt, i18n.language),
+                })}
+              </li>
+            ))}
+          </ul>
+        )}
+        {view.trapBlocks.length === 0 ? (
+          <p className="text-[13px] text-muted">{t("logs.honeypot.trapBlocks.empty")}</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-hairline">
+            {view.trapBlocks.map((block) => (
+              <li
+                key={`${block.kind}:${block.value}`}
+                className="flex flex-wrap items-center justify-between gap-3 py-2"
+              >
+                <span className="min-w-0">
+                  <span className="block text-[12px] text-muted">
+                    {t(`logs.honeypot.trapBlocks.kind.${block.kind}`)}
+                  </span>
+                  <span className="block font-mono text-sm break-all">{block.value}</span>
+                  <span className="block text-[12px] break-words text-muted">
+                    {t("logs.honeypot.trapBlocks.facts", {
+                      trap: block.trap,
+                      count: block.hits,
+                      until: formatDateTime(block.until, i18n.language),
+                    })}
+                  </span>
+                </span>
+                <IconButton
+                  size="sm"
+                  icon={ICONS.delete}
+                  label={t("logs.honeypot.trapBlocks.remove", { value: block.value })}
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(block)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 function EventsCard({
   view,
   filter,
@@ -323,6 +395,7 @@ export function HoneypotPage() {
         <TrapCard kind="baits" view={honeypot.data} />
       </div>
       <BlocksCard view={honeypot.data} />
+      <TrapBlocksCard view={honeypot.data} />
       <EventsCard view={honeypot.data} filter={filter} setFilter={setFilter} />
       <Card title={t("logs.honeypot.rulesTitle")}>
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm text-muted">

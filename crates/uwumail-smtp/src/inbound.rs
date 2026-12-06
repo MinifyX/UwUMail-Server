@@ -1740,6 +1740,7 @@ pub(crate) async fn receive(
         verdict: verdict.as_ref(),
         fetched: provenance.as_ref(),
         outbound: false,
+        mail_from: &envelope.address,
     };
     let score = if live.spam.enabled && (client.is_some() || provenance.is_some()) {
         spam::score(&ctx, &live.spam, source, &raw).await
@@ -2073,7 +2074,22 @@ pub(crate) async fn receive(
         // delivers it nowhere. The sender hears the same 250 as everyone: a trap that answers
         // differently is crossed off the list and then it catches nothing.
         if recipient.trap {
-            if live.spam.bayes
+            // Remember what it was caught by, unless somebody here knows the sender: then it is
+            // neither blocked nor learned from (docs/honeypot.md).
+            let senders = spam::traps::senders(&envelope.address, verdict.as_ref());
+            let keys = match score.as_ref() {
+                Some(score) => score.trap_keys.clone(),
+                None => spam::traps::keys(&ctx, client.as_ref().map(|(ip, _)| *ip), &senders, &[], "").await,
+            };
+            let noted =
+                ctx.store.note_trap_catch(&recipient.address, senders, keys, crate::now()).await.unwrap_or_else(
+                    |err| {
+                        tracing::warn!(%id, %err, "a spam trap's catch could not be noted");
+                        false
+                    },
+                );
+            if noted
+                && live.spam.bayes
                 && let Err(err) = ctx.store.learn_message(&message, true).await
             {
                 tracing::warn!(%id, %err, "a trapped message could not be handed to the filter");

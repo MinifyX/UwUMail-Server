@@ -7,6 +7,10 @@
 //! used to check a login (one hash) and to write the log.
 
 mod content;
+mod traps;
+
+pub(crate) use traps::note_sent;
+pub use traps::{TRAP_BLOCK_SECS, TRAP_KINDS, TrapBlock, TrapCatches, TrapKey};
 
 use std::collections::HashMap;
 use std::net::IpAddr;

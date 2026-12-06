@@ -957,6 +957,41 @@ const mockHoneypot: HoneypotView = {
       until: now + 86400 * 30 - 700,
     },
   ],
+  trapCatches: [{ trap: "lager@example.com", hits: 14, lastAt: now - 3600 }],
+  trapBlocks: [
+    {
+      kind: "network",
+      value: "198.51.100.0/24",
+      trap: "lager@example.com",
+      hits: 9,
+      since: now - 86400 * 3,
+      until: now + 86400 * 29,
+    },
+    {
+      kind: "domain",
+      value: "angebote.invalid",
+      trap: "lager@example.com",
+      hits: 4,
+      since: now - 86400 * 2,
+      until: now + 86400 * 28,
+    },
+    {
+      kind: "link",
+      value: "gewinn.invalid",
+      trap: "lager@example.com",
+      hits: 2,
+      since: now - 7200,
+      until: now + 86400 * 30,
+    },
+    {
+      kind: "digest",
+      value: "3f5a9c0e7b1d2468ace13579bdf02468ace13579bdf02468ace13579bdf0246a",
+      trap: "lager@example.com",
+      hits: 1,
+      since: now - 3600,
+      until: now + 86400 * 30,
+    },
+  ],
   languages: ["de", "en"],
 };
 
@@ -3339,6 +3374,15 @@ const routes: [string, RegExp, Handler][] = [
     (body) => {
       const { network } = body as { network: string };
       mockHoneypot.blocks = mockHoneypot.blocks.filter((block) => block.network !== network);
+      return [204, null];
+    },
+  ],
+  [
+    "POST",
+    /^\/api\/admin\/honeypot\/trap-blocks\/delete$/,
+    (body) => {
+      const { kind, value } = body as { kind: string; value: string };
+      mockHoneypot.trapBlocks = mockHoneypot.trapBlocks.filter((block) => block.kind !== kind || block.value !== value);
       return [204, null];
     },
   ],

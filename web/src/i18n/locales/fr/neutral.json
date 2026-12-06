@@ -1789,6 +1789,24 @@
         "nothingLeaves": "Les messages envoyés depuis la fausse boîte semblent partis mais ne quittent jamais le serveur.",
         "block": "Qui utilise un piège est bloqué des vrais comptes pendant 30 jours ; vous pouvez lever ce blocage ici.",
         "never": "Sessions, stockage et lignes de journal par réseau sont limités, pour que le honeypot ne puisse pas saturer le serveur."
+      },
+      "trapBlocks": {
+        "title": "Pris par les pièges à spam",
+        "intro": "D'où venaient les messages envoyés aux pièges à spam. Pendant 30 jours après la dernière prise, les messages du même réseau, domaine d'expéditeur, lien ou texte vont dans les indésirables. Les expéditeurs que quelqu'un ici connaît ne sont jamais listés.",
+        "catches_one": "{{trap}} : {{count}} message, dernier {{at}}",
+        "catches_other": "{{trap}} : {{count}} messages, dernier {{at}}",
+        "empty": "Rien n'est listé.",
+        "facts_one": "{{trap}} · {{count}} prise · jusqu'au {{until}}",
+        "facts_other": "{{trap}} · {{count}} prises · jusqu'au {{until}}",
+        "remove": "Retirer {{value}}",
+        "removed": "{{value}} n'est plus listé.",
+        "kind": {
+          "network": "Réseau",
+          "domain": "Domaine de l'expéditeur",
+          "address": "Adresse de l'expéditeur",
+          "link": "Domaine de lien",
+          "digest": "Empreinte du texte"
+        }
       }
     },
     "sendingIntro": "Comptes qui ne peuvent plus envoyer vers d'autres serveurs pendant un moment, et plaintes concernant le courrier de ce serveur.",

@@ -2460,6 +2460,26 @@ export interface HoneypotBlock {
   until: number;
 }
 
+/** Something a spam trap caught, filed as junk until `until` (docs/honeypot.md, part A). */
+export interface TrapBlock {
+  kind: "network" | "domain" | "address" | "link" | "digest";
+  value: string;
+  /** The trap address that caught it last. */
+  trap: string;
+  hits: number;
+  /** Unix time. */
+  since: number;
+  /** Unix time. */
+  until: number;
+}
+
+export interface TrapCatches {
+  trap: string;
+  hits: number;
+  /** Unix time. */
+  lastAt: number;
+}
+
 export interface HoneypotView {
   decoys: HoneypotTrap[];
   baits: HoneypotTrap[];
@@ -2467,5 +2487,7 @@ export interface HoneypotView {
   suggestions: string[];
   events: HoneypotEvent[];
   blocks: HoneypotBlock[];
+  trapCatches: TrapCatches[];
+  trapBlocks: TrapBlock[];
   languages: string[];
 }

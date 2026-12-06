@@ -1757,6 +1757,24 @@
         "nothingLeaves": "Mail uit de nep-mailbox lijkt verzonden, maar verlaat de server nooit.",
         "block": "Wie een val gebruikt, wordt 30 dagen van echte accounts geweerd; dat kun je hier opheffen.",
         "never": "Sessies, opslag en logregels per netwerk zijn begrensd, zodat de honeypot de server niet kan overspoelen."
+      },
+      "trapBlocks": {
+        "title": "Gevangen door spamvallen",
+        "intro": "Waar mail aan de spamvallen vandaan kwam. 30 dagen na de laatste vangst gaat mail met hetzelfde netwerk, afzenderdomein, dezelfde link of tekst naar spam. Afzenders die iemand hier kent, komen nooit op de lijst.",
+        "catches_one": "{{trap}}: {{count}} bericht, laatst {{at}}",
+        "catches_other": "{{trap}}: {{count}} berichten, laatst {{at}}",
+        "empty": "Niets op de lijst.",
+        "facts_one": "{{trap}} · {{count}} vangst · tot {{until}}",
+        "facts_other": "{{trap}} · {{count}} vangsten · tot {{until}}",
+        "remove": "{{value}} verwijderen",
+        "removed": "{{value}} staat niet meer op de lijst.",
+        "kind": {
+          "network": "Netwerk",
+          "domain": "Afzenderdomein",
+          "address": "Afzenderadres",
+          "link": "Linkdomein",
+          "digest": "Tekstvingerafdruk"
+        }
       }
     },
     "sendingIntro": "Accounts die een tijd niet naar andere servers mogen verzenden, en klachten over mail van deze server.",

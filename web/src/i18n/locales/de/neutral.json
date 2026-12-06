@@ -1757,6 +1757,24 @@
         "nothingLeaves": "Mails aus dem falschen Postfach sehen verschickt aus, verlassen den Server aber nie.",
         "block": "Wer eine Falle benutzt, wird 30 Tage lang von echten Konten ausgesperrt; das kannst du hier aufheben.",
         "never": "Sitzungen, Speicher und Protokollzeilen pro Netz sind begrenzt, damit der Honeypot den Server nicht fluten kann."
+      },
+      "trapBlocks": {
+        "title": "Von Spamfallen gefangen",
+        "intro": "Woher Mails an die Spamfallen kamen. 30 Tage nach dem letzten Fang landen Mails mit demselben Netz, derselben Absenderdomain, demselben Link oder Text im Spam. Absender, die hier jemand kennt, kommen nie auf die Liste.",
+        "catches_one": "{{trap}}: {{count}} Mail, zuletzt {{at}}",
+        "catches_other": "{{trap}}: {{count}} Mails, zuletzt {{at}}",
+        "empty": "Nichts gelistet.",
+        "facts_one": "{{trap}} · {{count}} Fang · bis {{until}}",
+        "facts_other": "{{trap}} · {{count}} Fänge · bis {{until}}",
+        "remove": "{{value}} entfernen",
+        "removed": "{{value}} ist nicht mehr gelistet.",
+        "kind": {
+          "network": "Netz",
+          "domain": "Absenderdomain",
+          "address": "Absenderadresse",
+          "link": "Link-Domain",
+          "digest": "Text-Fingerabdruck"
+        }
       }
     },
     "sendingIntro": "Konten, die eine Zeit lang nicht an andere Server senden dürfen, und Beschwerden über Mails von diesem Server.",

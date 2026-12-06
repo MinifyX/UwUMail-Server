@@ -508,6 +508,9 @@ async fn collect_garbage(store: Store, smtp: uwumail_smtp::Smtp, mut shutdown: w
             Ok(removed) => tracing::info!(removed, "forgot rare and old Bayes filter entries"),
             Err(err) => tracing::warn!(%err, "cleaning up the Bayes filter failed"),
         }
+        if let Err(err) = store.prune_trap_blocks().await {
+            tracing::warn!(%err, "cleaning up the spam trap block list failed");
+        }
         match store.prune_shipments().await {
             Ok(0) => {}
             Ok(removed) => tracing::info!(removed, "removed delivered and forgotten parcels"),

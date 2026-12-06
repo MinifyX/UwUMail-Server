@@ -18,6 +18,7 @@ mod lists;
 mod parcels;
 pub mod phishing;
 mod recheck;
+pub(crate) mod traps;
 mod uri_lists;
 mod words;
 
@@ -179,6 +180,9 @@ pub struct Score {
     /// points, so this is kept for the history rather than for the score.
     #[serde(skip)]
     pub(crate) reverse_name: Option<String>,
+    /// What a spam trap would remember of this message (see [`traps::keys`]); empty for outgoing mail.
+    #[serde(skip)]
+    pub(crate) trap_keys: Vec<uwumail_store::TrapKey>,
 }
 
 /// The compiled word lists and built-in lists, kept between messages.
@@ -350,6 +354,8 @@ pub struct Source<'a> {
     /// A message one of our own people submitted to go out: there is no other server, so nothing
     /// that judges one (greeting, address, reverse name, reputation) applies.
     pub outbound: bool,
+    /// The envelope sender (`MAIL FROM`), empty when unknown or for a bounce.
+    pub mail_from: &'a str,
 }
 
 /// Scores a message from another server, or one taken out of a mailbox elsewhere.
@@ -358,7 +364,7 @@ pub struct Source<'a> {
 /// (the address here is the server it talked to), so what is left is a scanner, a NAS or another
 /// machine in the house, which has no reverse name, no blocklist entry and usually no DKIM.
 pub async fn score(ctx: &Context, config: &SpamConfig, source: Source<'_>, raw: &[u8]) -> Option<Score> {
-    let Source { ip, helo, verdict, fetched, outbound } = source;
+    let Source { ip, helo, verdict, fetched, outbound, mail_from } = source;
     if ip.is_some_and(is_private) {
         return None;
     }
@@ -420,6 +426,7 @@ pub async fn score(ctx: &Context, config: &SpamConfig, source: Source<'_>, raw: 
         files,
         from_domain,
         reply_to_domain,
+        link_domains,
         ..
     } = examination;
 
@@ -461,6 +468,19 @@ pub async fn score(ctx: &Context, config: &SpamConfig, source: Source<'_>, raw: 
             if !score.hits.iter().any(|hit| hit.rule == rule) {
                 score.add(rule, points, Some(domain.clone()));
             }
+        }
+    }
+
+    // What a spam trap caught counts as much as a strong list: junk on its own (docs/honeypot.md).
+    if !outbound {
+        let senders = traps::senders(mail_from, verdict);
+        score.trap_keys = traps::keys(ctx, ip, &senders, &link_domains, &text).await;
+        match ctx.store.trap_listed(senders, score.trap_keys.clone(), crate::now()).await {
+            Ok(Some(key)) => {
+                score.add("SPAM_TRAP_LISTED", config.junk_score, Some(format!("{}: {}", key.kind, key.value)))
+            }
+            Ok(None) => {}
+            Err(err) => tracing::warn!(%err, "reading the spam trap list failed"),
         }
     }
 

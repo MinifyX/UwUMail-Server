@@ -1868,6 +1868,61 @@ async fn a_spam_trap_does_not_shield_its_co_recipients() {
     assert!(a.mailbox("mini@a.test", MailboxRole::Junk).await.is_empty(), "not even Junk");
 }
 
+/// What a trap caught is filed as junk for everybody else for 30 days (docs/honeypot.md, part A).
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_spam_trap_caught_goes_to_junk_for_everybody() {
+    // No greylisting, so the message before the catch is delivered right away.
+    let spam = SpamConfig { traps: vec!["alt@a.test".into()], greylist_score: 100.0, ..SpamConfig::default() };
+    let a = spam_test_server_for(&["mini"], spam, None).await;
+    let message = |subject: &str| format!("From: news@sender.test\r\nSubject: {subject}\r\n\r\nAngebot\r\n");
+
+    relay_message_to(&a, &["mini@a.test"], &message("Vorher")).await;
+    assert_eq!(a.inbox("mini@a.test").await.len(), 1, "before the catch it is ordinary mail");
+
+    relay_message_to(&a, &["alt@a.test"], &message("Nur heute")).await;
+    let blocks = a.smtp.store().trap_blocks(0).await.unwrap();
+    assert!(blocks.iter().any(|block| block.kind == "network" && block.value == "203.0.113.0/24"), "{blocks:?}");
+    assert!(blocks.iter().any(|block| block.kind == "domain" && block.value == "sender.test"), "{blocks:?}");
+
+    relay_message_to(&a, &["mini@a.test"], &message("Nachher")).await;
+    assert_eq!(a.inbox("mini@a.test").await.len(), 1);
+    assert_eq!(a.mailbox("mini@a.test", MailboxRole::Junk).await.len(), 1, "caught once, junk from then on");
+}
+
+/// A sender somebody here keeps in an address book is never put on the list, nor learned from.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spam_trap_never_lists_a_sender_somebody_knows() {
+    let spam = SpamConfig { traps: vec!["alt@a.test".into()], greylist_score: 100.0, ..SpamConfig::default() };
+    let a = spam_test_server_for(&["mini"], spam, None).await;
+    let store = a.smtp.store();
+    let mini = store.account("mini@a.test").await.unwrap().unwrap().id;
+    let contacts = uwumail_store::NewDavCollection {
+        slug: "contacts".into(),
+        display_name: "Kontakte".into(),
+        ..Default::default()
+    };
+    let book = store.dav_collections(mini, uwumail_store::DavKind::Addressbook, contacts).await.unwrap()[0].id;
+    let card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:news\r\nFN:News\r\nEMAIL:news@sender.test\r\nEND:VCARD\r\n";
+    let write = uwumail_store::ContactCardWrite {
+        id: None,
+        address_book_id: book,
+        content: card.into(),
+        uid: "news".into(),
+        if_etag: None,
+    };
+    store.put_contact_card(mini, write).await.unwrap();
+    let before = store.bayes_totals(None).await.unwrap();
+
+    let reply =
+        relay_message_to(&a, &["alt@a.test"], "From: news@sender.test\r\nSubject: Nur heute\r\n\r\nAngebot\r\n").await;
+    assert!(reply.starts_with("250"), "{reply}");
+    assert!(store.trap_blocks(0).await.unwrap().is_empty(), "a known sender is never listed");
+    assert_eq!(store.bayes_totals(None).await.unwrap(), before, "nor learned from");
+
+    relay_message_to(&a, &["mini@a.test"], "From: news@sender.test\r\nSubject: Hallo\r\n\r\nAngebot\r\n").await;
+    assert_eq!(a.inbox("mini@a.test").await.len(), 1);
+}
+
 /// Hands in a message from news@sender.test for `to`; returns the reply to the data.
 async fn deliver_to(server: &TestServer, to: &str, subject: &str) -> String {
     let mut session = RawSession::connect(server.mx).await;
