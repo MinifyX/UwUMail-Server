@@ -567,6 +567,12 @@ delivered late.
 `ParticipantIdentity` are push types of the EventSource, next to the mail
 types, and `CalendarAlert` pushes alerts (see [Alerts](#alerts)).
 
+## PRM events
+
+Activities, reminders and "stay in touch" dates from the PRM become
+server-written, read-only events with a `uwuPrm` property, see
+[jmap-prm.md](jmap-prm.md#calendar-events).
+
 ## Not supported
 
 Nothing of the draft is left out. Where it leaves room, this server chooses

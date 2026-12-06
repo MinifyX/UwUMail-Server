@@ -216,6 +216,10 @@ pub(super) fn parse_filter(ctx: &Ctx<'_>, value: &Value) -> MethodResult<EmailFi
         let condition = match key.as_str() {
             // A mailbox that does not exist matches nothing.
             "inMailbox" => EmailFilter::InMailbox(value.as_str().and_then(|v| ctx.parse_id('m', v)).unwrap_or(-1)),
+            // A card that does not exist or is not visible matches nothing (docs/jmap-prm.md).
+            "uwuContact" if crate::api::requires(crate::session::PRM, &ctx.using) => {
+                EmailFilter::Contact(value.as_str().and_then(|v| ctx.parse_id('k', v)).unwrap_or(-1))
+            }
             "inMailboxOtherThan" => EmailFilter::InMailboxOtherThan(
                 value
                     .as_array()

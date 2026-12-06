@@ -92,6 +92,7 @@ const TYPES: &[&str] = &[
     "ProfilePicture",
     "AssistLabel",
     "Shipment",
+    "ContactEntry",
 ];
 
 #[derive(Deserialize)]

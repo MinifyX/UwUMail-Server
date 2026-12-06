@@ -3,6 +3,20 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- PRM: private notes about people for the webmail and the apps (`urn:uwumail:jmap:prm`, see
+  `docs/jmap-prm.md`). Per account and never in the vCard: favorites, tags, archive, how you
+  met, food notes, stay in touch with a due date, and the last contact from mail, calendar
+  events and activities.
+- PRM: new `ContactEntry` type for notes, relationships (mirrored on the other card), pets,
+  life events, activities, reminders, tasks, gifts and debts.
+- PRM: activities, reminders and stay-in-touch dates appear as private, read-only events in two
+  new calendars ("Aktivitäten", "Erinnerungen an Personen"); the settings
+  `prm.activitiesCalendar` / `prm.remindersCalendar` move them or turn them off.
+- PRM: `Email/query` filter `uwuContact` for a person's mail history, and a vCard download per
+  card.
+
 ## 0.40.2
 
 - Portal: tab rows (Settings, Spam filter, Accounts and domains, …) wrap onto a second line on

@@ -97,6 +97,7 @@ fn decorate(
     base: Option<i64>,
     own: &[String],
     birthdays: &HashSet<i64>,
+    prm: &HashMap<i64, Value>,
 ) {
     let origin = is_origin(object, own);
     object.insert("id".into(), json!(id));
@@ -109,6 +110,60 @@ fn decorate(
     if birthdays.contains(&record.calendar_id) {
         decorate_birthday(object, &record.content);
     }
+    if let Some(marker) = prm.get(&record.id) {
+        object.insert("uwuPrm".into(), marker.clone());
+    }
+}
+
+/// Kind, entry id and card id of a PRM event.
+type PrmMarker = (&'static str, Option<i64>, Option<i64>);
+
+/// What a PRM event's resource name says: its kind, the entry's id or the card's id
+/// (`prm-activity-y12.ics`, `prm-reminder-y13.ics`, `prm-touch-k42-7.ics`). Only the server
+/// writes `prm-` names, so unlike a property in the content nobody else can fake one.
+fn prm_marker(name: &str) -> Option<PrmMarker> {
+    let rest = name.strip_prefix("prm-")?.strip_suffix(".ics")?;
+    let id = |text: &str, prefix: char| text.strip_prefix(prefix)?.parse::<i64>().ok();
+    if let Some(entry) = rest.strip_prefix("activity-") {
+        return Some(("activity", Some(id(entry, 'y')?), None));
+    }
+    if let Some(entry) = rest.strip_prefix("reminder-") {
+        return Some(("reminder", Some(id(entry, 'y')?), None));
+    }
+    let (card, _) = rest.strip_prefix("touch-")?.split_once('-')?;
+    Some(("stayInTouch", None, Some(id(card, 'k')?)))
+}
+
+/// `uwuPrm` (docs/jmap-prm.md) of the account's own PRM events, by event id. Sharees of the
+/// calendar get none: the entries and cards behind them are private.
+async fn prm_markers(ctx: &Ctx<'_>, loaded: &[Loaded]) -> MethodResult<HashMap<i64, Value>> {
+    let me = ctx.account.id;
+    let found: Vec<(i64, PrmMarker)> = loaded
+        .iter()
+        .filter(|l| l.record.owner_id == me)
+        .filter_map(|l| Some((l.record.id, prm_marker(&l.record.name)?)))
+        .collect();
+    let entry_ids: Vec<i64> = found.iter().filter_map(|(_, (_, entry, _))| *entry).collect();
+    let entries =
+        if entry_ids.is_empty() { Vec::new() } else { ctx.jmap.store.prm_entries(me, Some(entry_ids)).await? };
+    Ok(found
+        .into_iter()
+        .map(|(event, (kind, entry, card))| {
+            let (entry_id, contacts) = match entry {
+                Some(entry) => {
+                    let id = format!("y{entry}");
+                    let contacts = entries
+                        .iter()
+                        .find(|e| e["id"].as_str() == Some(id.as_str()))
+                        .map(|e| e["contactIds"].clone())
+                        .unwrap_or_else(|| json!([]));
+                    (json!(id), contacts)
+                }
+                None => (Value::Null, json!(card.map(ids::contact_card).into_iter().collect::<Vec<_>>())),
+            };
+            (event, json!({ "kind": kind, "entryId": entry_id, "contactIds": contacts }))
+        })
+        .collect())
 }
 
 /// An event of the birthdays calendar says whose date it is (`uwuBirthday`, docs/birthdays.md),
@@ -467,13 +522,14 @@ pub async fn get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
             birthdays.insert(calendar.id);
         }
     }
+    let prm = prm_markers(ctx, &loaded).await?;
     let shaping = Shaping::from(args, own.clone())?;
     let (list, not_found) = run_blocking(move || -> MethodResult<(Vec<Value>, Vec<String>)> {
         let by_id: HashMap<i64, &Loaded> = loaded.iter().map(|l| (l.record.id, l)).collect();
         let stored = |loaded: &Loaded| {
             let mut object = loaded.view();
             shaping.apply(&mut object, floating);
-            decorate(&mut object, ids::calendar_event(loaded.record.id), &loaded.record, None, &own, &birthdays);
+            decorate(&mut object, ids::calendar_event(loaded.record.id), &loaded.record, None, &own, &birthdays, &prm);
             output(object, &properties, floating)
         };
         let Some(wanted) = wanted else {
@@ -494,7 +550,7 @@ pub async fn get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
                     match loaded.other_instance(rid) {
                         Some(Some(mut object)) => {
                             shaping.apply(&mut object, floating);
-                            decorate(&mut object, text.clone(), &loaded.record, Some(*n), &own, &birthdays);
+                            decorate(&mut object, text.clone(), &loaded.record, Some(*n), &own, &birthdays, &prm);
                             return Some(output(object, &properties, floating));
                         }
                         Some(None) => return None,
@@ -507,7 +563,7 @@ pub async fn get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
                     }
                     let mut object = jscal::instance(&loaded.view(), rid)?;
                     shaping.apply(&mut object, floating);
-                    decorate(&mut object, text.clone(), &loaded.record, Some(*n), &own, &birthdays);
+                    decorate(&mut object, text.clone(), &loaded.record, Some(*n), &own, &birthdays, &prm);
                     Some(output(object, &properties, floating))
                 }),
                 None => None,

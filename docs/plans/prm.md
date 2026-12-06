@@ -13,6 +13,9 @@ implementation has to deviate, change this file in the same commit and say so in
 - 06.12.2026: store done (migrations 0104–0106, `prm_cards`, `prm_entries`, last contact, sweep +
   backfill worker, calendar events, `uwuContact` filter, `prm.*` settings, hooks in DAV, mail
   ingest and settings). JMAP layer next.
+- 06.12.2026: JMAP layer done (capability, ContactCard `uwu*`, `ContactEntry/*`, `uwuPrm` on
+  events, `prm.*` settings, `uwuContact` filter, vCard download, push type), integration tests
+  in `crates/uwumail-jmap/tests/integration/prm.rs`, docs in `docs/jmap-prm.md`.
 
 ### Deviations (Server)
 
@@ -41,6 +44,21 @@ Where the build differs from or fills a gap in the contract below:
 - **Relationships:** `relatedContactId` cannot change on an existing relationship and `name` cannot
   be set on a linked one; destroy and create instead.
 - **Sweep:** logs per account but runs as one transaction for all accounts.
+- **vCard download:** `V` blob ids are handled in `blob.rs` before `ids::parse_blob`, without a
+  new `BlobRef` variant.
+- **Card patches:** patch paths into `uwu*` properties (`uwuTags/0`, `uwuHowMet/date`) are
+  rejected; send whole values.
+- **`uwuPrm`:** derived from the resource name (`prm-activity-y12.ics` etc.), not from
+  `X-UWUMAIL-PRM`, and only on the account's own events.
+- **`prm-` UIDs:** refused in every `put_calendar_event` path (JMAP, CalDAV, alerts, iMIP
+  invites), not only in `CalendarEvent/set` create.
+- **ContactEntry/get `ids: null`:** returns the first `maxObjectsInGet` entries (shortcut; use
+  `/query` per contact).
+- **`uwuContact` without the capability:** `unsupportedFilter`.
+- **Tests:** JMAP integration tests cover the capability gate, private properties and sharee
+  rules, entries/query/pairing/card deletion, events and write protection, settings moves, mail
+  last contact + `uwuContact` and the vCard download. Limits (`overQuota`) and the
+  `introducedBy` rewrite are covered by store unit tests only.
 
 ## 1. Scope
 

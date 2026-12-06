@@ -17,6 +17,7 @@ mod limits;
 mod masked_email;
 mod masked_scope;
 mod pictures;
+mod prm;
 mod profile;
 mod query_changes;
 mod remote_images;
