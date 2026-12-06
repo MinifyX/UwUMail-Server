@@ -10,6 +10,37 @@ implementation has to deviate, change this file in the same commit and say so in
 ## Status (Server)
 
 - 06.12.2026: calcard roundtrip checked (section 2).
+- 06.12.2026: store done (migrations 0104–0106, `prm_cards`, `prm_entries`, last contact, sweep +
+  backfill worker, calendar events, `uwuContact` filter, `prm.*` settings, hooks in DAV, mail
+  ingest and settings). JMAP layer next.
+
+### Deviations (Server)
+
+Where the build differs from or fills a gap in the contract below:
+
+- **Last contact, mail:** only new mail (ingest) and the backfill count. Moving mail between
+  mailboxes does not recount; neither does deleting it (the date stays, as "contact happened").
+- **Last contact, events:** a whole calendar deleted or a calendar's audience changed (share,
+  unshare) does not refresh the cards; the next event write or activity on the card does. A moved
+  event refreshes the cards for the target calendar's audience only.
+- **Event day:** an all-day event's day is taken from its `starts_at` in the account's time zone.
+  Only the VEVENT is compared when deciding whether an event changed.
+- **Language:** the account's language (setting) wins over the server language for PRM event
+  titles; a stay-in-touch event's title is written once in the language of that moment
+  (shortcut, rewritten on the next due change).
+- **Stay event:** written as soon as `uwuStayInTouchDue` exists (not only when due); the daily
+  sweep writes missing ones that are due.
+- **Index:** extra index `contact_emails (email)` for the mail and event lookups.
+- **ContactEntry/query:** filters and sorts run in memory over the account's entries (≤ 50 000).
+- **Settings:** a deleted PRM calendar resets its `prm.*` setting, which bumps the settings state.
+- **Patches:** ContactEntry/set update rejects JMAP patch paths with `/` (whole values only), as
+  for `uwuTags`.
+- **Server-set keys:** sending a server-set property with exactly its current value is allowed
+  (JMAP clients echo objects); a different value gives `invalidProperties`.
+- **Texts:** `\r\n` in multi-line texts is stored as `\n`.
+- **Relationships:** `relatedContactId` cannot change on an existing relationship and `name` cannot
+  be set on a linked one; destroy and create instead.
+- **Sweep:** logs per account but runs as one transaction for all accounts.
 
 ## 1. Scope
 

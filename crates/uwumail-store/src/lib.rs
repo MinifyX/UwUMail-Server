@@ -63,6 +63,7 @@ mod objects;
 mod own;
 mod parse;
 mod password;
+mod prm;
 mod profile_pictures;
 mod public_ip;
 mod push;
@@ -202,6 +203,10 @@ pub use objects::{CHANGES_RETENTION_SECS, Changes, EmailRecord};
 pub use own::{MailboxUsage, OwnAddress, OwnAddresses, RELEASED_ADDRESS_SECS, ReleasedAddress};
 /// Checks a password hash from another server (bcrypt or Argon2) and returns how it would be stored.
 pub use password::import_hash as normalize_imported_password_hash;
+pub use prm::{
+    ENTRY_KINDS, ENTRY_TYPE as PRM_ENTRY_TYPE, MAX_CONTACTS_PER_ACTIVITY, MAX_ENTRIES, MAX_ENTRIES_PER_CARD,
+    MAX_ENTRY_QUERY_LIMIT, is_card_property,
+};
 pub use profile_pictures::{
     AddressPicture, GroupPicture, MAX_RECEIVED_FACES, NewPicture, PUBLIC_PICTURES_SETTING, PictureMeta, PictureOwner,
     PictureVisibility, ProfileSettings, ProfileUpdate, StoredPicture,

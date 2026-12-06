@@ -1,0 +1,385 @@
+//! PRM: what an account keeps about the people in its address books, beyond the vCard
+//! (docs/plans/prm.md). Private card properties (`prm_cards`), contact entries (`prm_entries`),
+//! the last contact and the calendar events derived from them. Everything here belongs to one
+//! account; nobody else who sees the card sees any of it.
+//!
+//! The store speaks the JSON shape of the JMAP objects (`k`/`y`/`v` ids included), so the JMAP
+//! layer only pages and wraps.
+
+mod calendar;
+mod cards;
+mod entries;
+
+pub(crate) use calendar::{
+    apply_setting, calendar_deleted, check_writable_name, follow_language, validate_setting_value,
+};
+pub use cards::is_card_property;
+pub(crate) use cards::{card_written, cards_gone, event_changed, mail_stored, write_card};
+pub use entries::{KINDS as ENTRY_KINDS, MAX_QUERY_LIMIT as MAX_ENTRY_QUERY_LIMIT};
+
+use chrono::{DateTime, NaiveDate};
+use chrono_tz::Tz;
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::Value;
+
+use crate::dav::ChangeLog;
+use crate::{Result, Store, StoreError};
+
+pub const MAX_ENTRIES: i64 = 50_000;
+pub const MAX_ENTRIES_PER_CARD: i64 = 2_000;
+pub const MAX_CONTACTS_PER_ACTIVITY: usize = 20;
+/// The kind of change-log entry for contact entries.
+pub const ENTRY_TYPE: &str = "ContactEntry";
+const CARD_TYPE: &str = "ContactCard";
+
+/// `invalidProperties`, with the property first so the JMAP layer can name it.
+pub(crate) fn bad(property: &str, why: impl std::fmt::Display) -> StoreError {
+    StoreError::Rule { code: "invalidProperties", message: format!("{property}: {why}") }
+}
+
+pub(crate) fn forbidden(message: impl Into<String>) -> StoreError {
+    StoreError::Rule { code: "forbidden", message: message.into() }
+}
+
+pub(crate) fn over_quota(message: impl Into<String>) -> StoreError {
+    StoreError::Rule { code: "overQuota", message: message.into() }
+}
+
+/// A JMAP id as uwumail-jmap's `ids.rs` writes them: the prefix and a number without leading
+/// zeros.
+pub(crate) fn parse_id(prefix: char, value: &str) -> Option<i64> {
+    let digits = value.strip_prefix(prefix)?;
+    let plain = !digits.is_empty()
+        && digits.len() <= 18
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && !digits.starts_with('0');
+    if plain { digits.parse().ok() } else { None }
+}
+
+pub(crate) fn card_id(resource_id: i64) -> String {
+    format!("k{resource_id}")
+}
+
+pub(crate) fn entry_id(id: i64) -> String {
+    format!("y{id}")
+}
+
+/// Whether `account_id` sees the card: it is in an address book of its own or one shared with it.
+pub(crate) fn visible_card(conn: &Connection, account_id: i64, resource_id: i64) -> Result<bool> {
+    let sql = format!(
+        "SELECT EXISTS (SELECT 1 FROM dav_resources r JOIN dav_collections c ON c.id = r.collection_id
+             WHERE r.id = ?2 AND c.kind = 'addressbook' AND r.component = 'VCARD' AND {})",
+        crate::sharing::VISIBLE
+    );
+    Ok(conn.query_row(&sql, [account_id, resource_id], |row| row.get(0))?)
+}
+
+/// The person's time zone: the one of their default calendar, else UTC.
+pub(crate) fn timezone(conn: &Connection, account_id: i64) -> Result<Tz> {
+    let text: Option<String> = conn
+        .query_row(
+            "SELECT timezone FROM dav_collections WHERE account_id = ?1 AND kind = 'calendar' AND is_default",
+            [account_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(text.as_deref().and_then(crate::ical::timezone_id).and_then(|id| id.parse().ok()).unwrap_or(Tz::UTC))
+}
+
+/// The local day `at` falls on.
+pub(crate) fn day_of(at: i64, tz: Tz) -> NaiveDate {
+    DateTime::from_timestamp(at, 0).unwrap_or_default().with_timezone(&tz).date_naive()
+}
+
+/// Whether the account may use calendars at all (PRM writes no events without).
+pub(crate) fn calendars_on(conn: &Connection, account_id: i64) -> Result<bool> {
+    let on: Option<bool> = conn
+        .query_row("SELECT caldav_enabled FROM accounts WHERE id = ?1", [account_id], |row| row.get(0))
+        .optional()?;
+    Ok(on.unwrap_or(false))
+}
+
+/// A JMAP UTCDate.
+pub(crate) fn utc_date(at: i64) -> String {
+    DateTime::from_timestamp(at, 0).unwrap_or_default().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// `YYYY-MM-DD` with a year from 1 to 9999.
+pub(crate) fn parse_date(text: &str) -> Option<NaiveDate> {
+    if text.len() != 10 || text.as_bytes()[4] != b'-' || text.as_bytes()[7] != b'-' {
+        return None;
+    }
+    let date = NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()?;
+    (text[..4] != *"0000").then_some(date)
+}
+
+/// The full name of a card, as the address book shows it.
+pub(crate) fn card_name(conn: &Connection, resource_id: i64) -> Result<String> {
+    let content: Option<String> = conn
+        .query_row("SELECT content FROM dav_resources WHERE id = ?1", [resource_id], |row| row.get(0))
+        .optional()?;
+    Ok(content
+        .and_then(|content| calcard::vcard::VCard::parse(content).ok())
+        .map(|card| crate::birthdays::card_name(&card))
+        .unwrap_or_default())
+}
+
+/// A string property: trimmed, at most `max` characters, no control characters (line breaks
+/// only where `multiline`); empty counts as missing.
+pub(crate) fn text(property: &str, value: Option<&Value>, max: usize, multiline: bool) -> Result<Option<String>> {
+    let text = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(text)) => text,
+        Some(_) => return Err(bad(property, "must be a string or null")),
+    };
+    let text = if multiline { text.replace("\r\n", "\n") } else { text.clone() };
+    let text = text.trim();
+    if text.chars().any(|c| c.is_control() && !(multiline && c == '\n')) {
+        return Err(bad(property, "must not contain control characters"));
+    }
+    if text.chars().count() > max {
+        return Err(bad(property, format!("at most {max} characters")));
+    }
+    Ok((!text.is_empty()).then(|| text.to_owned()))
+}
+
+impl Store {
+    /// The PRM properties of these cards for `account_id`, keyed by card resource id, defaults
+    /// where nothing is stored. The caller passes only cards the account sees.
+    pub async fn prm_cards(
+        &self,
+        account_id: i64,
+        resource_ids: Vec<i64>,
+    ) -> Result<std::collections::BTreeMap<i64, Value>> {
+        self.read(move |conn| cards::card_properties(conn, account_id, &resource_ids)).await
+    }
+
+    /// Writes only the PRM properties of a card (`patch` holds `uwu*` keys). Allowed to whoever
+    /// sees the card, read-only sharees too; the vCard stays as it is.
+    pub async fn prm_write_card(
+        &self,
+        account_id: i64,
+        resource_id: i64,
+        patch: serde_json::Map<String, Value>,
+    ) -> Result<()> {
+        let logged = self
+            .write(move |tx| {
+                if !visible_card(tx, account_id, resource_id)? {
+                    return Err(StoreError::NotFound(card_id(resource_id)));
+                }
+                let mut log = ChangeLog::new(account_id);
+                cards::write_card(tx, &mut log, account_id, resource_id, &patch, crate::now())?;
+                Ok(log.modseq())
+            })
+            .await?;
+        self.notify_log(account_id, logged);
+        Ok(())
+    }
+
+    /// ContactEntry objects; all of the account's with `ids` `None`, unknown ids left out.
+    pub async fn prm_entries(&self, account_id: i64, ids: Option<Vec<i64>>) -> Result<Vec<Value>> {
+        self.read(move |conn| entries::get(conn, account_id, ids.as_deref())).await
+    }
+
+    /// The ids of a ContactEntry/query and the total before `position`/`limit`.
+    pub async fn prm_query_entries(
+        &self,
+        account_id: i64,
+        filter: Option<Value>,
+        sort: Option<Value>,
+        position: usize,
+        limit: Option<usize>,
+    ) -> Result<(Vec<i64>, usize)> {
+        self.read(move |conn| entries::query(conn, account_id, filter.as_ref(), sort.as_ref(), position, limit)).await
+    }
+
+    pub async fn prm_create_entry(&self, account_id: i64, object: serde_json::Map<String, Value>) -> Result<Value> {
+        self.prm_write(account_id, move |tx, log| entries::create(tx, log, account_id, &object, crate::now())).await
+    }
+
+    pub async fn prm_update_entry(
+        &self,
+        account_id: i64,
+        id: i64,
+        patch: serde_json::Map<String, Value>,
+    ) -> Result<Value> {
+        self.prm_write(account_id, move |tx, log| entries::update(tx, log, account_id, id, &patch, crate::now())).await
+    }
+
+    /// Returns the destroyed ids: the entry and the other side of its pair.
+    pub async fn prm_destroy_entry(&self, account_id: i64, id: i64) -> Result<Vec<i64>> {
+        self.prm_write(account_id, move |tx, log| entries::destroy(tx, log, account_id, id, crate::now())).await
+    }
+
+    /// The PRM sweep (§6): run every 15 minutes with the time it runs at.
+    pub async fn prm_sweep(&self, now: i64) -> Result<()> {
+        let logged = self
+            .write(move |tx| {
+                let mut log = ChangeLog::new(0);
+                cards::sweep(tx, &mut log, now)?;
+                Ok(log.modseq())
+            })
+            .await?;
+        self.notify_log(0, logged);
+        Ok(())
+    }
+
+    /// Once after the update (§6 "Backfill"): the last contact of the cards people already had.
+    /// Idempotent, so a restart in the middle runs it again.
+    pub async fn prm_backfill(&self) -> Result<()> {
+        let accounts = self.read(cards::backfill_accounts).await?;
+        if accounts.is_empty() {
+            return Ok(());
+        }
+        let now = crate::now();
+        for account_id in accounts {
+            let cards = self.write(move |tx| cards::backfill_account(tx, account_id)).await?;
+            for batch in cards.chunks(500) {
+                let batch = batch.to_vec();
+                let logged = self
+                    .write(move |tx| {
+                        let mut log = ChangeLog::new(account_id);
+                        cards::refresh(tx, &mut log, account_id, &batch, now, false)?;
+                        Ok(log.modseq())
+                    })
+                    .await?;
+                self.notify_log(account_id, logged);
+            }
+        }
+        self.write(move |tx| cards::backfill_done(tx, now)).await
+    }
+
+    async fn prm_write<T: Send + 'static>(
+        &self,
+        account_id: i64,
+        f: impl FnOnce(&rusqlite::Transaction<'_>, &mut ChangeLog) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let (value, logged) = self
+            .write(move |tx| {
+                let mut log = ChangeLog::new(account_id);
+                let value = f(tx, &mut log)?;
+                Ok((value, log.modseq()))
+            })
+            .await?;
+        self.notify_log(account_id, logged);
+        Ok(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn ids_follow_the_jmap_rules() {
+        assert_eq!(parse_id('k', "k42"), Some(42));
+        for wrong in ["k", "k0", "k042", "y42", "k4a", "k-1", "k1234567890123456789"] {
+            assert_eq!(parse_id('k', wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn dates_are_strict() {
+        assert!(parse_date("2026-02-28").is_some());
+        for wrong in ["2026-02-30", "2026-2-28", "0000-01-01", "20260228", "2026-02-28T00"] {
+            assert!(parse_date(wrong).is_none(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn texts_are_trimmed_and_checked() {
+        let value = Value::from("  Hallo \r\nWelt ");
+        assert_eq!(text("text", Some(&value), 20, true).unwrap().as_deref(), Some("Hallo \nWelt"));
+        assert!(text("title", Some(&value), 20, false).is_err());
+        assert_eq!(text("title", Some(&Value::from("   ")), 20, false).unwrap(), None);
+        assert!(text("title", Some(&Value::from("ää")), 1, false).is_err());
+        assert!(text("title", Some(&Value::from(3)), 1, false).is_err());
+    }
+
+    async fn account(store: &Store, address: &str) -> i64 {
+        store.create_domain("example.org").await.ok();
+        let new = crate::NewAccount {
+            address: address.into(),
+            display_name: String::new(),
+            password: None,
+            role: crate::Role::User,
+            quota_bytes: 0,
+            protocols: None,
+        };
+        store.create_account(new).await.unwrap().id
+    }
+
+    fn prm(value: Value) -> serde_json::Map<String, Value> {
+        value.as_object().cloned().unwrap()
+    }
+
+    #[track_caller]
+    fn code(result: Result<impl std::fmt::Debug>) -> &'static str {
+        match result {
+            Err(StoreError::Rule { code, .. }) => code,
+            Err(StoreError::NotFound(_)) => "notFound",
+            other => panic!("expected a rule error, got {other:?}"),
+        }
+    }
+
+    /// Private per account, read-only sharees included; activities set the last contact; a
+    /// deleted card takes its entries along.
+    #[tokio::test]
+    async fn prm_is_private_and_follows_the_card() {
+        use crate::{ContactCardWrite, DavKind, NewDavCollection, ShareRights};
+        let (store, _dir) = crate::test_support::store().await;
+        let mini = account(&store, "mini@example.org").await;
+        let leni = account(&store, "leni@example.org").await;
+        let book = NewDavCollection { slug: "contacts".into(), display_name: "Kontakte".into(), ..Default::default() };
+        let book = store.dav_collections(mini, DavKind::Addressbook, book).await.unwrap()[0].clone();
+        store.dav_share(mini, book.id, "leni@example.org", ShareRights::Read).await.unwrap();
+        let write = ContactCardWrite {
+            id: None,
+            address_book_id: book.id,
+            content: "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:nyu\r\nFN:Nyu\r\nEMAIL:nyu@example.net\r\nEND:VCARD\r\n".into(),
+            uid: "nyu".into(),
+            if_etag: None,
+        };
+        let props = prm(json!({ "uwuTags": [" Familie ", "Familie", "familie"], "uwuFavorite": true }));
+        let (card, etag) = store.put_contact_card_with_prm(mini, write.clone(), props).await.unwrap();
+        let mine = &store.prm_cards(mini, vec![card]).await.unwrap()[&card];
+        assert_eq!(mine["uwuTags"], json!(["Familie", "familie"]), "trimmed, exact duplicates gone");
+        assert_eq!(mine["uwuVcardBlobId"], json!(format!("Vk{card}")));
+        let hers = &store.prm_cards(leni, vec![card]).await.unwrap()[&card];
+        assert_eq!((&hers["uwuTags"], &hers["uwuFavorite"]), (&json!([]), &json!(false)), "private per account");
+
+        // A read-only sharee keeps her own notes; the vCard stays as it is.
+        store.prm_write_card(leni, card, prm(json!({ "uwuArchived": true }))).await.unwrap();
+        assert_eq!(store.contact_cards(mini, Some(vec![card])).await.unwrap()[0].etag, etag);
+        assert_eq!(store.prm_cards(mini, vec![card]).await.unwrap()[&card]["uwuArchived"], json!(false));
+        let vcard_change = ContactCardWrite { id: Some(card), ..write.clone() };
+        assert_eq!(code(store.put_contact_card(leni, vcard_change).await), "forbidden");
+        assert_eq!(
+            code(store.prm_write_card(leni, card, prm(json!({ "uwuVcardBlobId": format!("Vk{}", card + 1) }))).await),
+            "invalidProperties"
+        );
+        let same = prm(json!({ "uwuVcardBlobId": format!("Vk{card}"), "uwuStayInTouchDays": 731 }));
+        assert_eq!(code(store.prm_write_card(leni, card, same).await), "invalidProperties");
+        let stranger = account(&store, "nyu@example.org").await;
+        assert_eq!(code(store.prm_write_card(stranger, card, prm(json!({ "uwuFavorite": true }))).await), "notFound");
+
+        // An activity is the last contact; a sharee neither sees nor changes it.
+        let activity =
+            json!({ "kind": "activity", "contactIds": [format!("k{card}")], "date": "2020-03-01", "title": "Kaffee" });
+        let entry = store.prm_create_entry(mini, prm(activity)).await.unwrap();
+        let id = parse_id('y', entry["id"].as_str().unwrap()).unwrap();
+        let last = &store.prm_cards(mini, vec![card]).await.unwrap()[&card]["uwuLastContact"];
+        assert_eq!(*last, json!({ "date": "2020-03-01", "source": "activity" }));
+        assert!(store.prm_entries(leni, None).await.unwrap().is_empty());
+        assert_eq!(
+            code(store.prm_update_entry(leni, id, prm(json!({ "kind": "activity", "contactIds": [] }))).await),
+            "notFound"
+        );
+        assert_eq!(store.prm_cards(leni, vec![card]).await.unwrap()[&card]["uwuLastContact"], Value::Null);
+
+        store.destroy_contact_card(mini, card, None).await.unwrap();
+        assert!(store.prm_entries(mini, None).await.unwrap().is_empty(), "the entries go with the card");
+    }
+}

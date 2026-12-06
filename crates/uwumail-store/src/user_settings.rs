@@ -391,6 +391,9 @@ pub fn validate_setting(key: &str, value: &Value) -> Result<(), SettingProblem> 
             return boolean(key, value);
         }
         "holidays" => return crate::holidays::check_setting(value).map_err(invalid),
+        "prm.activitiesCalendar" | "prm.remindersCalendar" => {
+            return crate::prm::validate_setting_value(value).map_err(|why| invalid(format!("{key} {why}")));
+        }
         "remoteImages" => return one_of(key, value, &["ask", "always"]),
         "assist.currency" => return one_of(key, value, &["EUR", "USD"]),
         "nyu.animations" => return one_of(key, value, &["on", "reduced", "off"]),
@@ -673,6 +676,9 @@ impl Store {
                         values.get("holidays"),
                         values.get("weekNumbers"),
                     )?;
+                }
+                for (key, _) in &writes {
+                    crate::prm::apply_setting(tx, &mut log, account_id, key)?;
                 }
                 let modseq = bump_settings_state(tx, account_id)?;
                 Ok((UserSettings { state: modseq.to_string(), values }, (modseq, log.modseq())))

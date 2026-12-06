@@ -29,6 +29,9 @@ pub enum EmailFilter {
     Bcc(String),
     Subject(String),
     Body(String),
+    /// Mail to or from any address of a card (`uwuContact`, docs/plans/prm.md): exact, lower
+    /// case, in from/to/cc/bcc; nothing when the account does not see the card.
+    Contact(i64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -142,6 +145,25 @@ impl Sql {
             F::Cc(text) => contains(self, "cc_addr", text),
             F::Bcc(text) => contains(self, "bcc_addr", text),
             F::Subject(text) => contains(self, "subject", text),
+            F::Contact(card) => {
+                // The account is always the first parameter of a query (`?1`), as VISIBLE wants.
+                let p = self.bind(*card);
+                let exact = ["from_addr", "to_addr", "cc_addr", "bcc_addr"]
+                    .map(|column| {
+                        format!(
+                            "(instr(lower(e.{column}), ce.email) > 0 AND EXISTS (SELECT 1 FROM json_each(
+                                 CASE WHEN json_valid(e.{column}) THEN e.{column} ELSE '[]' END) j
+                             WHERE lower(json_extract(j.value, '$.email')) = ce.email))"
+                        )
+                    })
+                    .join(" OR ");
+                format!(
+                    "EXISTS (SELECT 1 FROM contact_emails ce JOIN dav_resources r ON r.id = ce.resource_id
+                         JOIN dav_collections c ON c.id = r.collection_id
+                     WHERE ce.resource_id = {p} AND {} AND ({exact}))",
+                    crate::sharing::VISIBLE
+                )
+            }
         }
     }
 

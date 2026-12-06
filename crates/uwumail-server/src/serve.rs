@@ -154,6 +154,33 @@ pub async fn run(
         }
     });
 
+    // PRM (docs/jmap-prm.md): the last contact of existing cards once after the update, then
+    // events that started meanwhile every 15 minutes.
+    let prm_store = store.clone();
+    let mut prm_shutdown = shutdown_rx.clone();
+    tasks.spawn(async move {
+        if let Err(err) = prm_store.prm_backfill().await {
+            tracing::warn!(%err, "filling in the last contact of existing contacts failed");
+        }
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(15 * 60));
+        loop {
+            tokio::select! {
+                _ = every.tick() => {}
+                _ = prm_shutdown.changed() => return,
+            }
+            if let Err(err) = prm_store
+                .prm_sweep(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs() as i64),
+                )
+                .await
+            {
+                tracing::warn!(%err, "the PRM sweep failed");
+            }
+        }
+    });
+
     // Calendars and contacts (CalDAV, CardDAV) live next to JMAP on the same HTTPS port.
     let names = config.tone.language.collection_names();
     let dav = uwumail_dav::Dav::new(

@@ -152,66 +152,27 @@ impl Store {
     /// Creates or changes a card, possibly moving it into another address book. A UID stays
     /// unique within an address book, as CardDAV wants. Returns the card's id and new ETag.
     pub async fn put_contact_card(&self, account_id: i64, write: ContactCardWrite) -> Result<(i64, String)> {
+        self.put_contact_card_with_prm(account_id, write, serde_json::Map::new()).await
+    }
+
+    /// [`Store::put_contact_card`] that also writes the card's PRM properties (the `uwu*` keys
+    /// of `prm`, docs/plans/prm.md §4) in the same transaction.
+    pub async fn put_contact_card_with_prm(
+        &self,
+        account_id: i64,
+        write: ContactCardWrite,
+        prm: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<(i64, String)> {
         if write.content.len() > DAV_RESOURCE_MAX_BYTES {
             return Err(StoreError::QuotaExceeded);
         }
         let (result, modseq) = self
             .write(move |tx| {
                 let mut log = ChangeLog::new(account_id);
-                let target = writable_address_book(tx, account_id, write.address_book_id)?;
-                let other: Option<i64> = tx
-                    .query_row(
-                        "SELECT id FROM dav_resources WHERE collection_id = ?1 AND uid = ?2 AND id <> ?3",
-                        params![target.id, write.uid, write.id.unwrap_or(-1)],
-                        |row| row.get(0),
-                    )
-                    .optional()?;
-                if other.is_some() {
-                    return Err(StoreError::Rule {
-                        code: "alreadyExists",
-                        message: "another card of the address book has the same uid".into(),
-                    });
+                let (id, etag) = put_card(tx, &mut log, account_id, &write)?;
+                if !prm.is_empty() {
+                    crate::prm::write_card(tx, &mut log, account_id, id, &prm, crate::now())?;
                 }
-                let entry = |name: String| DavWrite {
-                    name,
-                    content: write.content.clone(),
-                    uid: write.uid.clone(),
-                    component: "VCARD".into(),
-                    starts_at: None,
-                    ends_at: None,
-                };
-                let Some(id) = write.id else {
-                    let name = new_entry_name(tx, target.id, &write.uid, "vcf")?;
-                    let condition = DavPrecondition { if_none_match_any: true, ..Default::default() };
-                    return match put_entry(tx, &mut log, &target, &entry(name), &condition)? {
-                        (DavWriteOutcome::Created { etag }, Some(id)) => Ok(((id, etag), log.modseq())),
-                        other => Err(StoreError::Internal(format!("a new card could not be stored: {other:?}"))),
-                    };
-                };
-                let (source_id, name, etag): (i64, String, String) = tx
-                    .query_row(
-                        &format!(
-                            "SELECT r.collection_id, r.name, r.etag FROM dav_resources r
-                             JOIN dav_collections c ON c.id = r.collection_id
-                             WHERE r.id = ?2 AND {VISIBLE} AND c.kind = 'addressbook' AND r.component = 'VCARD'"
-                        ),
-                        params![account_id, id],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                    )
-                    .optional()?
-                    .ok_or_else(|| StoreError::NotFound(format!("card {id}")))?;
-                writable_address_book(tx, account_id, source_id)?;
-                if write.if_etag.as_ref().is_some_and(|wanted| *wanted != etag) {
-                    return Err(StoreError::Conflict(format!("card {id} changed meanwhile")));
-                }
-                if source_id == target.id {
-                    let condition = DavPrecondition { if_match: Some(etag), ..Default::default() };
-                    return match put_entry(tx, &mut log, &target, &entry(name), &condition)? {
-                        (DavWriteOutcome::Updated { etag }, _) => Ok(((id, etag), log.modseq())),
-                        other => Err(StoreError::Internal(format!("a card could not be updated: {other:?}"))),
-                    };
-                }
-                let etag = move_entry(tx, &mut log, id, source_id, &target, &entry(name), "vcf")?;
                 Ok(((id, etag), log.modseq()))
             })
             .await?;
@@ -246,6 +207,69 @@ impl Store {
         self.notify_log(account_id, modseq);
         Ok(())
     }
+}
+
+fn put_card(
+    tx: &Transaction<'_>,
+    log: &mut ChangeLog,
+    account_id: i64,
+    write: &ContactCardWrite,
+) -> Result<(i64, String)> {
+    let target = writable_address_book(tx, account_id, write.address_book_id)?;
+    let other: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM dav_resources WHERE collection_id = ?1 AND uid = ?2 AND id <> ?3",
+            params![target.id, write.uid, write.id.unwrap_or(-1)],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if other.is_some() {
+        return Err(StoreError::Rule {
+            code: "alreadyExists",
+            message: "another card of the address book has the same uid".into(),
+        });
+    }
+    let entry = |name: String| DavWrite {
+        name,
+        content: write.content.clone(),
+        uid: write.uid.clone(),
+        component: "VCARD".into(),
+        starts_at: None,
+        ends_at: None,
+    };
+    let Some(id) = write.id else {
+        let name = new_entry_name(tx, target.id, &write.uid, "vcf")?;
+        let condition = DavPrecondition { if_none_match_any: true, ..Default::default() };
+        return match put_entry(tx, log, &target, &entry(name), &condition)? {
+            (DavWriteOutcome::Created { etag }, Some(id)) => Ok((id, etag)),
+            other => Err(StoreError::Internal(format!("a new card could not be stored: {other:?}"))),
+        };
+    };
+    let (source_id, name, etag): (i64, String, String) = tx
+        .query_row(
+            &format!(
+                "SELECT r.collection_id, r.name, r.etag FROM dav_resources r
+                 JOIN dav_collections c ON c.id = r.collection_id
+                 WHERE r.id = ?2 AND {VISIBLE} AND c.kind = 'addressbook' AND r.component = 'VCARD'"
+            ),
+            params![account_id, id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?
+        .ok_or_else(|| StoreError::NotFound(format!("card {id}")))?;
+    writable_address_book(tx, account_id, source_id)?;
+    if write.if_etag.as_ref().is_some_and(|wanted| *wanted != etag) {
+        return Err(StoreError::Conflict(format!("card {id} changed meanwhile")));
+    }
+    if source_id == target.id {
+        let condition = DavPrecondition { if_match: Some(etag), ..Default::default() };
+        return match put_entry(tx, log, &target, &entry(name), &condition)? {
+            (DavWriteOutcome::Updated { etag }, _) => Ok((id, etag)),
+            other => Err(StoreError::Internal(format!("a card could not be updated: {other:?}"))),
+        };
+    }
+    let etag = move_entry(tx, log, id, source_id, &target, &entry(name), "vcf")?;
+    Ok((id, etag))
 }
 
 #[cfg(test)]
