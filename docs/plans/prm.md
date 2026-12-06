@@ -946,6 +946,15 @@ contact page plus the vCard fields that their sync can carry.
 7. **Release notes:** `release-notes/<version>.json` (de/en) entry (the main agent sets the
    version).
 
+**Client deviations (06.12.2026):**
+
+- The Vitest flows live in `features/contacts/PrmFlows.test.tsx` (contacts) and
+  `features/calendar/Birthdays.test.tsx` (read-only people events), not in
+  `ContactsFlows.test.tsx`.
+- In a read-only shared address book the client hides Bearbeiten/Löschen but keeps the private
+  PRM actions (star, archive, tags, stay in touch, entries), since those are the user's own (§2).
+- The calendar selects sit in Settings → the mailbox → Contacts.
+
 **Test plan (Client):**
 
 - **Rust:** unit tests in `jmap_prm.rs` (parsing with bounds, unknown kind skipped, request
