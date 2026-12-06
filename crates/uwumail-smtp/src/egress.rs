@@ -568,6 +568,8 @@ struct Connector {
     breaker: Arc<Breaker>,
     /// Tries the proxy even while it rests: the admin panel's test of the way out.
     ignores_breaker: bool,
+    /// Reaches nothing at all, not even a name lookup: the honeypot's (docs/honeypot.md).
+    nowhere: bool,
     /// Every name leads here, in tests: the pictures then come from a server on this machine.
     #[cfg(test)]
     pinned: Option<SocketAddr>,
@@ -578,6 +580,9 @@ impl Connector {
         #[cfg(test)]
         if let Some(pinned) = self.pinned {
             return Ok(vec![pinned]);
+        }
+        if self.nowhere {
+            return Err(refused("this egress reaches nothing"));
         }
         let host = uri.host().ok_or_else(|| refused("no host"))?;
         let host = host.trim_start_matches('[').trim_end_matches(']');
@@ -808,6 +813,7 @@ struct Shared {
     stats: Arc<Stats>,
     roots: rustls::RootCertStore,
     timeouts: ConnectTimeouts,
+    nowhere: bool,
     #[cfg(test)]
     pinned: Option<SocketAddr>,
 }
@@ -898,11 +904,29 @@ impl Egress {
         Egress::new(&EgressConfig::default()).expect("no proxy to get wrong")
     }
 
+    /// An egress that connects nowhere and looks up no name: everything it is asked for fails as if
+    /// the address could not be reached. The honeypot's mailbox gets this one, so nothing done in
+    /// there leaves the server (docs/honeypot.md).
+    pub fn nowhere() -> Egress {
+        let roots = rustls::RootCertStore::empty();
+        let timeouts = ConnectTimeouts { usual: CONNECT_TIMEOUT, pictures: PICTURE_CONNECT_TIMEOUT };
+        let egress = Egress::build(
+            roots,
+            timeouts,
+            true,
+            #[cfg(test)]
+            None,
+        );
+        egress.reconfigure(&EgressConfig::default()).expect("no proxy to get wrong");
+        egress
+    }
+
     fn empty(roots: rustls::RootCertStore, #[cfg(test)] pinned: Option<SocketAddr>) -> Egress {
         let timeouts = ConnectTimeouts { usual: CONNECT_TIMEOUT, pictures: PICTURE_CONNECT_TIMEOUT };
         Egress::build(
             roots,
             timeouts,
+            false,
             #[cfg(test)]
             pinned,
         )
@@ -911,6 +935,7 @@ impl Egress {
     fn build(
         roots: rustls::RootCertStore,
         timeouts: ConnectTimeouts,
+        nowhere: bool,
         #[cfg(test)] pinned: Option<SocketAddr>,
     ) -> Egress {
         let stats: Arc<Stats> = Arc::default();
@@ -923,6 +948,7 @@ impl Egress {
             connect_timeout: timeouts.usual,
             breaker: breaker.clone(),
             ignores_breaker: false,
+            nowhere,
             #[cfg(test)]
             pinned,
         };
@@ -947,6 +973,7 @@ impl Egress {
                 stats,
                 roots,
                 timeouts,
+                nowhere,
                 #[cfg(test)]
                 pinned,
             }),
@@ -982,6 +1009,7 @@ impl Egress {
             connect_timeout: self.shared.timeouts.usual,
             breaker: breaker.clone(),
             ignores_breaker: false,
+            nowhere: self.shared.nowhere,
             #[cfg(test)]
             pinned: self.shared.pinned,
         }
@@ -1471,6 +1499,17 @@ pub(crate) mod tests {
         assert!(!Reach::Any.allows(ip("0.0.0.0")) && !Reach::Any.allows(ip("224.0.0.1")));
     }
 
+    #[tokio::test]
+    async fn nowhere_reaches_nothing() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let egress = Egress::nowhere();
+        for dialer in [egress.direct_dialer(), egress.dialer(Purpose::Pictures).reaching(Reach::Any)] {
+            assert!(dialer.connect("127.0.0.1", port).await.is_err());
+            assert!(dialer.connect("localhost", port).await.is_err());
+        }
+    }
+
     fn egress(proxy: &str, fallback: Fallback, pinned: SocketAddr) -> Egress {
         let egress = Egress::empty(rustls::RootCertStore::empty(), Some(pinned));
         egress.reconfigure(&EgressConfig { proxy: proxy.into(), fallback, ..EgressConfig::default() }).unwrap();
@@ -1935,6 +1974,7 @@ pub(crate) mod tests {
         let egress = Egress::build(
             rustls::RootCertStore::empty(),
             ConnectTimeouts { usual: quick, pictures: quick },
+            false,
             Some(pinned),
         );
         egress.reconfigure(&EgressConfig { proxy: proxy.into(), fallback, ..EgressConfig::default() }).unwrap();
