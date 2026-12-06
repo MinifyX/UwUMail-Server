@@ -39,5 +39,3 @@ FROM (SELECT e.received_at, e.to_addr AS list FROM emails e
 WHERE json_extract(j.value, '$.email') IS NOT NULL
 GROUP BY 1;
 
--- "Is this sender in anybody's address book" without an account.
-CREATE INDEX contact_emails_email ON contact_emails (email);

@@ -1882,7 +1882,8 @@ async fn what_a_spam_trap_caught_goes_to_junk_for_everybody() {
     relay_message_to(&a, &["alt@a.test"], &message("Nur heute")).await;
     let blocks = a.smtp.store().trap_blocks(0).await.unwrap();
     assert!(blocks.iter().any(|block| block.kind == "network" && block.value == "203.0.113.0/24"), "{blocks:?}");
-    assert!(blocks.iter().any(|block| block.kind == "domain" && block.value == "sender.test"), "{blocks:?}");
+    // An unsigned From can be forged, so its domain is never listed (security-audit-0.41.0, F-3).
+    assert!(!blocks.iter().any(|block| block.kind == "domain"), "{blocks:?}");
 
     relay_message_to(&a, &["mini@a.test"], &message("Nachher")).await;
     assert_eq!(a.inbox("mini@a.test").await.len(), 1);

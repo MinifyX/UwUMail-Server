@@ -123,7 +123,9 @@ impl Store {
             for key in keys {
                 let listed = conn
                     .query_row(
-                        "SELECT 1 FROM trap_blocks WHERE kind = ?1 AND value = ?2 AND until > ?3",
+                        // Links and texts anybody can paste into one mail: only a repeat catch counts.
+                        "SELECT 1 FROM trap_blocks WHERE kind = ?1 AND value = ?2 AND until > ?3
+                           AND (hits >= 2 OR kind NOT IN ('link', 'digest'))",
                         params![key.kind, key.value, at],
                         |_| Ok(()),
                     )

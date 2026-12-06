@@ -16,10 +16,10 @@ Each catch also goes on a block list that runs out 30 days after the last catch:
 | Kind | Value |
 |---|---|
 | network | the sending network (/24 or /64), not for private addresses |
-| domain | the domain of `MAIL FROM` and `From`; never one of ours |
+| domain | the domain of a `From` its domain signed for (DMARC-aligned); never one of ours |
 | address | instead of the domain, at a freemail provider |
-| link | link domains, except freemail, link shorteners, ours and very common ones |
-| digest | SHA-256 of the text with case and spacing evened out, from 80 characters |
+| link | link domains, except freemail, link shorteners, ours and very common ones; counts from the second catch |
+| digest | SHA-256 of the text with case and spacing evened out, from 80 characters; counts from the second catch |
 
 A later message from outside that matches gets `SPAM_TRAP_LISTED` worth the junk
 score: Junk, not refused. A sender somebody here has as a contact or has written
@@ -84,7 +84,9 @@ always shows the same harmless page, whether the token exists or not.
 - An admin alert (`honeypot`, warning) while there was activity in the last 15
   minutes; it is mailed when it starts.
 - The first honeypot login blocks the network for real accounts for 30 days on
-  every login path. A blocked login gets the same answer as a wrong password.
+  every login path. Private, loopback, link-local and CGNAT addresses are never
+  blocked, so a reverse proxy must pass the client address through.
+  A blocked login gets the same answer as a wrong password.
   Portal and webmail sessions that real accounts already have are not deleted
   but refused while the block lasts: a shared NAT or a stolen cookie gets
   nothing, and after an unblock the people there are still signed in.

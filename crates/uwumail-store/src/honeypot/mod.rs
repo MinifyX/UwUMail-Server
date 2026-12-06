@@ -419,7 +419,8 @@ impl Store {
             return Ok(());
         };
         // The admin's own networks are never blocked, so testing the honeypot locks nobody out.
-        if self.auth_limiter().is_exempt(address) {
+        // Nor are house, container or carrier networks: behind a proxy or NAT one decoy login would lock out everyone.
+        if self.auth_limiter().is_exempt(address) || !crate::limiter::public(address) {
             return Ok(());
         }
         let network = crate::limiter::key(address);
@@ -475,7 +476,8 @@ impl Store {
         let Some(address) = address_of(ip) else {
             return false;
         };
-        if self.auth_limiter().is_exempt(address) {
+        // Nor are house, container or carrier networks: behind a proxy or NAT one decoy login would lock out everyone.
+        if self.auth_limiter().is_exempt(address) || !crate::limiter::public(address) {
             return false;
         }
         let blocks = self.inner.honeypot.blocks.read().expect("honeypot blocks poisoned");

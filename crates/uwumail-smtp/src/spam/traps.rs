@@ -75,6 +75,16 @@ pub(crate) fn senders(mail_from: &str, verdict: Option<&Verdict>) -> Vec<String>
     senders
 }
 
+/// The senders a trap may block by: only a `From` its domain signed for. Envelope and unsigned
+/// `From` are anybody's to forge, and one forged mail would bury a bank's or a shop's mail.
+pub(crate) fn proven(verdict: Option<&Verdict>) -> Vec<String> {
+    verdict
+        .filter(|verdict| verdict.from_verified)
+        .and_then(|verdict| verdict.from_address.as_deref())
+        .map(|from| vec![from.trim().to_lowercase()])
+        .unwrap_or_default()
+}
+
 fn listed(set: &HashSet<String>, builtin: &[&str], domain: &str) -> bool {
     feeds::listed(set, domain).is_some()
         || builtin.iter().any(|known| domain == *known || domain.ends_with(&format!(".{known}")))
@@ -85,7 +95,7 @@ fn listed(set: &HashSet<String>, builtin: &[&str], domain: &str) -> bool {
 pub(crate) async fn keys(
     ctx: &Context,
     ip: Option<IpAddr>,
-    senders: &[String],
+    proven: &[String],
     link_hosts: &[String],
     text: &str,
 ) -> Vec<TrapKey> {
@@ -96,7 +106,7 @@ pub(crate) async fn keys(
         keys.push(TrapKey { kind: "network", value: network_of(ip) });
     }
     let own = |domain: String| async move { ctx.store.is_local_domain(&domain).await.unwrap_or(true) };
-    for sender in senders {
+    for sender in proven {
         let Some((_, domain)) = sender.rsplit_once('@').filter(|(_, domain)| domain.contains('.')) else {
             continue;
         };

@@ -474,7 +474,7 @@ pub async fn score(ctx: &Context, config: &SpamConfig, source: Source<'_>, raw: 
     // What a spam trap caught counts as much as a strong list: junk on its own (docs/honeypot.md).
     if !outbound {
         let senders = traps::senders(mail_from, verdict);
-        score.trap_keys = traps::keys(ctx, ip, &senders, &link_domains, &text).await;
+        score.trap_keys = traps::keys(ctx, ip, &traps::proven(verdict), &link_domains, &text).await;
         match ctx.store.trap_listed(senders, score.trap_keys.clone(), crate::now()).await {
             Ok(Some(key)) => {
                 score.add("SPAM_TRAP_LISTED", config.junk_score, Some(format!("{}: {}", key.kind, key.value)))

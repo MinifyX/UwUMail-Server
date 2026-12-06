@@ -118,9 +118,10 @@ async fn switch(State(honeypot): State<Arc<Honeypot>>, request: Request, next: N
         },
     };
     let ip = client.ip.to_string();
-    // Held for the request: a network gets only so many at once into the fake mailbox.
+    // Held for the request: a network gets only so many at once into the fake mailbox. Past that the
+    // real handlers answer, which refuse a decoy like a wrong password, so the cap gives no trap away.
     let Some(_slot) = honeypot.store.honeypot_session(&ip) else {
-        return StatusCode::TOO_MANY_REQUESTS.into_response();
+        return next.run(request).await;
     };
     let fake = match honeypot.fake().await {
         Ok(fake) => fake.clone(),

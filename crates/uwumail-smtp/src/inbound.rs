@@ -2079,7 +2079,16 @@ pub(crate) async fn receive(
             let senders = spam::traps::senders(&envelope.address, verdict.as_ref());
             let keys = match score.as_ref() {
                 Some(score) => score.trap_keys.clone(),
-                None => spam::traps::keys(&ctx, client.as_ref().map(|(ip, _)| *ip), &senders, &[], "").await,
+                None => {
+                    spam::traps::keys(
+                        &ctx,
+                        client.as_ref().map(|(ip, _)| *ip),
+                        &spam::traps::proven(verdict.as_ref()),
+                        &[],
+                        "",
+                    )
+                    .await
+                }
             };
             let noted =
                 ctx.store.note_trap_catch(&recipient.address, senders, keys, crate::now()).await.unwrap_or_else(
