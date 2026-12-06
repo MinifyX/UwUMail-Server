@@ -286,6 +286,9 @@ pub enum MailAuth {
         scopes: Vec<AppScope>,
     },
     Denied(MailAuthDenied),
+    /// A decoy or bait login of the honeypot: serve the fake mailbox in [`crate::Decoy::store`],
+    /// never this store.
+    Decoy(Box<crate::Decoy>),
 }
 
 /// Every scope: what the account password (and the webmail's session) may do.
@@ -753,11 +756,31 @@ impl Store {
         protocol: &str,
         ip: &str,
     ) -> Result<MailAuth> {
-        let auth = self.check_mail_login(login, password, scope, protocol, ip).await;
+        if self.is_honeypot() {
+            return Ok(match self.decoy_login(login, password, protocol, ip).await? {
+                Some(account) => MailAuth::Ok {
+                    account,
+                    app_password: None,
+                    credential: crate::PUSH_CREDENTIAL_PASSWORD.to_owned(),
+                    scopes: crate::ALL_SCOPES.to_vec(),
+                },
+                None => MailAuth::Denied(MailAuthDenied::Invalid),
+            });
+        }
+        let auth =
+            self.check_mail_login(login, password, scope, protocol, ip).await.map(|auth| self.honeypot_gate(auth, ip));
         if let Ok(MailAuth::Denied(_)) = &auth {
             self.stats().count(crate::Stat::login_failed(protocol));
         }
         auth
+    }
+
+    /// Turns a real account's login from a network the honeypot blocked into a wrong password.
+    pub(crate) fn honeypot_gate(&self, auth: MailAuth, ip: &str) -> MailAuth {
+        match auth {
+            MailAuth::Ok { .. } if self.is_honeypot_blocked(ip) => MailAuth::Denied(MailAuthDenied::Invalid),
+            auth => auth,
+        }
     }
 
     async fn check_mail_login(
@@ -768,6 +791,7 @@ impl Store {
         protocol: &str,
         ip: &str,
     ) -> Result<MailAuth> {
+        let typed = login.to_owned();
         let login = login_key(login).unwrap_or_default();
         let app_hash = candidate("app", password, APP_PASSWORD_CHARS);
         let found = self
@@ -820,6 +844,23 @@ impl Store {
             .await?;
 
         let Some((account, hash, required, mut app, imported, directory)) = found else {
+            // The honeypot only ever answers for logins that are no account here.
+            if crate::honeypot::PROTOCOLS.contains(&protocol)
+                && let Some(trap) = self.honeypot_trap(&typed).await?
+            {
+                let Some(session) = self.honeypot_session(ip) else {
+                    self.verify_password(password, None).await?;
+                    return Ok(MailAuth::Denied(MailAuthDenied::Invalid));
+                };
+                return Ok(match self.honeypot_grant(trap, password, protocol, ip).await? {
+                    Some((store, account)) => MailAuth::Decoy(Box::new(crate::Decoy {
+                        store,
+                        account,
+                        session: std::sync::Arc::new(session),
+                    })),
+                    None => MailAuth::Denied(MailAuthDenied::Invalid),
+                });
+            }
             // The hashing happens anyway, against nothing: without it this answer would come back
             // faster than a wrong password does, and the clock alone would say which names exist.
             self.verify_password(password, None).await?;
@@ -936,7 +977,7 @@ impl Store {
         protocol: &str,
         ip: &str,
     ) -> Result<MailAuth> {
-        let auth = self.check_bearer(token, scope, protocol, ip).await;
+        let auth = self.check_bearer(token, scope, protocol, ip).await.map(|auth| self.honeypot_gate(auth, ip));
         if let Ok(MailAuth::Denied(_)) = &auth {
             self.stats().count(crate::Stat::login_failed(protocol));
         }
@@ -1678,7 +1719,7 @@ mod tests {
         let ok = |auth: &MailAuth| matches!(auth, MailAuth::Ok { .. });
         let denied = |auth: MailAuth| match auth {
             MailAuth::Denied(reason) => Some(reason),
-            MailAuth::Ok { .. } => None,
+            MailAuth::Ok { .. } | MailAuth::Decoy(_) => None,
         };
 
         let main =

@@ -77,8 +77,10 @@ pub struct EgressConfig {
     /// Requests to AI providers on the internet take the proxy (docs/llm.md). Off unless switched on:
     /// the provider knows who the key belongs to anyway. Providers in the local network never do.
     pub assist: bool,
-    /// Talking to the Spam-Netz hub takes the proxy (docs/spam-filter.md). Off unless switched on.
-    pub spamnet: bool,
+    /// Left over from the removed Spam-Netz: still read so older configurations load, then ignored.
+    #[serde(default, rename = "spamnet", skip_serializing)]
+    #[doc(hidden)]
+    pub _spamnet: Option<bool>,
     /// Asking parcel carriers where a parcel is (docs/jmap-shipments.md) takes the proxy. Off unless
     /// switched on: the carrier learns the number either way, never more.
     pub parcels: bool,
@@ -94,7 +96,7 @@ impl Default for EgressConfig {
             fetch: false,
             image_cache_mb: 1024,
             assist: false,
-            spamnet: false,
+            _spamnet: None,
             parcels: false,
         }
     }
@@ -108,11 +110,9 @@ pub enum Purpose {
     Updates,
     Fetch,
     Assist,
-    SpamNet,
     Parcels,
 }
 
-/// Which addresses a request may reach. Everything but the AI assistant, a UwUAuth and the spam net hub reaches public addresses only.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Reach {
@@ -529,7 +529,6 @@ pub struct Routes {
     pub updates: bool,
     pub fetch: bool,
     pub assist: bool,
-    pub spamnet: bool,
     pub parcels: bool,
 }
 
@@ -540,7 +539,6 @@ impl Routes {
             updates: config.updates,
             fetch: config.fetch,
             assist: config.assist,
-            spamnet: config.spamnet,
             parcels: config.parcels,
         }
     }
@@ -551,7 +549,6 @@ impl Routes {
             Purpose::Updates => self.updates,
             Purpose::Fetch => self.fetch,
             Purpose::Assist => self.assist,
-            Purpose::SpamNet => self.spamnet,
             Purpose::Parcels => self.parcels,
         }
     }
@@ -571,6 +568,8 @@ struct Connector {
     breaker: Arc<Breaker>,
     /// Tries the proxy even while it rests: the admin panel's test of the way out.
     ignores_breaker: bool,
+    /// Reaches nothing at all, not even a name lookup: the honeypot's (docs/honeypot.md).
+    nowhere: bool,
     /// Every name leads here, in tests: the pictures then come from a server on this machine.
     #[cfg(test)]
     pinned: Option<SocketAddr>,
@@ -581,6 +580,9 @@ impl Connector {
         #[cfg(test)]
         if let Some(pinned) = self.pinned {
             return Ok(vec![pinned]);
+        }
+        if self.nowhere {
+            return Err(refused("this egress reaches nothing"));
         }
         let host = uri.host().ok_or_else(|| refused("no host"))?;
         let host = host.trim_start_matches('[').trim_end_matches(']');
@@ -811,6 +813,7 @@ struct Shared {
     stats: Arc<Stats>,
     roots: rustls::RootCertStore,
     timeouts: ConnectTimeouts,
+    nowhere: bool,
     #[cfg(test)]
     pinned: Option<SocketAddr>,
 }
@@ -901,11 +904,29 @@ impl Egress {
         Egress::new(&EgressConfig::default()).expect("no proxy to get wrong")
     }
 
+    /// An egress that connects nowhere and looks up no name: everything it is asked for fails as if
+    /// the address could not be reached. The honeypot's mailbox gets this one, so nothing done in
+    /// there leaves the server (docs/honeypot.md).
+    pub fn nowhere() -> Egress {
+        let roots = rustls::RootCertStore::empty();
+        let timeouts = ConnectTimeouts { usual: CONNECT_TIMEOUT, pictures: PICTURE_CONNECT_TIMEOUT };
+        let egress = Egress::build(
+            roots,
+            timeouts,
+            true,
+            #[cfg(test)]
+            None,
+        );
+        egress.reconfigure(&EgressConfig::default()).expect("no proxy to get wrong");
+        egress
+    }
+
     fn empty(roots: rustls::RootCertStore, #[cfg(test)] pinned: Option<SocketAddr>) -> Egress {
         let timeouts = ConnectTimeouts { usual: CONNECT_TIMEOUT, pictures: PICTURE_CONNECT_TIMEOUT };
         Egress::build(
             roots,
             timeouts,
+            false,
             #[cfg(test)]
             pinned,
         )
@@ -914,6 +935,7 @@ impl Egress {
     fn build(
         roots: rustls::RootCertStore,
         timeouts: ConnectTimeouts,
+        nowhere: bool,
         #[cfg(test)] pinned: Option<SocketAddr>,
     ) -> Egress {
         let stats: Arc<Stats> = Arc::default();
@@ -926,6 +948,7 @@ impl Egress {
             connect_timeout: timeouts.usual,
             breaker: breaker.clone(),
             ignores_breaker: false,
+            nowhere,
             #[cfg(test)]
             pinned,
         };
@@ -950,6 +973,7 @@ impl Egress {
                 stats,
                 roots,
                 timeouts,
+                nowhere,
                 #[cfg(test)]
                 pinned,
             }),
@@ -985,6 +1009,7 @@ impl Egress {
             connect_timeout: self.shared.timeouts.usual,
             breaker: breaker.clone(),
             ignores_breaker: false,
+            nowhere: self.shared.nowhere,
             #[cfg(test)]
             pinned: self.shared.pinned,
         }
@@ -1039,12 +1064,7 @@ impl Egress {
     pub fn dialer(&self, purpose: Purpose) -> Dialer {
         let setup = self.setup();
         let proxy = setup.proxy.clone().filter(|_| setup.routes.takes(purpose));
-        let mut connector = self.connector(proxy, setup.fallback, &setup.breaker);
-        // The hub is a server the admin named (`[spamnet] url`), and one in the same house resolves to a
-        // local address there. Still https only, and redirects are not followed.
-        if purpose == Purpose::SpamNet {
-            connector.reach = Reach::Lan;
-        }
+        let connector = self.connector(proxy, setup.fallback, &setup.breaker);
         Dialer { connector }
     }
 
@@ -1479,6 +1499,17 @@ pub(crate) mod tests {
         assert!(!Reach::Any.allows(ip("0.0.0.0")) && !Reach::Any.allows(ip("224.0.0.1")));
     }
 
+    #[tokio::test]
+    async fn nowhere_reaches_nothing() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let egress = Egress::nowhere();
+        for dialer in [egress.direct_dialer(), egress.dialer(Purpose::Pictures).reaching(Reach::Any)] {
+            assert!(dialer.connect("127.0.0.1", port).await.is_err());
+            assert!(dialer.connect("localhost", port).await.is_err());
+        }
+    }
+
     fn egress(proxy: &str, fallback: Fallback, pinned: SocketAddr) -> Egress {
         let egress = Egress::empty(rustls::RootCertStore::empty(), Some(pinned));
         egress.reconfigure(&EgressConfig { proxy: proxy.into(), fallback, ..EgressConfig::default() }).unwrap();
@@ -1767,6 +1798,13 @@ pub(crate) mod tests {
         assert!(egress.assist_client(Reach::Public).send(request()).await.is_err());
     }
 
+    #[test]
+    fn a_configuration_from_before_the_spamnet_was_removed_still_loads() {
+        let config: EgressConfig = serde_json::from_str(r#"{"spamnet": true, "parcels": true}"#).unwrap();
+        assert!(config.parcels);
+        assert!(!serde_json::to_string(&config).unwrap().contains("spamnet"));
+    }
+
     #[tokio::test]
     async fn each_kind_of_request_takes_the_proxy_only_when_told() {
         let (server, _) = pictures().await;
@@ -1777,19 +1815,16 @@ pub(crate) mod tests {
             pictures: false,
             updates: false,
             fetch: true,
-            spamnet: true,
             ..EgressConfig::default()
         };
         egress.reconfigure(&config).unwrap();
         assert_eq!(
             egress.status().routes,
-            Routes { pictures: false, updates: false, fetch: true, assist: false, spamnet: true, parcels: false }
+            Routes { pictures: false, updates: false, fetch: true, assist: false, parcels: false }
         );
         egress.get("http://pictures.example/pixel.gif", "image/*", 1024).await.unwrap();
         assert!(asked.lock().unwrap().is_empty(), "pictures leave directly now");
         assert!(!egress.dialer(Purpose::Updates).proxied());
-        assert!(egress.dialer(Purpose::SpamNet).proxied());
-        assert_eq!(egress.dialer(Purpose::SpamNet).connector.reach, Reach::Lan, "a hub next door is reached");
         assert_eq!(egress.dialer(Purpose::Fetch).connector.reach, Reach::Public);
 
         let dialer = egress.dialer(Purpose::Fetch);
@@ -1808,12 +1843,7 @@ pub(crate) mod tests {
     /// A website over TLS that answers each path with `answer` and remembers the requests it got, bodies
     /// included.
     pub(crate) async fn tls_site(answer: fn(&str) -> &'static str) -> (Egress, Arc<Mutex<Vec<String>>>) {
-        let generated = rcgen::generate_simple_self_signed(vec![
-            "push.example".into(),
-            "news.example".into(),
-            "spamnet.example".into(),
-        ])
-        .unwrap();
+        let generated = rcgen::generate_simple_self_signed(vec!["push.example".into(), "news.example".into()]).unwrap();
         let key = rustls_pki_types::PrivateKeyDer::Pkcs8(generated.signing_key.serialize_der().into());
         let tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .with_safe_default_protocol_versions()
@@ -1944,6 +1974,7 @@ pub(crate) mod tests {
         let egress = Egress::build(
             rustls::RootCertStore::empty(),
             ConnectTimeouts { usual: quick, pictures: quick },
+            false,
             Some(pinned),
         );
         egress.reconfigure(&EgressConfig { proxy: proxy.into(), fallback, ..EgressConfig::default() }).unwrap();

@@ -380,14 +380,16 @@
       "backupFailed": "La dernière sauvegarde a échoué.",
       "backupOld": "La dernière sauvegarde réussie date de {{time}}.",
       "updateAvailable": "La version {{version}} est sortie.",
-      "sendingSuspended": "{{login}} ne peut plus envoyer vers d'autres serveurs pendant un moment."
+      "sendingSuspended": "{{login}} ne peut plus envoyer vers d'autres serveurs pendant un moment.",
+      "honeypotActivity": "Nouvelle activité dans le honeypot : {{events}} entrées, la dernière depuis {{lastIp}} {{time}}."
     },
     "hints": {
       "certRenewalFailing": "Le journal du serveur indique pourquoi. Souvent, un nom ne pointe pas (encore) vers ce serveur, ou le port 80 n'est pas joignable de l'extérieur.",
       "backupFailed": "La page des sauvegardes affiche l'erreur. Vérifiez la destination et lancez-en une à la main.",
       "backupOld": "Les sauvegardes ont normalement lieu chaque nuit. La page des sauvegardes indique si elles sont en pause ou ce qui s'est mal passé.",
       "updateAvailable": "La page des mises à jour montre les nouveautés et met à jour en un clic.",
-      "sendingSuspended": "Trop de refus, de rebonds ou de plaintes. L'onglet Envoi sous Journaux en donne la raison et permet de lever la pause."
+      "sendingSuspended": "Trop de refus, de rebonds ou de plaintes. L'onglet Envoi sous Journaux en donne la raison et permet de lever la pause.",
+      "honeypotActivity": "Quelqu'un a utilisé un compte leurre, un mot de passe appât ou un lien appât. L'onglet Honeypot sous Journaux montre ce qui a été fait."
     }
   },
   "stats": {
@@ -1685,6 +1687,7 @@
       "live": "Journal en direct",
       "changes": "Modifications",
       "blocks": "Blocages",
+      "honeypot": "Honeypot",
       "shipping": "Envoi des journaux",
       "sending": "Envoi"
     },
@@ -1728,6 +1731,82 @@
         "duplicate": "C'est déjà dans la liste.",
         "saved": "Exceptions enregistrées.",
         "notResolved": "pas encore résolu"
+      }
+    },
+    "honeypotIntro": "Comptes leurres et identifiants appâts qui mènent à une fausse boîte, ce qui y a été fait et quels réseaux sont tenus à l'écart des vrais comptes.",
+    "honeypot": {
+      "login": "Identifiant",
+      "language": "Langue du contenu",
+      "add": "Ajouter",
+      "remove": "Retirer {{login}}",
+      "removeConfirm": "Retirer {{login}} ? Sa fausse boîte et le journal sont conservés.",
+      "decoys": {
+        "title": "Comptes leurres",
+        "intro": "Des adresses qui n'existent pas ici. N'importe quel mot de passe ouvre une fausse boîte ; rien n'y appartient à un vrai compte.",
+        "hint": "Une adresse libre ici, par ex. admin@example.com.",
+        "empty": "Aucun compte leurre pour l'instant.",
+        "suggestions": "Adresses souvent essayées et libres ici :"
+      },
+      "baits": {
+        "title": "Identifiants appâts",
+        "intro": "Un identifiant avec son propre mot de passe, à déposer quelque part (une note, une vieille sauvegarde). Seul ce mot de passe ouvre la fausse boîte.",
+        "hint": "Une adresse libre ici.",
+        "empty": "Aucun identifiant appât pour l'instant.",
+        "password": "Le mot de passe de {{login}}. Il n'est affiché que maintenant :"
+      },
+      "blocks": {
+        "title": "Tenus à l'écart des vrais comptes",
+        "intro": "Les réseaux qui ont touché un piège ne peuvent pas se connecter aux vrais comptes pendant 30 jours. La fausse boîte leur reste ouverte.",
+        "empty": "Aucun réseau n'est bloqué.",
+        "facts": "{{ip}} · essayé : {{login}} · jusqu'au {{until}}",
+        "unblock": "Débloquer",
+        "unblocked": "{{network}} est débloqué."
+      },
+      "events": {
+        "title": "Ce qui a été fait",
+        "ip": "Adresse IP",
+        "when": "Quand",
+        "what": "Quoi",
+        "client": "Client",
+        "filter": "Filtrer",
+        "empty": {
+          "title": "Rien pour l'instant",
+          "body": "Dès que quelqu'un utilise un piège, cela apparaît ici."
+        }
+      },
+      "kinds": {
+        "login": "Connexion",
+        "loginFailed": "Mauvais mot de passe",
+        "command": "Commande",
+        "request": "Requête",
+        "link": "Lien appât ouvert",
+        "send": "Envoi (retenu)",
+        "block": "Bloqué"
+      },
+      "rulesTitle": "Fonctionnement du honeypot",
+      "rules": {
+        "fake": "Les pièges ne mènent qu'à une fausse boîte séparée. Un vrai compte ne devient jamais un piège.",
+        "nothingLeaves": "Les messages envoyés depuis la fausse boîte semblent partis mais ne quittent jamais le serveur.",
+        "block": "Qui utilise un piège est bloqué des vrais comptes pendant 30 jours ; vous pouvez lever ce blocage ici.",
+        "never": "Sessions, stockage et lignes de journal par réseau sont limités, pour que le honeypot ne puisse pas saturer le serveur."
+      },
+      "trapBlocks": {
+        "title": "Pris par les pièges à spam",
+        "intro": "D'où venaient les messages envoyés aux pièges à spam. Pendant 30 jours après la dernière prise, les messages du même réseau, domaine d'expéditeur, lien ou texte vont dans les indésirables. Les expéditeurs que quelqu'un ici connaît ne sont jamais listés.",
+        "catches_one": "{{trap}} : {{count}} message, dernier {{at}}",
+        "catches_other": "{{trap}} : {{count}} messages, dernier {{at}}",
+        "empty": "Rien n'est listé.",
+        "facts_one": "{{trap}} · {{count}} prise · jusqu'au {{until}}",
+        "facts_other": "{{trap}} · {{count}} prises · jusqu'au {{until}}",
+        "remove": "Retirer {{value}}",
+        "removed": "{{value}} n'est plus listé.",
+        "kind": {
+          "network": "Réseau",
+          "domain": "Domaine de l'expéditeur",
+          "address": "Adresse de l'expéditeur",
+          "link": "Domaine de lien",
+          "digest": "Empreinte du texte"
+        }
       }
     },
     "sendingIntro": "Comptes qui ne peuvent plus envoyer vers d'autres serveurs pendant un moment, et plaintes concernant le courrier de ce serveur.",
@@ -3899,32 +3978,6 @@
         "block": "Bloqué",
         "points": "Ajoute des points"
       }
-    },
-    "spamnet": {
-      "title": "Spam-Netz",
-      "intro": "Une liste tenue en commun par les serveurs UwUMail : ce que beaucoup d'entre eux ont reconnu comme spam donne aussi des points ici. Récupérer et signaler sont séparés ; les deux restent désactivés jusqu'à ce que vous les activiez.",
-      "fetchLabel": "Utiliser la liste commune",
-      "fetchHint": "Toutes les 15 minutes, le serveur récupère la liste. Une correspondance donne jusqu'à 4 points par type, 6 au plus au total.",
-      "reportLabel": "Signaler le spam",
-      "reportHint": "Quand quelqu'un déplace un message vers les indésirables ou l'en sort, et quand le filtre refuse un message, le serveur signale ses empreintes. Jamais le courrier de vos propres domaines, ni le courrier authentifié des contacts.",
-      "sharedTitle": "Ce qui est partagé",
-      "shared": "Des empreintes du texte (des hachages dont on ne peut pas retrouver le texte), les domaines des liens, l'adresse du serveur d'envoi et le domaine de l'expéditeur. Ainsi que, une seule fois, le nom de ce serveur pour l'inscription.",
-      "notSharedTitle": "Ce qui n'est jamais partagé",
-      "notShared": "Les destinataires, le contenu, les objets, les pièces jointes, l'adresse complète de l'expéditeur et qui a marqué un message.",
-      "notYet": "Pas encore",
-      "fetched_one": "{{entries}} entrée dans la liste · récupérée {{when}}",
-      "fetched_many": "{{entries}} entrées dans la liste · récupérée {{when}}",
-      "fetched_other": "{{entries}} entrées dans la liste · récupérée {{when}}",
-      "fetchFailed": "La dernière récupération a échoué : {{error}}",
-      "reported_one": "{{sent}} signalement envoyé {{when}} · {{queued}} en attente",
-      "reported_many": "{{sent}} signalements envoyés {{when}} · {{queued}} en attente",
-      "reported_other": "{{sent}} signalements envoyés {{when}} · {{queued}} en attente",
-      "reportFailed": "Les derniers signalements ont échoué : {{error}}",
-      "sync": "Synchroniser maintenant",
-      "synced": "Synchronisé avec le Spam-Netz.",
-      "syncFailed": "La synchronisation a échoué : {{error}}",
-      "newsTitle": "Spam-Netz",
-      "newsText": "Les serveurs UwUMail peuvent désormais partager ce qu'ils reconnaissent comme spam. Désactivé jusqu'à ce qu'un admin l'active, sous Filtre anti-spam → Listes."
     }
   },
   "vpn": {
@@ -4050,9 +4103,6 @@
       "assist": "Requêtes vers les fournisseurs d'IA",
       "assistHint": "Uniquement les fournisseurs sur Internet. Un fournisseur sur votre réseau local, comme un Ollama, est toujours joint directement.",
       "assistShort": "Fournisseurs d'IA",
-      "spamnet": "Requêtes vers le Spam-Netz",
-      "spamnetHint": "Récupération de la liste commune et envoi des signalements. Le Spam-Netz voit alors l'adresse du VPN au lieu de celle du serveur.",
-      "spamnetShort": "Spam-Netz",
       "parcels": "Requêtes aux transporteurs",
       "parcelsHint": "Le suivi des colis : les transporteurs voient alors l’adresse du proxy au lieu de celle du serveur.",
       "parcelsShort": "transporteurs"
@@ -5326,8 +5376,7 @@
   },
   "news": {
     "close": "Fermer",
-    "spamnetParcels": {
-      "title": "Nouveau : réseau anti-spam et suivi des colis",
+    "parcels": {
       "parcelsTitle": "Suivi des colis",
       "parcelsText": "Le serveur peut demander directement à DHL, UPS, FedEx et d’autres où en est un colis, avec le seul numéro de suivi. Il reste désactivé jusqu’à ce que vous l’activiez.",
       "parcelsOpen": "Ouvrir les réglages"

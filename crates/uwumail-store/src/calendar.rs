@@ -213,6 +213,8 @@ impl Store {
         if write.content.len() > DAV_RESOURCE_MAX_BYTES {
             return Err(StoreError::QuotaExceeded);
         }
+        // PRM events own the `prm-` UIDs; another event with one would collide with them.
+        crate::prm::check_writable_name(&write.uid)?;
         let (result, modseq) = self
             .write(move |tx| {
                 let mut log = ChangeLog::by(account_id, write.author.clone());

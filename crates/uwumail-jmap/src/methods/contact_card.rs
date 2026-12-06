@@ -33,6 +33,35 @@ struct Loaded {
     card: Map<String, Value>,
 }
 
+/// Whether the request uses the private PRM card properties (docs/jmap-prm.md).
+fn prm_on(ctx: &Ctx<'_>) -> bool {
+    crate::api::requires(crate::session::PRM, &ctx.using) && ctx.shared.is_none()
+}
+
+/// Moves the private `uwu*` properties out of a card or patch. Without the PRM capability
+/// they are unknown properties; with it, only whole values may be set.
+fn take_prm(ctx: &Ctx<'_>, object: &mut Map<String, Value>) -> Result<Map<String, Value>, SetError> {
+    let keys: Vec<String> = object
+        .keys()
+        .filter(|key| uwumail_store::is_card_property(key.split('/').next().unwrap_or_default()))
+        .cloned()
+        .collect();
+    let mut prm = Map::new();
+    for key in keys {
+        let top = key.split('/').next().unwrap_or_default().to_owned();
+        if !prm_on(ctx) {
+            return Err(SetError::invalid_properties(&[top.as_str()], format!("{top}: needs {}", crate::session::PRM)));
+        }
+        if key.contains('/') {
+            return Err(SetError::invalid_properties(&[top.as_str()], format!("{top}: set the whole value")));
+        }
+        if let Some(value) = object.remove(&key) {
+            prm.insert(key, value);
+        }
+    }
+    Ok(prm)
+}
+
 const OUT_OF_TIME: &str = "this request has used up its time for contact cards; send the rest in a new request";
 
 async fn load(ctx: &Ctx<'_>, ids: Option<Vec<i64>>, deadline: Instant) -> MethodResult<Vec<Loaded>> {
@@ -113,10 +142,21 @@ pub async fn get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
             (loaded, Some(requested))
         }
     };
+    // The caller's private properties, defaults where nothing is stored.
+    let prm = if prm_on(ctx) {
+        ctx.jmap.store.prm_cards(ctx.account.id, loaded.iter().map(|l| l.record.id).collect()).await?
+    } else {
+        Default::default()
+    };
     let mut list = Vec::new();
     let mut not_found = Vec::new();
     let show = |loaded: &Loaded| {
         let mut card = loaded.card.clone();
+        // A vCard never holds them; a hostile one with such keys must not pass for ours.
+        card.retain(|key, _| !uwumail_store::is_card_property(key));
+        if let Some(Value::Object(private)) = prm.get(&loaded.record.id) {
+            card.extend(private.clone());
+        }
         decorate(&mut card, loaded.record.id, loaded.record.address_book_id);
         output(card, &properties)
     };
@@ -205,6 +245,7 @@ impl Writer<'_> {
         id: Option<i64>,
         address_book_id: i64,
         if_etag: Option<String>,
+        prm: &Map<String, Value>,
     ) -> Result<Result<i64, SetError>, ()> {
         let checked = card.clone();
         let content = match run_blocking(move || convert(&checked)).await {
@@ -214,7 +255,7 @@ impl Writer<'_> {
         };
         let uid = card.get("uid").and_then(Value::as_str).unwrap_or_default().to_owned();
         let write = ContactCardWrite { id, address_book_id, content, uid, if_etag };
-        match self.ctx.jmap.store.put_contact_card(self.ctx.account.id, write).await {
+        match self.ctx.jmap.store.put_contact_card_with_prm(self.ctx.account.id, write, prm.clone()).await {
             Ok((id, _)) => Ok(Ok(id)),
             // Changed over CardDAV meanwhile: read it again.
             Err(StoreError::Conflict(_)) => Err(()),
@@ -223,7 +264,7 @@ impl Writer<'_> {
             Err(StoreError::NotFound(_)) => {
                 Ok(Err(SetError::invalid_properties(&["addressBookIds"], "no such address book")))
             }
-            Err(err) => Ok(Err(SetError::from(err))),
+            Err(err) => Ok(Err(super::contact_entry::set_error(err))),
         }
     }
 
@@ -237,6 +278,7 @@ impl Writer<'_> {
         if card.contains_key("id") {
             return Err(SetError::invalid_properties(&["id"], "set by the server"));
         }
+        let prm = take_prm(self.ctx, &mut card)?;
         let mut server_set: Map<String, Value> = Map::new();
         // Without a choice, the card goes into the default address book.
         let address_book_id =
@@ -262,11 +304,15 @@ impl Writer<'_> {
         }
         card.insert("updated".into(), stamp.clone());
         server_set.insert("updated".into(), stamp);
-        let id = match self.store(&card, None, address_book_id, None).await {
+        let id = match self.store(&card, None, address_book_id, None, &prm).await {
             Ok(result) => result?,
             Err(()) => return Err(SetError::new("serverFail", "the card could not be stored")),
         };
         server_set.insert("id".into(), json!(ids::contact_card(id)));
+        if prm_on(self.ctx) {
+            server_set.extend(self.prm_server_set(id).await);
+            server_set.insert("uwuVcardBlobId".into(), json!(format!("V{}", ids::contact_card(id))));
+        }
         Ok((id, server_set))
     }
 
@@ -276,11 +322,20 @@ impl Writer<'_> {
         if overlapping_paths(&paths) {
             return Err(SetError::new("invalidPatch", "one path of the patch lies inside another"));
         }
+        let mut patch = patch.clone();
+        let prm = take_prm(self.ctx, &mut patch)?;
+        // Only private properties: the vCard stays as it is, and reading the card is enough.
+        if patch.is_empty() && !prm.is_empty() {
+            return match self.ctx.jmap.store.prm_write_card(self.ctx.account.id, id, prm).await {
+                Ok(()) => Ok(Value::Object(self.prm_server_set(id).await)),
+                Err(err) => Err(super::contact_entry::set_error(err)),
+            };
+        }
         for _ in 0..WRITE_ATTEMPTS {
             let loaded = self.load_one(id).await?;
             let mut card = loaded.card.clone();
             let mut books: BTreeSet<i64> = BTreeSet::from([loaded.record.address_book_id]);
-            for (path, value) in patch {
+            for (path, value) in &patch {
                 let tokens = pointer_tokens(path)
                     .ok_or_else(|| SetError::new("invalidPatch", format!("{path} is not a pointer")))?;
                 let top = tokens[0].as_str();
@@ -323,15 +378,24 @@ impl Writer<'_> {
             let stamp = json!(format_utc(now()));
             card.insert("updated".into(), stamp.clone());
             let etag = Some(loaded.record.etag.clone());
-            match self.store(&card, Some(id), address_book_id, etag).await {
+            match self.store(&card, Some(id), address_book_id, etag, &prm).await {
                 Ok(result) => {
                     result?;
-                    return Ok(json!({ "updated": stamp }));
+                    let mut server_set = if prm.is_empty() { Map::new() } else { self.prm_server_set(id).await };
+                    server_set.insert("updated".into(), stamp);
+                    return Ok(Value::Object(server_set));
                 }
                 Err(()) => continue,
             }
         }
         Err(SetError::new("serverFail", "the card keeps changing; try again"))
+    }
+
+    /// The private properties the server derives, after a write of the client ones.
+    async fn prm_server_set(&self, id: i64) -> Map<String, Value> {
+        let mut cards = self.ctx.jmap.store.prm_cards(self.ctx.account.id, vec![id]).await.unwrap_or_default();
+        let Some(Value::Object(card)) = cards.remove(&id) else { return Map::new() };
+        card.into_iter().filter(|(key, _)| key == "uwuStayInTouchDue" || key == "uwuLastContact").collect()
     }
 
     async fn load_one(&self, id: i64) -> Result<Loaded, SetError> {

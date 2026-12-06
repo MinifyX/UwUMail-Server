@@ -8,7 +8,7 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uwumail_jmap::ClientInfo;
-use uwumail_store::{Account, CodeCheck, Role, SecurityEvent};
+use uwumail_store::{Account, CodeCheck, HoneypotWebLogin, Role, SecurityEvent};
 
 use crate::Web;
 use crate::error::{ApiError, ApiResult};
@@ -104,6 +104,26 @@ pub async fn login(
         uwumail_store::StoreError::Invalid(_) => Ok(None),
         err => Err(err),
     };
+    // A decoy or bait login opens the fake mailbox in the webmail (docs/honeypot.md). Its session
+    // exists only in the fake store, so the cookie opens nothing real; not an unknown login either.
+    let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    match web
+        .store()
+        .honeypot_web_login(request.login.trim(), &request.password, &client.ip.to_string(), user_agent)
+        .await
+    {
+        Ok(HoneypotWebLogin::NoTrap) => {}
+        Ok(HoneypotWebLogin::Refused) => return Err(ApiError::InvalidCredentials),
+        Ok(HoneypotWebLogin::Session { account, token, csrf_token }) => {
+            tracing::warn!(login = %account.login, ip = %client.ip, "web honeypot login");
+            let body = session_body(&web, &account, &csrf_token, json!({})).await;
+            let mut response = Json(body).into_response();
+            response.headers_mut().insert(header::SET_COOKIE, session::set_cookie(&token, client));
+            return Ok(no_store(response));
+        }
+        Err(uwumail_store::StoreError::Invalid(_)) => {}
+        Err(err) => return Err(err.into()),
+    }
     let found = match web.store().authenticate(request.login.trim(), &request.password).await.or_else(unreadable)? {
         Some(account) => Some(account),
         // Someone the directory knows, without an account here yet (docs/login-oidc-ldap.md).
@@ -131,6 +151,11 @@ pub(crate) async fn begin_login(
     client: ClientInfo,
     headers: &HeaderMap,
 ) -> ApiResult<Response> {
+    // A network the honeypot caught gets the answer of a wrong password (docs/honeypot.md).
+    if web.store().is_honeypot_blocked(&client.ip.to_string()) {
+        tracing::warn!(login = %account.login, ip = %client.ip, "login from a honeypot-blocked network");
+        return Err(ApiError::InvalidCredentials);
+    }
     let security = web.store().security_overview(account.id).await?;
     if !security.second_factor {
         // Failed attempts only reset once the whole login succeeded, so codes cannot be guessed endlessly.
@@ -181,6 +206,11 @@ pub(crate) async fn complete_login(
     headers: &HeaderMap,
     method: &str,
 ) -> ApiResult<Response> {
+    // Every way in ends here: passkeys and other providers too.
+    if web.store().is_honeypot_blocked(&client.ip.to_string()) {
+        tracing::warn!(login = %account.login, ip = %client.ip, "login from a honeypot-blocked network");
+        return Err(ApiError::InvalidCredentials);
+    }
     let (cookie, csrf_token) = start_session(web, account, client, headers, method).await?;
     let preferences = web.store().preferences(account.id).await?;
     let body = session_body(web, account, &csrf_token, Value::Object(preferences)).await;

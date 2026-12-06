@@ -358,14 +358,16 @@
       "backupFailed": "上一次备份失败了。",
       "backupOld": "最近一次成功的备份是在{{time}}。",
       "updateAvailable": "版本 {{version}} 已发布。",
-      "sendingSuspended": "{{login}} 暂时不能向其他服务器发送邮件。"
+      "sendingSuspended": "{{login}} 暂时不能向其他服务器发送邮件。",
+      "honeypotActivity": "蜜罐有新动静:{{events}} 条记录,最近一条来自 {{lastIp}},{{time}}。"
     },
     "hints": {
       "certRenewalFailing": "服务器日志里写着原因。常见情况是某个域名（还）没有指向这台服务器，或者外部无法访问 80 端口。",
       "backupFailed": "备份页面上显示了错误。请检查备份目标，并手动运行一次。",
       "backupOld": "备份通常每晚运行。在备份页面上可以看到是否已暂停或出了什么问题。",
       "updateAvailable": "更新页面会显示新内容，点一下即可更新。",
-      "sendingSuspended": "拒收、退信或投诉过多。日志中的“发送”标签页会显示原因，并可解除暂停。"
+      "sendingSuspended": "拒收、退信或投诉过多。日志中的“发送”标签页会显示原因，并可解除暂停。",
+      "honeypotActivity": "有人使用了诱饵账户、诱饵密码或诱饵链接。日志下的“蜜罐”标签页显示具体做了什么。"
     }
   },
   "stats": {
@@ -1611,6 +1613,7 @@
       "live": "实时日志",
       "changes": "更改记录",
       "blocks": "封禁",
+      "honeypot": "蜜罐",
       "shipping": "日志转发",
       "sending": "发送"
     },
@@ -1654,6 +1657,80 @@
         "duplicate": "已在列表中。",
         "saved": "例外已保存。",
         "notResolved": "尚未解析"
+      }
+    },
+    "honeypotIntro": "通往假邮箱的诱饵账户和诱饵凭据、在那里做了什么,以及哪些网络被挡在真实账户之外。",
+    "honeypot": {
+      "login": "登录名",
+      "language": "内容语言",
+      "add": "添加",
+      "remove": "移除 {{login}}",
+      "removeConfirm": "移除 {{login}}?其假邮箱和日志会保留。",
+      "decoys": {
+        "title": "诱饵账户",
+        "intro": "此处不存在的地址。任何密码都能打开一个假邮箱,其中没有任何属于真实账户的内容。",
+        "hint": "此处未被占用的地址,例如 admin@example.com。",
+        "empty": "还没有诱饵账户。",
+        "suggestions": "常被尝试且此处空闲的地址:"
+      },
+      "baits": {
+        "title": "诱饵凭据",
+        "intro": "带有专属密码的登录名,可放在某处(便签、旧备份)。只有这个密码能打开假邮箱。",
+        "hint": "此处未被占用的地址。",
+        "empty": "还没有诱饵凭据。",
+        "password": "{{login}} 的密码,只在此刻显示:"
+      },
+      "blocks": {
+        "title": "挡在真实账户之外",
+        "intro": "触碰过陷阱的网络在 30 天内不能登录真实账户。假邮箱对它们仍然开放。",
+        "empty": "没有被封锁的网络。",
+        "facts": "{{ip}} · 尝试:{{login}} · 直到 {{until}}",
+        "unblock": "解除封锁",
+        "unblocked": "{{network}} 已解除封锁。"
+      },
+      "events": {
+        "title": "做了什么",
+        "ip": "IP 地址",
+        "when": "时间",
+        "what": "内容",
+        "client": "客户端",
+        "filter": "筛选",
+        "empty": {
+          "title": "暂时没有",
+          "body": "一旦有人使用陷阱,就会显示在这里。"
+        }
+      },
+      "kinds": {
+        "login": "登录",
+        "loginFailed": "密码错误",
+        "command": "命令",
+        "request": "请求",
+        "link": "打开了诱饵链接",
+        "send": "发送(已拦下)",
+        "block": "已封锁"
+      },
+      "rulesTitle": "蜜罐如何运作",
+      "rules": {
+        "fake": "陷阱只通往单独的假邮箱。真实账户永远不会成为陷阱。",
+        "nothingLeaves": "从假邮箱发出的邮件看似已发送,但绝不会离开服务器。",
+        "block": "使用陷阱的人会被挡在真实账户之外 30 天;你可以在这里解除。",
+        "never": "每个网络的会话、存储和日志行数都有上限,蜜罐无法被用来淹没服务器。"
+      },
+      "trapBlocks": {
+        "title": "垃圾邮件陷阱捕获",
+        "intro": "发往垃圾邮件陷阱的邮件来源。最后一次捕获后的 30 天内，来自同一网络、发件人域名、链接或正文的邮件会进入垃圾邮件。这里有人认识的发件人永远不会被列入。",
+        "catches_other": "{{trap}}：{{count}} 封，最近 {{at}}",
+        "empty": "没有条目。",
+        "facts_other": "{{trap}} · {{count}} 次 · 至 {{until}}",
+        "remove": "移除 {{value}}",
+        "removed": "{{value}} 已移出列表。",
+        "kind": {
+          "network": "网络",
+          "domain": "发件人域名",
+          "address": "发件人地址",
+          "link": "链接域名",
+          "digest": "正文指纹"
+        }
       }
     },
     "sendingIntro": "暂时不能向其他服务器发送邮件的账户，以及针对此服务器邮件的投诉。",
@@ -3743,28 +3820,6 @@
         "block": "已屏蔽",
         "points": "加分"
       }
-    },
-    "spamnet": {
-      "title": "Spam-Netz",
-      "intro": "由 UwUMail 服务器共同维护的列表：许多服务器认定为垃圾邮件的内容，在这里也会计分。获取和报告相互独立；在你开启之前两者都是关闭的。",
-      "fetchLabel": "使用共享列表",
-      "fetchHint": "服务器每 15 分钟获取一次列表。每种匹配最多 4 分，合计最多 6 分。",
-      "reportLabel": "报告垃圾邮件",
-      "reportHint": "当有人把邮件移入或移出垃圾邮件，或过滤器拒收邮件时，服务器会报告它的指纹。绝不报告来自你自己域名的邮件，也不报告来自联系人的已认证邮件。",
-      "sharedTitle": "会共享的内容",
-      "shared": "正文的指纹（无法还原正文的哈希）、链接的域名、投递服务器的地址和发件人的域名。另外在注册时发送一次本服务器的名称。",
-      "notSharedTitle": "绝不共享的内容",
-      "notShared": "收件人、内容、主题、附件、发件人的完整地址，以及谁标记了邮件。",
-      "notYet": "尚未",
-      "fetched_other": "列表中有 {{entries}} 个条目 · 获取于 {{when}}",
-      "fetchFailed": "上次获取失败：{{error}}",
-      "reported_other": "{{when}}发送了 {{sent}} 份报告 · {{queued}} 份等待中",
-      "reportFailed": "上次报告失败：{{error}}",
-      "sync": "立即同步",
-      "synced": "已与 Spam-Netz 同步。",
-      "syncFailed": "同步失败：{{error}}",
-      "newsTitle": "Spam-Netz",
-      "newsText": "UwUMail 服务器现在可以共享它们识别出的垃圾邮件。在管理员于“垃圾邮件过滤 → 列表”中开启之前保持关闭。"
     }
   },
   "vpn": {
@@ -3890,9 +3945,6 @@
       "assist": "发往 AI 服务商的请求",
       "assistHint": "仅限互联网上的服务商。本地网络中的服务商（例如 Ollama）始终直接连接。",
       "assistShort": "AI 服务商",
-      "spamnet": "对 Spam-Netz 的请求",
-      "spamnetHint": "获取共享列表和发送报告。Spam-Netz 看到的将是 VPN 的地址，而不是服务器的地址。",
-      "spamnetShort": "Spam-Netz",
       "parcels": "向承运商的请求",
       "parcelsHint": "包裹查询：承运商看到的是代理的地址，而不是服务器的地址。",
       "parcelsShort": "承运商"
@@ -5118,8 +5170,7 @@
   },
   "news": {
     "close": "关闭",
-    "spamnetParcels": {
-      "title": "新功能：垃圾邮件网络和包裹查询",
+    "parcels": {
       "parcelsTitle": "包裹查询",
       "parcelsText": "服务器可以仅凭运单号直接向 DHL、UPS、FedEx 等查询包裹状态。在你开启之前一直关闭。",
       "parcelsOpen": "打开设置"

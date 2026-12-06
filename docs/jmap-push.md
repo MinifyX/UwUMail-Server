@@ -139,8 +139,8 @@ Asking for `url` or `keys` is `forbidden`.
   off or deleted gets no pushes.
 - It hears only of what that login may see: an app password or OAuth app
   without `dav` gets no changes of `Calendar`, `CalendarEvent`,
-  `CalendarEventNotification`, `ParticipantIdentity`, `AddressBook` or
-  `ContactCard`, and no `CalendarAlert`, whatever `types` it asked for.
+  `CalendarEventNotification`, `ParticipantIdentity`, `AddressBook`,
+  `ContactCard` or `ContactEntry` ([PRM](jmap-prm.md)), and no `CalendarAlert`, whatever `types` it asked for.
 - Expired subscriptions, and those never verified within a day, are dropped
   every hour.
 

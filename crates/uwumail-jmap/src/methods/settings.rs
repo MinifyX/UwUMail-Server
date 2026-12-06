@@ -133,6 +133,7 @@ fn validate_removal(key: &str) -> Result<(), SettingProblem> {
         "accounts.order" => json!([]),
         "notify.quietHours" => json!({ "enabled": false, "from": "22:00", "to": "07:00", "days": [] }),
         "holidays" => json!({ "country": "DE", "region": null }),
+        "prm.activitiesCalendar" | "prm.remindersCalendar" => json!("auto"),
         _ if key.starts_with("senderAppearance:") => json!("light"),
         _ if key.starts_with("signature:") => {
             json!({ "email": "", "name": "", "html": "", "forNew": false, "forReplies": false })

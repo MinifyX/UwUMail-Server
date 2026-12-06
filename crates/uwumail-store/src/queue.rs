@@ -276,6 +276,11 @@ impl Store {
                     params![blob_key, return_path, account_id, size, env_id, created_at, created_at + lifetime_secs],
                 )?;
                 let id = tx.last_insert_rowid();
+                if account_id.is_some() {
+                    // Somebody here wrote to them: a spam trap never blocks these (docs/honeypot.md).
+                    let addresses: Vec<String> = normalized.iter().map(|(address, _, _)| address.clone()).collect();
+                    crate::honeypot::note_sent(tx, &addresses, created_at)?;
+                }
                 for (address, domain, recipient) in normalized {
                     tx.execute(
                         "INSERT INTO queue_recipients (message_id, address, domain, next_attempt_at, notify_flags, orcpt, updated_at)

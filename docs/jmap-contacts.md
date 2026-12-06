@@ -197,6 +197,13 @@ calendars.
 `AddressBook` and `ContactCard` are push types of the EventSource, next to the
 mail and calendar types.
 
+## Private notes (PRM)
+
+With `urn:uwumail:jmap:prm`, cards also carry private per-account properties
+(`uwuFavorite`, `uwuTags`, ...) and the `ContactEntry` type keeps notes,
+activities and reminders about people. They are never in the vCard. See
+[jmap-prm.md](jmap-prm.md).
+
 ## Not supported
 
 - More than one address book per card

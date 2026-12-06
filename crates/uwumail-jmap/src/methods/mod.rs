@@ -8,6 +8,7 @@ mod calendar;
 mod calendar_event;
 mod calendar_notification;
 mod contact_card;
+mod contact_entry;
 mod copy;
 mod email;
 mod identity;
@@ -39,7 +40,7 @@ use uwumail_store::{Account, Changes};
 use crate::api::requires;
 use crate::error::{MethodError, MethodResult};
 use crate::session::{
-    ASSIST, AVAILABILITY, BACKUPS, BIRTHDAYS, CALENDARS, CALENDARS_PARSE, CONTACTS, CORE, IMAGETEXT, MAIL, MASKED,
+    ASSIST, AVAILABILITY, BACKUPS, BIRTHDAYS, CALENDARS, CALENDARS_PARSE, CONTACTS, CORE, IMAGETEXT, MAIL, MASKED, PRM,
     PROFILE, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SUBMISSION, SUGGEST, UNSUBSCRIBE, VACATION, VERIFICATION,
     WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
 };
@@ -73,6 +74,7 @@ pub const KNOWN_CAPABILITIES: &[&str] = &[
     SIGNATURES,
     VERIFICATION,
     SHIPMENTS,
+    PRM,
 ];
 
 pub(crate) use calendar_event::event_for_alerts;
@@ -87,6 +89,7 @@ pub(crate) const DAV_TYPES: &[&str] = &[
     "AddressBook",
     "ContactCard",
     "Birthdays",
+    "ContactEntry",
 ];
 
 /// The most suggestions one `AddressSuggestion/query` returns.
@@ -256,6 +259,7 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         "SignatureSettings" => SIGNATURES,
         "VerificationCode" => VERIFICATION,
         "Shipment" => SHIPMENTS,
+        "ContactEntry" => PRM,
         "Birthdays" => BIRTHDAYS,
         "Assist" | "AssistProvider" | "AssistSettings" | "AssistLabel" => ASSIST,
         "BackupEmail" => BACKUPS,
@@ -318,6 +322,11 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "Email/unsubscribe" => single(unsubscribe::unsubscribe(ctx, &args).await?),
         "Email/imageText" => single(image_text::image_text(ctx, &args).await?),
         "VerificationCode/query" => single(verification::query(ctx, &args).await?),
+        "ContactEntry/get" => single(contact_entry::get(ctx, &args).await?),
+        "ContactEntry/changes" => single(contact_entry::changes(ctx, &args).await?),
+        "ContactEntry/query" => single(contact_entry::query(ctx, &args).await?),
+        "ContactEntry/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
+        "ContactEntry/set" => single(contact_entry::set(ctx, &args).await?),
         "Shipment/get" => single(shipment::get(ctx, &args).await?),
         "Shipment/changes" => single(changes(ctx, &args, "Shipment", 's').await?),
         "Shipment/query" => single(shipment::query(ctx, &args).await?),

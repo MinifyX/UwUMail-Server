@@ -1391,7 +1391,6 @@ export interface EgressView {
     updates: boolean;
     fetch: boolean;
     assist: boolean;
-    spamnet?: boolean;
     parcels: boolean;
   };
 }
@@ -1646,23 +1645,6 @@ export interface FeedsView {
   abuseChKeySet: boolean;
   /** Only after fetching one now: why it failed. */
   error?: string | null;
-}
-
-/** The shared Spam-Netz: whether it is on, and how the last fetch and the last reports went. */
-export interface SpamNetStatus {
-  fetch: boolean;
-  report: boolean;
-  registered: boolean;
-  fetchedAt: number | null;
-  fetchError: string | null;
-  /** Entries of the list in force. */
-  entries: number;
-  reportedAt: number | null;
-  reportError: string | null;
-  /** Reports the hub took in the last run. */
-  sent: number;
-  /** Reports waiting to be sent. */
-  queued: number;
 }
 
 export interface LearnedFromFolders {
@@ -2443,4 +2425,69 @@ export interface UwuauthView {
   redirectUri: string;
   /** Settings the config file holds: pairing cannot change them. */
   locked: string[];
+}
+
+/** A honeypot trap: a decoy (any password opens the fake mailbox) or a bait (only its own password). */
+export interface HoneypotTrap {
+  login: string;
+  /** Language of the fake mailbox content, e.g. "de". */
+  language: string;
+  /** Unix time. */
+  createdAt: number;
+}
+
+/** One line of the honeypot log; every string is cleaned and cut by the server. */
+export interface HoneypotEvent {
+  id: number;
+  /** Unix time. */
+  at: number;
+  ip: string;
+  login: string;
+  protocol: string;
+  client: string;
+  kind: string;
+  detail: string;
+}
+
+/** A network kept away from real accounts after a trap was touched. */
+export interface HoneypotBlock {
+  network: string;
+  ip: string;
+  login: string;
+  /** Unix time. */
+  since: number;
+  /** Unix time. */
+  until: number;
+}
+
+/** Something a spam trap caught, filed as junk until `until` (docs/honeypot.md, part A). */
+export interface TrapBlock {
+  kind: "network" | "domain" | "address" | "link" | "digest";
+  value: string;
+  /** The trap address that caught it last. */
+  trap: string;
+  hits: number;
+  /** Unix time. */
+  since: number;
+  /** Unix time. */
+  until: number;
+}
+
+export interface TrapCatches {
+  trap: string;
+  hits: number;
+  /** Unix time. */
+  lastAt: number;
+}
+
+export interface HoneypotView {
+  decoys: HoneypotTrap[];
+  baits: HoneypotTrap[];
+  /** Logins attackers tried that do not exist here, as decoy candidates. */
+  suggestions: string[];
+  events: HoneypotEvent[];
+  blocks: HoneypotBlock[];
+  trapCatches: TrapCatches[];
+  trapBlocks: TrapBlock[];
+  languages: string[];
 }

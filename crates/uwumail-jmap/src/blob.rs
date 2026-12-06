@@ -86,10 +86,26 @@ pub async fn download(
     headers: HeaderMap,
 ) -> Response {
     let client = client.map(|Extension(c)| c).unwrap_or_default();
-    let owner = match jmap.inner.auth.account_for(&headers, client, false).await {
-        Ok(owner) => owner,
+    let login = match jmap.inner.auth.login_for(&headers, client, false).await {
+        Ok(login) => login,
         Err(err) => return err.into_response(),
     };
+    // A contact's vCard (`V` + card id, docs/jmap-prm.md): own account, a card it sees, and a
+    // credential allowed address books.
+    if let Some(card) = blob_id.strip_prefix('V') {
+        let card = ids::parse('k', card).filter(|_| {
+            account == ids::account(login.account.id) && login.may_use_dav() && login.account.protocols.carddav
+        });
+        let found = match card {
+            Some(card) => jmap.inner.store.contact_cards(login.account.id, Some(vec![card])).await.unwrap_or_default(),
+            None => Vec::new(),
+        };
+        return match found.into_iter().next() {
+            Some(record) => blob_response(record.content.into_bytes(), "text/vcard; charset=utf-8".to_owned(), &name),
+            None => problem(StatusCode::NOT_FOUND, "Unknown blob."),
+        };
+    }
+    let owner = login.account;
     let Some(reference) = ids::parse_blob(&blob_id) else {
         return problem(StatusCode::NOT_FOUND, "Unknown blob.");
     };

@@ -163,7 +163,7 @@ impl std::fmt::Display for Network {
 /// Whether strangers can come from this address at all. One that only exists in the house or on
 /// the machine is a reverse proxy, a container network or the people living here: counting its
 /// mistakes is fine, keeping it out for a day would keep out everyone behind it.
-fn public(ip: IpAddr) -> bool {
+pub(crate) fn public(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v4) => {
             let [a, b, ..] = v4.octets();

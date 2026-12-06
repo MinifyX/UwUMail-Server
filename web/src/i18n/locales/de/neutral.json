@@ -372,14 +372,16 @@
       "backupFailed": "Das letzte Backup ist fehlgeschlagen.",
       "backupOld": "Das letzte erfolgreiche Backup war {{time}}.",
       "updateAvailable": "Version {{version}} ist erschienen.",
-      "sendingSuspended": "{{login}} darf eine Zeit lang nicht an andere Server senden."
+      "sendingSuspended": "{{login}} darf eine Zeit lang nicht an andere Server senden.",
+      "honeypotActivity": "Neue Aktivität im Honeypot: {{events}} Einträge, zuletzt von {{lastIp}} {{time}}."
     },
     "hints": {
       "certRenewalFailing": "Im Server-Log steht, warum. Oft zeigt ein Name (noch) nicht auf diesen Server oder Port 80 ist von außen nicht erreichbar.",
       "backupFailed": "Auf der Backup-Seite steht der Fehler. Prüfe das Ziel und starte eins von Hand.",
       "backupOld": "Backups laufen normalerweise jede Nacht. Auf der Backup-Seite siehst du, ob sie pausiert sind oder was schiefging.",
       "updateAvailable": "Auf der Update-Seite steht, was neu ist, und ein Klick aktualisiert.",
-      "sendingSuspended": "Zu viele Ablehnungen, Bounces oder Beschwerden. Der Tab „Versand“ unter Protokolle zeigt den Grund und hebt die Pause auf."
+      "sendingSuspended": "Zu viele Ablehnungen, Bounces oder Beschwerden. Der Tab „Versand“ unter Protokolle zeigt den Grund und hebt die Pause auf.",
+      "honeypotActivity": "Jemand hat ein Lockkonto, ein Köder-Passwort oder einen Köder-Link benutzt. Der Tab „Honeypot“ unter Protokolle zeigt, was getan wurde."
     }
   },
   "stats": {
@@ -1653,6 +1655,7 @@
       "live": "Live-Log",
       "changes": "Änderungen",
       "blocks": "Sperren",
+      "honeypot": "Honeypot",
       "shipping": "Log-Versand",
       "sending": "Versand"
     },
@@ -1696,6 +1699,82 @@
         "duplicate": "Das steht schon in der Liste.",
         "saved": "Ausnahmen gespeichert.",
         "notResolved": "noch nicht aufgelöst"
+      }
+    },
+    "honeypotIntro": "Lockkonten und Köder-Zugangsdaten, die in ein falsches Postfach führen, was dort getan wurde und welche Netze von echten Konten ferngehalten werden.",
+    "honeypot": {
+      "login": "Login",
+      "language": "Sprache des Inhalts",
+      "add": "Hinzufügen",
+      "remove": "{{login}} entfernen",
+      "removeConfirm": "{{login}} entfernen? Das falsche Postfach und das Protokoll bleiben erhalten.",
+      "decoys": {
+        "title": "Lockkonten",
+        "intro": "Adressen, die es hier nicht gibt. Jedes Passwort öffnet ein falsches Postfach; nichts darin gehört zu einem echten Konto.",
+        "hint": "Eine Adresse, die hier nicht vergeben ist, z. B. admin@example.com.",
+        "empty": "Noch keine Lockkonten.",
+        "suggestions": "Oft probierte Adressen, die hier frei sind:"
+      },
+      "baits": {
+        "title": "Köder-Zugangsdaten",
+        "intro": "Ein Login mit eigenem Passwort, das du irgendwo auslegst (eine Notiz, ein altes Backup). Nur dieses Passwort öffnet das falsche Postfach.",
+        "hint": "Eine Adresse, die hier nicht vergeben ist.",
+        "empty": "Noch keine Köder-Zugangsdaten.",
+        "password": "Das Passwort für {{login}}. Es wird nur jetzt angezeigt:"
+      },
+      "blocks": {
+        "title": "Von echten Konten ferngehalten",
+        "intro": "Netze, die eine Falle berührt haben, dürfen sich 30 Tage lang nicht bei echten Konten anmelden. Das falsche Postfach bleibt für sie offen.",
+        "empty": "Kein Netz ist gesperrt.",
+        "facts": "{{ip}} · probiert: {{login}} · bis {{until}}",
+        "unblock": "Entsperren",
+        "unblocked": "{{network}} ist entsperrt."
+      },
+      "events": {
+        "title": "Was getan wurde",
+        "ip": "IP-Adresse",
+        "when": "Wann",
+        "what": "Was",
+        "client": "Client",
+        "filter": "Filtern",
+        "empty": {
+          "title": "Noch nichts",
+          "body": "Sobald jemand eine Falle benutzt, erscheint es hier."
+        }
+      },
+      "kinds": {
+        "login": "Anmeldung",
+        "loginFailed": "Falsches Passwort",
+        "command": "Befehl",
+        "request": "Anfrage",
+        "link": "Köder-Link geöffnet",
+        "send": "Versand (zurückgehalten)",
+        "block": "Gesperrt"
+      },
+      "rulesTitle": "So funktioniert der Honeypot",
+      "rules": {
+        "fake": "Fallen führen nur in ein eigenes falsches Postfach. Ein echtes Konto wird nie zur Falle.",
+        "nothingLeaves": "Mails aus dem falschen Postfach sehen verschickt aus, verlassen den Server aber nie.",
+        "block": "Wer eine Falle benutzt, wird 30 Tage lang von echten Konten ausgesperrt; das kannst du hier aufheben.",
+        "never": "Sitzungen, Speicher und Protokollzeilen pro Netz sind begrenzt, damit der Honeypot den Server nicht fluten kann."
+      },
+      "trapBlocks": {
+        "title": "Von Spamfallen gefangen",
+        "intro": "Woher Mails an die Spamfallen kamen. 30 Tage nach dem letzten Fang landen Mails mit demselben Netz, derselben Absenderdomain, demselben Link oder Text im Spam. Absender, die hier jemand kennt, kommen nie auf die Liste.",
+        "catches_one": "{{trap}}: {{count}} Mail, zuletzt {{at}}",
+        "catches_other": "{{trap}}: {{count}} Mails, zuletzt {{at}}",
+        "empty": "Nichts gelistet.",
+        "facts_one": "{{trap}} · {{count}} Fang · bis {{until}}",
+        "facts_other": "{{trap}} · {{count}} Fänge · bis {{until}}",
+        "remove": "{{value}} entfernen",
+        "removed": "{{value}} ist nicht mehr gelistet.",
+        "kind": {
+          "network": "Netz",
+          "domain": "Absenderdomain",
+          "address": "Absenderadresse",
+          "link": "Link-Domain",
+          "digest": "Text-Fingerabdruck"
+        }
       }
     },
     "sendingIntro": "Konten, die eine Zeit lang nicht an andere Server senden dürfen, und Beschwerden über Mails von diesem Server.",
@@ -3828,30 +3907,6 @@
         "block": "Blockiert",
         "points": "Gibt Punkte"
       }
-    },
-    "spamnet": {
-      "title": "Spam-Netz",
-      "intro": "Eine Liste, die UwUMail-Server gemeinsam führen: Was viele von ihnen als Spam erkannt haben, gibt auch hier Punkte. Abrufen und Melden sind getrennt; beides ist aus, bis du es einschaltest.",
-      "fetchLabel": "Gemeinsame Liste nutzen",
-      "fetchHint": "Alle 15 Minuten holt der Server die Liste. Ein Treffer gibt bis zu 4 Punkte je Art, zusammen höchstens 6.",
-      "reportLabel": "Spam melden",
-      "reportHint": "Schiebt jemand eine Mail in den Spam-Ordner oder heraus oder lehnt der Filter eine Mail ab, meldet der Server ihre Fingerabdrücke. Nie Mail von deinen eigenen Domains und nie authentifizierte Mail von Kontakten.",
-      "sharedTitle": "Was geteilt wird",
-      "shared": "Fingerabdrücke des Textes (Hashes, aus denen sich der Text nicht zurückgewinnen lässt), die Domains von Links, die Adresse des einliefernden Servers und die Domain des Absenders. Dazu einmalig der Name dieses Servers zur Anmeldung.",
-      "notSharedTitle": "Was nie geteilt wird",
-      "notShared": "Empfänger, der Inhalt, Betreffs, Anhänge, die volle Adresse des Absenders und wer eine Mail markiert hat.",
-      "notYet": "Noch nicht",
-      "fetched_one": "{{entries}} Eintrag in der Liste · geholt {{when}}",
-      "fetched_other": "{{entries}} Einträge in der Liste · geholt {{when}}",
-      "fetchFailed": "Letzter Abruf fehlgeschlagen: {{error}}",
-      "reported_one": "{{sent}} Meldung gesendet {{when}} · {{queued}} warten",
-      "reported_other": "{{sent}} Meldungen gesendet {{when}} · {{queued}} warten",
-      "reportFailed": "Letzte Meldungen fehlgeschlagen: {{error}}",
-      "sync": "Jetzt abgleichen",
-      "synced": "Mit dem Spam-Netz abgeglichen.",
-      "syncFailed": "Abgleich fehlgeschlagen: {{error}}",
-      "newsTitle": "Spam-Netz",
-      "newsText": "UwUMail-Server können jetzt teilen, was sie als Spam erkennen. Aus, bis ein Admin es einschaltet, unter Spamfilter → Listen."
     }
   },
   "vpn": {
@@ -3977,9 +4032,6 @@
       "assist": "Anfragen an KI-Anbieter",
       "assistHint": "Nur Anbieter im Internet. Einer in deinem lokalen Netz, etwa ein Ollama, wird immer direkt erreicht.",
       "assistShort": "KI-Anbieter",
-      "spamnet": "Anfragen an das Spam-Netz",
-      "spamnetHint": "Abruf der gemeinsamen Liste und Meldungen. Das Spam-Netz sieht dann die Adresse des VPN statt die des Servers.",
-      "spamnetShort": "Spam-Netz",
       "parcels": "Fragen an Paketdienste",
       "parcelsHint": "Die Paketabfrage: Paketdienste sehen dann die Adresse des Proxys statt die des Servers.",
       "parcelsShort": "Paketdienste"
@@ -5229,8 +5281,7 @@
   },
   "news": {
     "close": "Schließen",
-    "spamnetParcels": {
-      "title": "Neu: Spam-Netz und Paketabfrage",
+    "parcels": {
       "parcelsTitle": "Paketabfrage",
       "parcelsText": "Der Server kann DHL, UPS, FedEx und andere direkt nach dem Stand eines Pakets fragen, nur mit der Sendungsnummer. Sie ist aus, bis du sie einschaltest.",
       "parcelsOpen": "Zu den Einstellungen"

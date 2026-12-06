@@ -64,6 +64,8 @@ pub const BIRTHDAYS: &str = "urn:uwumail:jmap:birthdays";
 pub const ASSIST: &str = "urn:uwumail:jmap:assist";
 /// Our own extension: a person's own mail in the server's backups (docs/jmap-backups.md).
 pub const BACKUPS: &str = "urn:uwumail:jmap:backups";
+/// Our own extension: private notes about people (docs/jmap-prm.md).
+pub const PRM: &str = "urn:uwumail:jmap:prm";
 /// Our own extension: signatures per domain and the domains' company signatures
 /// (`SignatureSettings/get`, `SignatureSettings/set`, docs/jmap-signatures.md).
 pub const SIGNATURES: &str = "urn:uwumail:jmap:signatures";
@@ -293,6 +295,14 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             "mayCreateAddressBook": true
         });
         document["primaryAccounts"][CONTACTS] = json!(account_id);
+        document["capabilities"][PRM] = json!({});
+        document["accounts"][&account_id]["accountCapabilities"][PRM] = json!({
+            "maxEntries": uwumail_store::MAX_ENTRIES,
+            "maxEntriesPerCard": uwumail_store::MAX_ENTRIES_PER_CARD,
+            "maxContactsPerActivity": uwumail_store::MAX_CONTACTS_PER_ACTIVITY,
+            "calendars": account.protocols.caldav
+        });
+        document["primaryAccounts"][PRM] = json!(account_id);
     }
     // Birthdays go from calendars into address books: both are needed.
     if account.protocols.caldav && account.protocols.carddav && may_use_dav {

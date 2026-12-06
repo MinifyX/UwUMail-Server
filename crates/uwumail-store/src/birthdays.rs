@@ -81,6 +81,32 @@ pub fn set_server_language(code: &str) {
     if let Ok(mut language) = SERVER_LANGUAGE.write() {
         *language = BirthdayLanguage::from_code(code);
     }
+    if let Ok(mut language) = SERVER_LANGUAGE_CODE.write() {
+        *language = language_code(code);
+    }
+}
+
+/// The server's language among those the PRM strings exist in (`crate::prm`).
+static SERVER_LANGUAGE_CODE: std::sync::RwLock<&'static str> = std::sync::RwLock::new("de");
+
+/// `de`, `en`, `fr`, `nl`, `ja` or `zh`; English for every other code.
+pub(crate) fn language_code(code: &str) -> &'static str {
+    let base = code.trim().split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
+    ["de", "en", "fr", "nl", "ja", "zh"].into_iter().find(|known| *known == base).unwrap_or("en")
+}
+
+/// The person's language as [`language_code`] gives it, or the server's.
+pub(crate) fn language_code_of(conn: &Connection, account_id: i64) -> Result<&'static str> {
+    let preferences: Option<String> =
+        conn.query_row("SELECT preferences FROM accounts WHERE id = ?1", [account_id], |row| row.get(0)).optional()?;
+    let chosen = preferences
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| value.get("language").and_then(|v| v.as_str()).map(str::to_owned))
+        .filter(|code| code != "system" && !code.is_empty());
+    Ok(match chosen {
+        Some(code) => language_code(&code),
+        None => SERVER_LANGUAGE_CODE.read().map(|code| *code).unwrap_or("de"),
+    })
 }
 
 fn server_language() -> BirthdayLanguage {
@@ -456,7 +482,7 @@ fn raw_lines(content: &str) -> Vec<RawLine> {
 // Titles
 
 /// iCalendar TEXT escaping (RFC 5545, 3.3.11).
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -704,7 +730,7 @@ fn derived_events(card_id: i64, dates: &CardDates, language: BirthdayLanguage) -
 }
 
 /// The object with a DTSTAMP, as it is stored.
-fn stamped(body: &Component, at: i64) -> String {
+pub(crate) fn stamped(body: &Component, at: i64) -> String {
     let mut calendar = body.clone();
     if let Some(event) = calendar.components.iter_mut().find(|c| c.name == "VEVENT") {
         let stamp = chrono::DateTime::from_timestamp(at, 0).unwrap_or_default().format("%Y%m%dT%H%M%SZ").to_string();
@@ -714,7 +740,7 @@ fn stamped(body: &Component, at: i64) -> String {
 }
 
 /// A stored object without its DTSTAMP, to compare with what it should be.
-fn unstamped(content: &str) -> Option<Component> {
+pub(crate) fn unstamped(content: &str) -> Option<Component> {
     let mut calendar = Component::parse(content)?;
     for event in calendar.components.iter_mut().filter(|c| c.name == "VEVENT") {
         event.remove("DTSTAMP");

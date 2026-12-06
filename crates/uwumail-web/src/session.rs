@@ -54,6 +54,10 @@ impl FromRequestParts<Web> for Session {
     async fn from_request_parts(parts: &mut Parts, web: &Web) -> Result<Self, Self::Rejection> {
         let client = client(parts);
         let token = token(&parts.headers, client.https).ok_or(ApiError::NotLoggedIn)?;
+        // Rejected rather than deleted: lifting the block gives the person their sessions back.
+        if web.store().is_honeypot_blocked(&client.ip.to_string()) {
+            return Err(ApiError::NotLoggedIn);
+        }
         let session = web.store().web_session(&token, SESSION_LIFETIME_SECS).await?.ok_or(ApiError::NotLoggedIn)?;
         if !matches!(parts.method, Method::GET | Method::HEAD) {
             let sent = parts.headers.get(CSRF_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();

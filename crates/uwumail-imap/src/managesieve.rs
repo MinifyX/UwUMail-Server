@@ -636,7 +636,12 @@ impl Session {
                 self.send(&ok("Logged in, hi")).await?;
                 Ok(Flow::Continue)
             }
-            Ok(MailAuth::Denied(reason)) => {
+            Ok(refused) => {
+                // The honeypot has no Sieve: a decoy (never handed out here) is a wrong login.
+                let reason = match refused {
+                    MailAuth::Denied(reason) => reason,
+                    _ => MailAuthDenied::Invalid,
+                };
                 match reason {
                     MailAuthDenied::AppPasswordRequired => {}
                     MailAuthDenied::UnknownLogin => {

@@ -639,6 +639,9 @@ struct Session {
     kind: ListenerKind,
     helo: Option<String>,
     account: Option<Account>,
+    /// Logged in to the honeypot (docs/honeypot.md): everything looks fine, nothing is sent.
+    decoy: Option<Box<uwumail_store::Decoy>>,
+    decoy_recipients: usize,
     envelope: Option<Envelope>,
     recipients: Vec<Recipient>,
     message: Vec<u8>,
@@ -658,6 +661,8 @@ impl Session {
             kind,
             helo: None,
             account: None,
+            decoy: None,
+            decoy_recipients: 0,
             envelope: None,
             recipients: Vec::new(),
             message: Vec::new(),
@@ -888,6 +893,7 @@ impl Session {
     fn reset_transaction(&mut self) {
         self.envelope = None;
         self.recipients.clear();
+        self.decoy_recipients = 0;
         self.message.clear();
         self.message_too_big = false;
     }
@@ -908,7 +914,7 @@ impl Session {
             Request::Mail { from } => self.mail(from).await,
             Request::Rcpt { to } => self.rcpt(to).await,
             Request::Data => {
-                if self.recipients.is_empty() {
+                if self.recipients.is_empty() && self.decoy_recipients == 0 {
                     self.error("503 5.5.1 Send MAIL and RCPT first\r\n").await?;
                     return Ok(Next::Continue);
                 }
@@ -916,7 +922,7 @@ impl Session {
                 Ok(Next::Data)
             }
             Request::Bdat { chunk_size, is_last } => {
-                if self.recipients.is_empty() {
+                if self.recipients.is_empty() && self.decoy_recipients == 0 {
                     return Ok(Next::BdatDiscard(chunk_size));
                 }
                 Ok(Next::Bdat { size: chunk_size, last: is_last })
@@ -1016,7 +1022,7 @@ impl Session {
             self.error("538 5.7.11 Encryption required, use STARTTLS first\r\n").await?;
             return Ok(Next::Continue);
         }
-        if self.account.is_some() {
+        if self.account.is_some() || self.decoy.is_some() {
             self.error("503 5.5.1 Already authenticated\r\n").await?;
             return Ok(Next::Continue);
         }
@@ -1186,6 +1192,12 @@ impl Session {
                 self.reply("235 2.7.0 Authentication succeeded\r\n").await?;
                 Ok(Next::Continue)
             }
+            Ok(MailAuth::Decoy(decoy)) => {
+                tracing::info!(login = %decoy.account.login, peer = %self.peer, "smtp honeypot login");
+                self.decoy = Some(decoy);
+                self.reply("235 2.7.0 Authentication succeeded\r\n").await?;
+                Ok(Next::Continue)
+            }
             Ok(MailAuth::Denied(reason)) => {
                 match reason {
                     // A phone still using the right account password should not lock out its network.
@@ -1218,6 +1230,17 @@ impl Session {
         }
         if self.envelope.is_some() {
             self.error("503 5.5.1 Nested MAIL command\r\n").await?;
+            return Ok(Next::Continue);
+        }
+        if let Some(decoy) = &self.decoy {
+            let address = from.address.trim().to_owned();
+            if !address.eq_ignore_ascii_case(&decoy.account.login) {
+                let text = format!("553 5.7.1 You are not allowed to send as <{address}>\r\n");
+                self.error(&text).await?;
+                return Ok(Next::Continue);
+            }
+            self.envelope = Some(Envelope { address, size: from.size, env_id: from.env_id });
+            self.reply("250 2.1.0 Sender OK\r\n").await?;
             return Ok(Next::Continue);
         }
         if self.kind.is_submission() && self.account.is_none() {
@@ -1260,6 +1283,15 @@ impl Session {
             self.error("501 5.1.3 Bad recipient address syntax\r\n").await?;
             return Ok(Next::Continue);
         };
+        if self.decoy.is_some() {
+            if self.recipients.len() + self.decoy_recipients >= ctx.live().smtp.max_recipients {
+                self.reply("452 4.5.3 Too many recipients\r\n").await?;
+                return Ok(Next::Continue);
+            }
+            self.decoy_recipients += 1;
+            self.reply("250 2.1.5 Recipient OK\r\n").await?;
+            return Ok(Next::Continue);
+        }
         let address = format!("{local}@{domain}");
         let store = &ctx.store;
         // An internal-only account (as it is now, not as it was at login), or one sending as the
@@ -1528,6 +1560,17 @@ impl Session {
         let Some(envelope) = envelope else {
             return self.reply("503 5.5.1 Send MAIL first\r\n").await;
         };
+        if let Some(decoy) = &self.decoy {
+            // Looks queued, goes nowhere: only noted in the honeypot's log.
+            let recipients = std::mem::take(&mut self.decoy_recipients);
+            let subject = headers::first_value(&raw, "Subject").unwrap_or_default();
+            let detail = format!("{recipients} recipients, {} bytes, {subject}", raw.len());
+            let peer = self.peer.to_string();
+            if let Err(err) = decoy.store.honeypot_log(&peer, &decoy.account.login, "smtp", "", "send", &detail).await {
+                tracing::warn!(%err, "honeypot log failed");
+            }
+            return self.reply(&format!("250 2.0.0 Message queued as {}\r\n", crate::random_id())).await;
+        }
         let raw = match mime_structure(raw).await {
             Ok(raw) => raw,
             Err(answer) => return self.reply(&answer).await,
@@ -1697,27 +1740,15 @@ pub(crate) async fn receive(
         verdict: verdict.as_ref(),
         fetched: provenance.as_ref(),
         outbound: false,
+        mail_from: &envelope.address,
     };
-    let mut score = if live.spam.enabled && (client.is_some() || provenance.is_some()) {
+    let score = if live.spam.enabled && (client.is_some() || provenance.is_some()) {
         spam::score(&ctx, &live.spam, source, &raw).await
     } else {
         None
     };
     let verified_from =
         verdict.as_ref().and_then(|v| v.from_address.clone().filter(|_| v.from_verified || v.dmarc_passed));
-    // What the hub says never files a recipient's contact who is who they say (security audit
-    // 0.38.0 S-1); an allowed sender is not junk for that recipient anyway.
-    if let Some(score) = score.as_mut()
-        && score.hits.iter().any(|hit| hit.rule.starts_with("SPAMNET_"))
-        && let Some(from) = verified_from.clone()
-    {
-        for (account_id, _) in &targets {
-            if ctx.store.knows_sender(*account_id, from.clone()).await.unwrap_or(false) {
-                score.without_spamnet();
-                break;
-            }
-        }
-    }
     let outcome = score.as_ref().map_or(spam::Outcome::Deliver, |score| spam::outcome(&live.spam, score.points));
     // What the filter saw, for the log: the score and the rules behind it.
     let spam_score = score.as_ref().map(|score| score.points);
@@ -1798,11 +1829,6 @@ pub(crate) async fn receive(
             virus: None,
         };
         note_spam(&ctx, &live.spam.log, note).await;
-        // Only what the score refuses: a person's blocked senders are their own business.
-        if server_rejects && let Some(features) = score.as_ref().and_then(|score| score.spamnet.as_ref()) {
-            let authenticated = verdict.as_ref().is_some_and(|verdict| verdict.dmarc_passed);
-            spam::spamnet::report_refused(&ctx, features, authenticated).await;
-        }
         ctx.store.stats().count(uwumail_store::Stat::RefusedSpam);
         return "550 5.7.1 This message looks like spam\r\n".into();
     }
@@ -2048,7 +2074,31 @@ pub(crate) async fn receive(
         // delivers it nowhere. The sender hears the same 250 as everyone: a trap that answers
         // differently is crossed off the list and then it catches nothing.
         if recipient.trap {
-            if live.spam.bayes
+            // Remember what it was caught by, unless somebody here knows the sender: then it is
+            // neither blocked nor learned from (docs/honeypot.md).
+            let senders = spam::traps::senders(&envelope.address, verdict.as_ref());
+            let keys = match score.as_ref() {
+                Some(score) => score.trap_keys.clone(),
+                None => {
+                    spam::traps::keys(
+                        &ctx,
+                        client.as_ref().map(|(ip, _)| *ip),
+                        &spam::traps::proven(verdict.as_ref()),
+                        &[],
+                        "",
+                    )
+                    .await
+                }
+            };
+            let noted =
+                ctx.store.note_trap_catch(&recipient.address, senders, keys, crate::now()).await.unwrap_or_else(
+                    |err| {
+                        tracing::warn!(%id, %err, "a spam trap's catch could not be noted");
+                        false
+                    },
+                );
+            if noted
+                && live.spam.bayes
                 && let Err(err) = ctx.store.learn_message(&message, true).await
             {
                 tracing::warn!(%id, %err, "a trapped message could not be handed to the filter");
@@ -2442,12 +2492,6 @@ pub(crate) async fn receive(
         });
         let sender = spam::reputation_subject(client.as_ref().map(|(ip, _)| *ip), verdict.as_ref());
         tokio::spawn(crate::parcels::cross_check(smtp.clone(), entry, sender, parcel_checks, crate::now()));
-    }
-
-    // What the Spam-Netz would hear of it, should a person mark it as junk or not junk later.
-    if let (Some(features), Some(stored)) = (score.as_ref().and_then(|score| score.spamnet.as_ref()), &stored) {
-        let authenticated = verdict.as_ref().is_some_and(|verdict| verdict.dmarc_passed);
-        spam::spamnet::keep(&ctx, stored.clone(), features, authenticated).await;
     }
 
     // Count the message for whoever sent it, so a sender that keeps behaving gets the benefit

@@ -239,7 +239,7 @@ impl Authenticator {
         or_masked: bool,
     ) -> Result<Login, AuthError> {
         if headers.get(header::AUTHORIZATION).is_none() {
-            let account = self.session_account(headers, client.https, changes).await?;
+            let account = self.session_account(headers, client, changes).await?;
             // session_account only answers with a cookie there.
             let token = session_cookie(headers, client.https).unwrap_or_default();
             return Ok(Login {
@@ -259,11 +259,21 @@ impl Authenticator {
     /// The same three conditions the portal shows the way in by. An account that is told it has no
     /// webmail must not get one by asking for it directly — an answer that only the button knows
     /// about is not a rule, it is a decoration.
-    async fn session_account(&self, headers: &HeaderMap, https: bool, changes: bool) -> Result<Account, AuthError> {
+    async fn session_account(
+        &self,
+        headers: &HeaderMap,
+        client: ClientInfo,
+        changes: bool,
+    ) -> Result<Account, AuthError> {
         if !self.webmail.load(Ordering::Relaxed) {
             return Err(AuthError::Missing);
         }
-        let token = session_cookie(headers, https).ok_or(AuthError::Missing)?;
+        let token = session_cookie(headers, client.https).ok_or(AuthError::Missing)?;
+        // A network the honeypot blocked keeps its sessions but cannot use them until the block
+        // ends or an admin lifts it; the fake mailbox's own sessions are what it is meant to see.
+        if !self.store.is_honeypot() && self.store.is_honeypot_blocked(&client.ip.to_string()) {
+            return Err(AuthError::Invalid);
+        }
         let session = match self.store.web_session(&token, WEB_SESSION_LIFETIME_SECS).await {
             Ok(Some(session)) => session,
             Ok(None) => return Err(AuthError::Invalid),
@@ -302,6 +312,7 @@ impl Authenticator {
         let cached = self.cache.lock().expect("auth cache poisoned").get(&key).copied();
         if let Some((account_id, since, cached_at)) = cached
             && since.elapsed() < CACHE_LIFETIME
+            && !self.store.is_honeypot_blocked(&client.ip.to_string())
         {
             match self.store.account_by_id(account_id).await {
                 // A new password, app password rule or second factor since then ends the cached
@@ -333,6 +344,9 @@ impl Authenticator {
         let checked = self.store.authenticate_mail(login, password, self.scope, self.protocol, &ip).await;
         drop(attempt);
         match checked {
+            // Only the honeypot's own router serves a decoy (the HTTP switch sends it there first);
+            // one that slips past it, e.g. a decoy added mid-request, is a wrong login here.
+            Ok(MailAuth::Decoy(_)) => Err(AuthError::Invalid),
             Ok(MailAuth::Ok { account, app_password, credential, scopes }) => {
                 self.limiter().record_success_of(client.ip, login, &account.login);
                 // App passwords are a quick lookup; only the slow account password is worth caching.
@@ -382,6 +396,7 @@ impl Authenticator {
         };
         match checked {
             Ok((MailAuth::Ok { account, credential, scopes, .. }, _)) => Ok(Login { account, credential, scopes }),
+            Ok((MailAuth::Decoy(_), _)) => Err(AuthError::Invalid),
             Ok((MailAuth::Denied(reason), _)) => {
                 self.limiter().record_wrong_token(client.ip);
                 tracing::warn!(ip = %client.ip, %reason, protocol = self.protocol, "failed bearer login");

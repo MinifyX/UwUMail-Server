@@ -14,8 +14,8 @@ use uwumail_smtp::{Smtp, SmtpSettings};
 use uwumail_store::{NewAccount, NewQueueRecipient, Role, Store};
 use uwumail_web::{CSRF_HEADER, Web, WebSettings};
 
-const SCANNER: &str = "203.0.113.7";
-const ADMIN: &str = "198.51.100.20";
+pub const SCANNER: &str = "203.0.113.7";
+pub const ADMIN: &str = "198.51.100.20";
 
 async fn open(dir: &std::path::Path) -> (Router, Store) {
     let store = Store::open(dir).await.unwrap();
@@ -42,7 +42,7 @@ async fn open(dir: &std::path::Path) -> (Router, Store) {
     (web.router(), store)
 }
 
-async fn setup() -> (Router, Store, tempfile::TempDir) {
+pub async fn setup() -> (Router, Store, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let (app, store) = open(dir.path()).await;
     store.create_domain("example.org").await.unwrap();
@@ -65,7 +65,7 @@ async fn setup() -> (Router, Store, tempfile::TempDir) {
 /// The cookie and the CSRF token of a login, when there is one.
 type Session<'a> = Option<(&'a str, &'a str)>;
 
-async fn call(
+pub async fn call(
     app: &Router,
     from: &str,
     method: &str,
@@ -96,11 +96,11 @@ async fn call(
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null), cookie)
 }
 
-async fn try_login(app: &Router, from: &str, login: &str, password: &str) -> (StatusCode, Value, Option<String>) {
+pub async fn try_login(app: &Router, from: &str, login: &str, password: &str) -> (StatusCode, Value, Option<String>) {
     call(app, from, "POST", "/api/auth/login", Some(json!({ "login": login, "password": password })), None).await
 }
 
-async fn admin(app: &Router) -> (String, String) {
+pub async fn admin(app: &Router) -> (String, String) {
     let (status, body, cookie) = try_login(app, ADMIN, "nyu@example.org", "katzenpfote-123").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     (cookie.unwrap(), body["csrfToken"].as_str().unwrap().to_owned())

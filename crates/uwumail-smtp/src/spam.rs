@@ -18,7 +18,7 @@ mod lists;
 mod parcels;
 pub mod phishing;
 mod recheck;
-pub(crate) mod spamnet;
+pub(crate) mod traps;
 mod uri_lists;
 mod words;
 
@@ -27,8 +27,6 @@ pub(crate) use bayes::takes_more_ham;
 pub use feeds::{FEEDS, Feed, feed, run_list_updates};
 pub(crate) use feeds::{refresh_feed, refresh_word_source};
 pub use recheck::run_recheck;
-pub use spamnet::{SpamNetStatus, run_spamnet};
-pub(crate) use spamnet::{spamnet_status, sync_spamnet};
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::{Duration, Instant};
@@ -182,9 +180,9 @@ pub struct Score {
     /// points, so this is kept for the history rather than for the score.
     #[serde(skip)]
     pub(crate) reverse_name: Option<String>,
-    /// What the Spam-Netz would get to hear of this message, when it is on.
+    /// What a spam trap would remember of this message (see [`traps::keys`]); empty for outgoing mail.
     #[serde(skip)]
-    pub(crate) spamnet: Option<spamnet::Features>,
+    pub(crate) trap_keys: Vec<uwumail_store::TrapKey>,
 }
 
 /// The compiled word lists and built-in lists, kept between messages.
@@ -194,14 +192,6 @@ impl Score {
     fn add(&mut self, rule: &'static str, points: f32, detail: Option<String>) {
         self.points += points;
         self.hits.push(Hit { rule, points, detail });
-    }
-
-    /// Takes back what the Spam-Netz list gave.
-    pub(crate) fn without_spamnet(&mut self) {
-        let (spamnet, kept): (Vec<Hit>, Vec<Hit>) =
-            std::mem::take(&mut self.hits).into_iter().partition(|hit| hit.rule.starts_with("SPAMNET_"));
-        self.points -= spamnet.iter().map(|hit| hit.points).sum::<f32>();
-        self.hits = kept;
     }
 
     /// The score on the message's own merits, without what the filter learned: the sender's
@@ -364,6 +354,8 @@ pub struct Source<'a> {
     /// A message one of our own people submitted to go out: there is no other server, so nothing
     /// that judges one (greeting, address, reverse name, reputation) applies.
     pub outbound: bool,
+    /// The envelope sender (`MAIL FROM`), empty when unknown or for a bounce.
+    pub mail_from: &'a str,
 }
 
 /// Scores a message from another server, or one taken out of a mailbox elsewhere.
@@ -372,7 +364,7 @@ pub struct Source<'a> {
 /// (the address here is the server it talked to), so what is left is a scanner, a NAS or another
 /// machine in the house, which has no reverse name, no blocklist entry and usually no DKIM.
 pub async fn score(ctx: &Context, config: &SpamConfig, source: Source<'_>, raw: &[u8]) -> Option<Score> {
-    let Source { ip, helo, verdict, fetched, outbound } = source;
+    let Source { ip, helo, verdict, fetched, outbound, mail_from } = source;
     if ip.is_some_and(is_private) {
         return None;
     }
@@ -433,9 +425,8 @@ pub async fn score(ctx: &Context, config: &SpamConfig, source: Source<'_>, raw: 
         link_hosts,
         files,
         from_domain,
-        from_address,
         reply_to_domain,
-        digests,
+        link_domains,
         ..
     } = examination;
 
@@ -480,6 +471,19 @@ pub async fn score(ctx: &Context, config: &SpamConfig, source: Source<'_>, raw: 
         }
     }
 
+    // What a spam trap caught counts as much as a strong list: junk on its own (docs/honeypot.md).
+    if !outbound {
+        let senders = traps::senders(mail_from, verdict);
+        score.trap_keys = traps::keys(ctx, ip, &traps::proven(verdict), &link_domains, &text).await;
+        match ctx.store.trap_listed(senders, score.trap_keys.clone(), crate::now()).await {
+            Ok(Some(key)) => {
+                score.add("SPAM_TRAP_LISTED", config.junk_score, Some(format!("{}: {}", key.kind, key.value)))
+            }
+            Ok(None) => {}
+            Err(err) => tracing::warn!(%err, "reading the spam trap list failed"),
+        }
+    }
+
     // The whole server's word lists, where a domain's and a person's own count per recipient, and what
     // the built-in lists know.
     let lists = lists::current(ctx).await;
@@ -512,20 +516,6 @@ pub async fn score(ctx: &Context, config: &SpamConfig, source: Source<'_>, raw: 
     }
     if let Some(host) = link_hosts.iter().find_map(|host| feeds::listed(&known.redirectors, host)) {
         score.add("LINK_SHORTENER", 0.5, Some(host.to_owned()));
-    }
-    let spamnet_config = ctx.spamnet();
-    if !outbound && (spamnet_config.fetch || spamnet_config.report) {
-        let features = spamnet::Features::of(
-            digests,
-            &link_hosts,
-            ip,
-            from_address.as_deref(),
-            verdict.is_some_and(|verdict| verdict.dmarc_passed),
-        );
-        if spamnet_config.fetch {
-            spamnet::add_findings(ctx, &features, &mut score).await;
-        }
-        score.spamnet = Some(features);
     }
     score.subject = subject;
     score.text = text;

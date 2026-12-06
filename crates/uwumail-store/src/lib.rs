@@ -42,6 +42,7 @@ mod greylist_hold;
 mod groups;
 mod held;
 pub mod holidays;
+mod honeypot;
 pub mod ical;
 mod identity_grants;
 mod imap;
@@ -63,6 +64,7 @@ mod objects;
 mod own;
 mod parse;
 mod password;
+mod prm;
 mod profile_pictures;
 mod public_ip;
 mod push;
@@ -81,7 +83,6 @@ mod sieve;
 mod signatures;
 mod spam;
 mod spam_log;
-mod spamnet;
 mod stats;
 mod suggestions;
 mod tls_rpt;
@@ -169,6 +170,10 @@ pub use forwarding::{ActiveForwarding, FORWARD_LINK_LIFETIME_SECS, ForwardTarget
 pub use greylist_hold::{GreylistHold, GreylistHoldMessage, MAX_HELD_SIZE, NewGreylistHold, Returning, Settled};
 pub use groups::{GROUP_MAX_MEMBERS, Group, GroupDelivery, GroupMember, GroupUpdate, NewGroup, WhoMaySend};
 pub use held::{HeldSubmission, NewHeldSubmission};
+pub use honeypot::{
+    Decoy, HONEYPOT_BLOCK_SECS, HONEYPOT_LANGUAGES, HoneypotAlert, HoneypotBlock, HoneypotEvent, HoneypotSession,
+    HoneypotTrap, HoneypotWebLogin, TRAP_BLOCK_SECS, TRAP_KINDS, TrapBlock, TrapCatches, TrapKey,
+};
 pub use imap::{DELETED_KEYWORD, FlagChange, ImapEmail, ImapMailbox, ImapMessage, ImapMessages, ImapStatus};
 pub use import::ImportProgress;
 pub use labels::{BASE_LABELS_VERSION, LabelSetup, LabelShot, LabelTokens, LabelTraining, LabelVector};
@@ -202,6 +207,10 @@ pub use objects::{CHANGES_RETENTION_SECS, Changes, EmailRecord};
 pub use own::{MailboxUsage, OwnAddress, OwnAddresses, RELEASED_ADDRESS_SECS, ReleasedAddress};
 /// Checks a password hash from another server (bcrypt or Argon2) and returns how it would be stored.
 pub use password::import_hash as normalize_imported_password_hash;
+pub use prm::{
+    ENTRY_KINDS, ENTRY_TYPE as PRM_ENTRY_TYPE, MAX_CONTACTS_PER_ACTIVITY, MAX_ENTRIES, MAX_ENTRIES_PER_CARD,
+    MAX_ENTRY_QUERY_LIMIT, is_card_property,
+};
 pub use profile_pictures::{
     AddressPicture, GroupPicture, MAX_RECEIVED_FACES, NewPicture, PUBLIC_PICTURES_SETTING, PictureMeta, PictureOwner,
     PictureVisibility, ProfileSettings, ProfileUpdate, StoredPicture,
@@ -260,9 +269,6 @@ pub use spam::{
 pub use spam_log::{
     DeliveredEmail, FetchedVerdicts, NewSpamLogEntry, SPAM_LOG_MAX_ROWS, SpamAction, SpamLogEntry, SpamLogFilter,
     SpamLogHit, SpamLogRecipient,
-};
-pub use spamnet::{
-    SPAMNET_FEATURES_DAYS, SPAMNET_QUEUE_DAYS, SpamNetEntry, SpamNetFeatures, SpamNetRemoved, SpamNetReport,
 };
 pub use stats::{STATS_RETENTION_DAYS, Stat, Stats, StatsDay};
 pub use suggestions::AddressUse;
@@ -351,12 +357,20 @@ struct Inner {
     sharing_generation: std::sync::atomic::AtomicU64,
     /// The admin's switch for parcels on the whole server (`shipments.enabled`, docs/jmap-shipments.md).
     shipments_allowed: std::sync::atomic::AtomicBool,
+    /// Decoys, baits and blocks of the login honeypot (honeypot/mod.rs).
+    honeypot: honeypot::State,
 }
 
 impl Store {
     /// Opens (or creates) the store in `data_dir` and runs pending migrations.
     pub async fn open(data_dir: impl AsRef<Path>) -> Result<Store> {
-        let data_dir = data_dir.as_ref().to_path_buf();
+        let store = Store::build(data_dir.as_ref().to_path_buf(), honeypot::State::default()).await?;
+        store.restore_blocks().await?;
+        store.restore_honeypot_blocks().await?;
+        Ok(store)
+    }
+
+    async fn build(data_dir: PathBuf, honeypot: honeypot::State) -> Result<Store> {
         tokio::fs::create_dir_all(&data_dir).await?;
         let db_path = data_dir.join("uwumail.db");
         let db = tokio::task::spawn_blocking(move || db::Database::open(&db_path))
@@ -386,9 +400,9 @@ impl Store {
                 hashing: password::Gate::new(),
                 sharing_generation: Default::default(),
                 shipments_allowed: std::sync::atomic::AtomicBool::new(true),
+                honeypot,
             }),
         };
-        store.restore_blocks().await?;
         Ok(store)
     }
 
