@@ -256,7 +256,8 @@ pub async fn run(
     tasks.spawn(jmap.clone().run_web_push(shutdown_rx.clone()));
     // Calendar alerts the server fires itself: a push to the apps or a mail (docs/jmap-calendars.md).
     tasks.spawn(jmap.clone().run_calendar_alerts(shutdown_rx.clone()));
-    let jmap = jmap.router().merge(dav.router());
+    // Logins that name a honeypot trap go to the fake mailbox instead (docs/honeypot.md).
+    let jmap = crate::honeypot::wrap(jmap.router().merge(dav.router()), store.clone(), &config.hostname, names);
     tasks.spawn(web.clone().run_health_checks(shutdown_rx.clone()));
     let setup_code = web.open_setup().await;
     let gateway = gateway::GatewayManager::new(

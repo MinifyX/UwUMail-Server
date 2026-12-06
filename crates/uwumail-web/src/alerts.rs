@@ -173,6 +173,15 @@ impl Web {
             })),
             Err(err) => tracing::debug!(%err, "reading send suspensions failed"),
         }
+        // Active while the honeypot saw something in the last 15 minutes; mailed when it starts.
+        match self.store().honeypot_alert(now).await {
+            Ok(Some(alert)) => {
+                let params = json!({ "events": alert.events, "lastAt": alert.last_at, "lastIp": alert.last_ip });
+                found.push(observation("honeypot", "honeypotActivity", AlertLevel::Warning, params, "/admin/honeypot"));
+            }
+            Ok(None) => {}
+            Err(err) => tracing::debug!(%err, "reading the honeypot log failed"),
+        }
         let build = crate::updates::build();
         let info = self.update_info().await;
         if build.release

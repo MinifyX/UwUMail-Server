@@ -70,6 +70,9 @@ pub(crate) fn finding(language: Language, code: &str) -> &'static str {
             "adminsWithoutSecondFactor" => "Ein Admin meldet sich ohne zweiten Faktor an.",
             "backupFailed" => "Das letzte Backup ist fehlgeschlagen.",
             "backupOld" => "Das letzte erfolgreiche Backup ist älter als zwei Tage.",
+            "honeypotActivity" => {
+                "Im Honeypot gibt es neue Aktivität: Anmeldungen, Befehle oder geöffnete Köder-Links."
+            }
             "sendingSuspended" => {
                 "Für das Konto {login} ist der Versand an andere Server wegen Missbrauchsverdacht vorübergehend gesperrt."
             }
@@ -111,6 +114,7 @@ pub(crate) fn finding(language: Language, code: &str) -> &'static str {
             "adminsWithoutSecondFactor" => "An admin logs in without a second factor.",
             "backupFailed" => "The last backup failed.",
             "backupOld" => "The last successful backup is more than two days old.",
+            "honeypotActivity" => "There is new activity in the honeypot: logins, commands or opened bait links.",
             "sendingSuspended" => {
                 "Sending to other servers is suspended for a while for the account {login}, as it looks like abuse."
             }
@@ -152,6 +156,9 @@ pub(crate) fn finding(language: Language, code: &str) -> &'static str {
             "adminsWithoutSecondFactor" => "Un admin se connecte sans second facteur.",
             "backupFailed" => "La dernière sauvegarde a échoué.",
             "backupOld" => "La dernière sauvegarde réussie date de plus de deux jours.",
+            "honeypotActivity" => {
+                "Il y a une nouvelle activité dans le pot de miel : connexions, commandes ou liens appâts ouverts."
+            }
             "sendingSuspended" => {
                 "L'envoi vers d'autres serveurs est suspendu pour un temps pour le compte {login}, car il ressemble à un abus."
             }
@@ -193,6 +200,9 @@ pub(crate) fn finding(language: Language, code: &str) -> &'static str {
             "adminsWithoutSecondFactor" => "Een admin logt in zonder tweede factor.",
             "backupFailed" => "De laatste back-up is mislukt.",
             "backupOld" => "De laatste geslaagde back-up is meer dan twee dagen oud.",
+            "honeypotActivity" => {
+                "Er is nieuwe activiteit in de honeypot: aanmeldingen, opdrachten of geopende lokaaslinks."
+            }
             "sendingSuspended" => {
                 "Verzenden naar andere servers is tijdelijk geblokkeerd voor het account {login}, omdat het op misbruik lijkt."
             }
@@ -232,6 +242,9 @@ pub(crate) fn finding(language: Language, code: &str) -> &'static str {
             "adminsWithoutSecondFactor" => "2段階認証なしでログインしている管理者がいます。",
             "backupFailed" => "前回のバックアップが失敗しました。",
             "backupOld" => "最後に成功したバックアップから2日以上経っています。",
+            "honeypotActivity" => {
+                "ハニーポットに新しい動きがあります：ログイン、コマンド、または開かれたおとりリンク。"
+            }
             "sendingSuspended" => {
                 "アカウント {login} は不正利用の疑いがあるため、他のサーバーへの送信が一時的に停止されています。"
             }
@@ -273,6 +286,7 @@ pub(crate) fn finding(language: Language, code: &str) -> &'static str {
             "adminsWithoutSecondFactor" => "有管理员登录时没有使用第二重验证。",
             "backupFailed" => "上一次备份失败了。",
             "backupOld" => "最近一次成功的备份已超过两天。",
+            "honeypotActivity" => "蜜罐中有新的活动：登录、命令或被打开的诱饵链接。",
             "sendingSuspended" => "账户 {login} 疑似被滥用，已暂时停止向其他服务器发送邮件。",
             "microsoftBlocked" => "Microsoft（Outlook、Hotmail）拒收来自 {ip} 的邮件（{code}）。",
             "microsoftThrottled" => "Microsoft（Outlook、Hotmail）正在限制来自 {ip} 的邮件（{code}）。",
@@ -500,6 +514,7 @@ mod tests {
         "backupFailed",
         "backupOld",
         "sendingSuspended",
+        "honeypotActivity",
     ];
 
     #[test]
