@@ -302,6 +302,7 @@ impl Authenticator {
         let cached = self.cache.lock().expect("auth cache poisoned").get(&key).copied();
         if let Some((account_id, since, cached_at)) = cached
             && since.elapsed() < CACHE_LIFETIME
+            && !self.store.is_honeypot_blocked(&client.ip.to_string())
         {
             match self.store.account_by_id(account_id).await {
                 // A new password, app password rule or second factor since then ends the cached
@@ -333,6 +334,9 @@ impl Authenticator {
         let checked = self.store.authenticate_mail(login, password, self.scope, self.protocol, &ip).await;
         drop(attempt);
         match checked {
+            // Only the honeypot's own router serves a decoy (the HTTP switch sends it there first);
+            // one that slips past it, e.g. a decoy added mid-request, is a wrong login here.
+            Ok(MailAuth::Decoy(_)) => Err(AuthError::Invalid),
             Ok(MailAuth::Ok { account, app_password, credential, scopes }) => {
                 self.limiter().record_success_of(client.ip, login, &account.login);
                 // App passwords are a quick lookup; only the slow account password is worth caching.
@@ -382,6 +386,7 @@ impl Authenticator {
         };
         match checked {
             Ok((MailAuth::Ok { account, credential, scopes, .. }, _)) => Ok(Login { account, credential, scopes }),
+            Ok((MailAuth::Decoy(_), _)) => Err(AuthError::Invalid),
             Ok((MailAuth::Denied(reason), _)) => {
                 self.limiter().record_wrong_token(client.ip);
                 tracing::warn!(ip = %client.ip, %reason, protocol = self.protocol, "failed bearer login");

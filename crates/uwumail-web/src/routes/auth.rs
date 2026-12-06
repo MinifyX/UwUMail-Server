@@ -131,6 +131,11 @@ pub(crate) async fn begin_login(
     client: ClientInfo,
     headers: &HeaderMap,
 ) -> ApiResult<Response> {
+    // A network the honeypot caught gets the answer of a wrong password (docs/honeypot.md).
+    if web.store().is_honeypot_blocked(&client.ip.to_string()) {
+        tracing::warn!(login = %account.login, ip = %client.ip, "login from a honeypot-blocked network");
+        return Err(ApiError::InvalidCredentials);
+    }
     let security = web.store().security_overview(account.id).await?;
     if !security.second_factor {
         // Failed attempts only reset once the whole login succeeded, so codes cannot be guessed endlessly.
@@ -181,6 +186,11 @@ pub(crate) async fn complete_login(
     headers: &HeaderMap,
     method: &str,
 ) -> ApiResult<Response> {
+    // Every way in ends here: passkeys and other providers too.
+    if web.store().is_honeypot_blocked(&client.ip.to_string()) {
+        tracing::warn!(login = %account.login, ip = %client.ip, "login from a honeypot-blocked network");
+        return Err(ApiError::InvalidCredentials);
+    }
     let (cookie, csrf_token) = start_session(web, account, client, headers, method).await?;
     let preferences = web.store().preferences(account.id).await?;
     let body = session_body(web, account, &csrf_token, Value::Object(preferences)).await;
