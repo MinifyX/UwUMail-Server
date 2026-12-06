@@ -443,6 +443,28 @@ X-UWUMAIL-REMINDER:1 09:00\r\nX-UWUMAIL-REMINDER:0 9:00\r\nX-UWUMAIL-REMINDER:ka
         }
     }
 
+    /// docs/plans/prm.md section 2: the PRM vCard fields survive a JMAP write and read.
+    #[test]
+    fn prm_fields_go_back_as_they_came() {
+        let card = object(json!({
+            "@type": "Card", "version": "1.0", "uid": "urn:uuid:2",
+            "name": { "components": [{ "kind": "given", "value": "Lena" }] },
+            "nicknames": { "n1": { "name": "Leni" } },
+            "speakToAs": { "pronouns": { "p1": { "pronouns": "sie/ihr" } } },
+            "onlineServices": { "s1": { "service": "Mastodon", "user": "@lena@social.example", "uri": "https://social.example/@lena" } },
+            "links": { "l1": { "uri": "https://lena.example" } },
+            "organizations": { "o1": { "name": "Example GmbH", "units": [{ "name": "Einkauf" }] } }
+        }));
+        let written = to_vcard(&card).unwrap();
+        let again = from_vcard(&written).unwrap();
+        for property in ["nicknames", "speakToAs", "onlineServices", "links", "organizations"] {
+            let text = again[property].to_string();
+            for expected in card[property].to_string().split('"').filter(|s| s.len() > 3) {
+                assert!(text.contains(expected), "{property}: {expected} missing in {text}\n{written}");
+            }
+        }
+    }
+
     #[test]
     fn new_cards_are_vcard_3() {
         let card = object(json!({

@@ -7,6 +7,10 @@ migration 0103).
 This file is the contract the three implementation agents build against in parallel. If an
 implementation has to deviate, change this file in the same commit and say so in the PR.
 
+## Status (Server)
+
+- 06.12.2026: calcard roundtrip checked (section 2).
+
 ## 1. Scope
 
 A Monica-style personal relationship manager on top of the existing UwUMail contacts. A contact
@@ -51,6 +55,10 @@ Two homes for the data:
 per-account property `uwuTags` (§4), stored in `prm_cards`, never in the vCard. Existing
 `keywords` / `CATEGORIES` in cards (written by phones) stay untouched as plain card data; the new
 UI does not show or edit them and the server never copies them into `uwuTags`.
+
+Checked 06.12.2026 (`jscontact.rs` test `prm_fields_go_back_as_they_came`): calcard writes and
+reads back `NICKNAME`, `PRONOUNS`, `SOCIALPROFILE`, `URL` and `ORG` with units unchanged. No fix
+needed.
 
 ### relatedTo / RELATED: not mirrored
 
