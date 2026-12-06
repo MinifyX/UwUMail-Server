@@ -11,7 +11,7 @@ import { useAdminPrefs, useSaveAdminPref, type AlertMails } from "./adminPrefs";
 import { LEVELS, useFindingText } from "./HealthCard";
 
 /** Codes the health overview does not know; they have their own texts. */
-const OWN_CODES = ["certRenewalFailing", "backupFailed", "backupOld", "updateAvailable", "sendingSuspended"];
+const OWN_CODES = ["certRenewalFailing", "backupFailed", "backupOld", "updateAvailable", "sendingSuspended", "honeypotActivity"];
 
 const LEVEL_OF: Record<AlertLevel, HealthLevel> = { info: "ok", warning: "warning", problem: "problem" };
 
@@ -34,7 +34,7 @@ export function useAlertText() {
       const text = t(`alerts.codes.${alert.code}`, {
         ...params,
         since: formatRelative(num("since"), i18n.language),
-        time: formatRelative(num("lastSuccessAt") || num("at"), i18n.language),
+        time: formatRelative(num("lastSuccessAt") || num("at") || num("lastAt"), i18n.language),
       });
       return { text, hint: t(`alerts.hints.${alert.code}`, { defaultValue: "" }) };
     }

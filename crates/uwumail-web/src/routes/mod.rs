@@ -17,6 +17,7 @@ pub mod fetch;
 pub mod gateway;
 pub mod greylist;
 pub mod groups;
+pub mod honeypot;
 pub mod host;
 pub mod links;
 pub mod mailbox;

@@ -761,7 +761,8 @@ impl Store {
         protocol: &str,
         ip: &str,
     ) -> Result<(MailAuth, Option<i64>)> {
-        self.authenticate_oauth_within(token, scope, false, protocol, ip).await
+        let (auth, grant) = self.authenticate_oauth_within(token, scope, false, protocol, ip).await?;
+        Ok((self.honeypot_gate(auth, ip), grant))
     }
 
     /// [`Store::authenticate_oauth_grant`] for JMAP, which also lets in apps allowed nothing but
@@ -774,7 +775,8 @@ impl Store {
         protocol: &str,
         ip: &str,
     ) -> Result<(MailAuth, Option<i64>)> {
-        self.authenticate_oauth_within(token, scope, true, protocol, ip).await
+        let (auth, grant) = self.authenticate_oauth_within(token, scope, true, protocol, ip).await?;
+        Ok((self.honeypot_gate(auth, ip), grant))
     }
 
     async fn authenticate_oauth_within(

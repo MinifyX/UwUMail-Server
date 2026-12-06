@@ -74,7 +74,7 @@ pub use client::{Connector, connect_directly};
 pub use client_slots::{ClientSlot, ClientSlots};
 pub use config::{
     AntivirusConfig, BrandConfig, DeliveryConfig, ExternalTone, FeedsConfig, InternalTone, Language, RelayConfig,
-    RelaySecurity, ReportsConfig, SmtpConfig, SpamConfig, SpamLogConfig, SpamNetConfig, ToneConfig,
+    RelaySecurity, ReportsConfig, SmtpConfig, SpamConfig, SpamLogConfig, ToneConfig,
 };
 pub use dns::DnsCaches;
 pub use fetch::is_public;
@@ -90,7 +90,6 @@ pub use outbound::run_queue;
 pub use relay::IpNetwork;
 pub use spam::{Authentication, Score, phishing, score_offline};
 pub use spam::{FEEDS, Feed, feed, run_learning, run_list_updates, run_recheck};
-pub use spam::{SpamNetStatus, run_spamnet};
 pub use stream::{BoxIo, Io};
 pub use submission::{Submission, SubmissionRecipient, SubmitError, Submitted};
 pub use tlsrpt::run_tls_reports;
@@ -131,8 +130,6 @@ pub(crate) struct Context {
     pub validator: dane::Validator,
     /// Whether delivery sessions are counted and other domains get TLS reports about them.
     send_tls_reports: AtomicBool,
-    /// `[spamnet]` as set now.
-    spamnet: RwLock<Arc<config::SpamNetConfig>>,
     /// The store's, shared with every other protocol.
     pub auth_limiter: Arc<AuthLimiter>,
     /// Recent blocklist answers about sending servers.
@@ -201,10 +198,6 @@ impl Context {
         self.brand.read().expect("brand poisoned").clone()
     }
 
-    pub fn spamnet(&self) -> Arc<config::SpamNetConfig> {
-        self.spamnet.read().expect("spamnet poisoned").clone()
-    }
-
     pub fn sends_tls_reports(&self) -> bool {
         self.send_tls_reports.load(Ordering::Relaxed)
     }
@@ -239,6 +232,23 @@ impl Smtp {
                 MessageAuthenticator::new_quad9_tls()
             })
             .map_err(|err| SmtpError::Dns(err.to_string()))?;
+        Smtp::with_authenticator(store, settings, authenticator)
+    }
+
+    /// An `Smtp` whose resolver knows no name server, so every DNS lookup fails at once: for the
+    /// honeypot's fake mailbox, which must never make the server ask anyone anything.
+    pub fn without_dns(store: Store, settings: SmtpSettings) -> Result<Smtp, SmtpError> {
+        let config = mail_auth::hickory_resolver::config::ResolverConfig::from_name_servers(Vec::new());
+        let authenticator =
+            MessageAuthenticator::new(config, Default::default()).map_err(|err| SmtpError::Dns(err.to_string()))?;
+        Smtp::with_authenticator(store, settings, authenticator)
+    }
+
+    fn with_authenticator(
+        store: Store,
+        settings: SmtpSettings,
+        authenticator: MessageAuthenticator,
+    ) -> Result<Smtp, SmtpError> {
         let SmtpSettings { hostname, smtp, spam, delivery, tone, server_tls } = settings;
         let auth_limiter = store.auth_limiter().clone();
         Ok(Smtp {
@@ -257,7 +267,6 @@ impl Smtp {
                 dns: DnsCaches::default(),
                 validator: dane::Validator::default(),
                 send_tls_reports: AtomicBool::new(ReportsConfig::default().send_tls_reports),
-                spamnet: RwLock::default(),
                 auth_limiter,
                 blocklist_cache: spam::BlocklistCache::default(),
                 domain_cache: spam::DomainCache::default(),
@@ -410,21 +419,6 @@ impl Smtp {
     /// Takes the report settings into use at once (`[reports]`).
     pub fn set_reports(&self, reports: &ReportsConfig) {
         self.inner.send_tls_reports.store(reports.send_tls_reports, Ordering::Relaxed);
-    }
-
-    /// Takes the Spam-Netz settings into use at once (`[spamnet]`).
-    pub fn set_spamnet(&self, spamnet: &SpamNetConfig) {
-        *self.inner.spamnet.write().expect("spamnet poisoned") = Arc::new(spamnet.clone());
-    }
-
-    /// Fetches the Spam-Netz list and sends waiting reports right away, as every 15 minutes.
-    pub async fn sync_spamnet(&self, egress: &egress::Egress) -> spam::SpamNetStatus {
-        spam::sync_spamnet(&self.inner, egress).await
-    }
-
-    /// How the last Spam-Netz fetch and report went, and how many reports wait.
-    pub async fn spamnet_status(&self) -> spam::SpamNetStatus {
-        spam::spamnet_status(&self.inner).await
     }
 
     /// Sends the TLS reports of the finished days before `today` (days since 1970) that are due,

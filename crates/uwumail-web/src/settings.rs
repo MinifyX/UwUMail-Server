@@ -124,14 +124,9 @@ pub const SETTINGS: &[SettingSpec] = &[
     // The shared cache of remote pictures in messages, in megabytes; 0 keeps none (docs/jmap-remote.md).
     spec("egress.image_cache_mb", SettingKind::Integer { min: 0, max: 102_400 }),
     spec("egress.assist", SettingKind::Bool),
-    spec("egress.spamnet", SettingKind::Bool),
     spec("egress.parcels", SettingKind::Bool),
     // Daily TLS reports (RFC 8460) to the domains mail went to, when they ask for them.
     spec("reports.send_tls_reports", SettingKind::Bool),
-    // The shared Spam-Netz (docs/spam-filter.md): its list in the filter, and reports to it.
-    spec("spamnet.fetch", SettingKind::Bool),
-    spec("spamnet.report", SettingKind::Bool),
-    spec("spamnet.url", SettingKind::Text),
     // Prometheus metrics under /metrics (docs/metrics.md).
     spec("metrics.enabled", SettingKind::Bool),
     spec("metrics.token", SettingKind::Secret),
@@ -239,7 +234,23 @@ pub fn check_value(spec: &SettingSpec, value: &Value) -> Result<(), String> {
             items.len() <= 100 && items.iter().all(|item| item.as_str().is_some_and(|s| s.len() <= 100))
         }),
     };
-    if ok { Ok(()) } else { Err(format!("{} has an invalid value", spec.key)) }
+    if !ok {
+        return Err(format!("{} has an invalid value", spec.key));
+    }
+    // Spam traps are single addresses, never a pattern or a whole domain (docs/honeypot.md).
+    if spec.key == "spam.traps"
+        && let Some(bad) =
+            value.as_array().into_iter().flatten().filter_map(Value::as_str).find(|trap| !is_one_address(trap))
+    {
+        return Err(format!("spam.traps: {bad} is not a single address"));
+    }
+    Ok(())
+}
+
+fn is_one_address(trap: &str) -> bool {
+    trap.split_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty() && domain.contains('.') && !trap.contains(['*', '?', ' ', '%']) && !domain.contains('@')
+    })
 }
 
 /// Sets or removes a dotted key in a JSON object, creating the objects on the way.
@@ -365,6 +376,11 @@ mod tests {
         assert!(check_value(junk, &json!("6.5")).is_err());
         let relays = spec_for("smtp.trusted_relays").unwrap();
         assert!(check_value(relays, &json!(["192.0.2.1", "2001:db8::/32"])).is_ok());
+        let traps = spec_for("spam.traps").unwrap();
+        assert!(check_value(traps, &json!(["trap@example.org"])).is_ok());
+        for catch_all in ["*@example.org", "@example.org", "example.org", "a@b@example.org", "x%@example.org"] {
+            assert!(check_value(traps, &json!([catch_all])).is_err(), "{catch_all}");
+        }
         assert!(spec_for("hostname").is_none(), "the host name stays in the config file");
     }
 }

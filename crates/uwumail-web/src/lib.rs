@@ -780,6 +780,13 @@ impl Web {
             .route("/api/admin/blocks", get(routes::blocks::list))
             .route("/api/admin/blocks/unblock", post(routes::blocks::unblock))
             .route("/api/admin/blocks/exempt", put(routes::blocks::set_exempt))
+            .route("/api/admin/honeypot", get(routes::honeypot::overview))
+            .route("/api/admin/honeypot/decoys", post(routes::honeypot::add_decoy))
+            .route("/api/admin/honeypot/decoys/{login}", delete(routes::honeypot::delete_decoy))
+            .route("/api/admin/honeypot/baits", post(routes::honeypot::add_bait))
+            .route("/api/admin/honeypot/baits/{login}", delete(routes::honeypot::delete_bait))
+            .route("/api/admin/honeypot/unblock", post(routes::honeypot::unblock))
+            .route("/api/admin/honeypot/trap-blocks/delete", post(routes::honeypot::delete_trap_block))
             .route("/api/admin/sending/suspensions", get(routes::sending::suspensions))
             .route("/api/admin/sending/suspensions/{account_id}/lift", post(routes::sending::lift))
             .route("/api/admin/abuse-reports", get(routes::sending::abuse_reports))
@@ -805,8 +812,6 @@ impl Web {
             .route("/api/admin/vpn/use-gluetun", post(routes::vpn::use_gluetun))
             .route("/api/admin/spam", get(routes::spam::admin_overview))
             .route("/api/admin/spam/learn-folders", post(routes::spam::admin_learn))
-            .route("/api/admin/spamnet", get(routes::spam::admin_spamnet))
-            .route("/api/admin/spamnet/sync", post(routes::spam::admin_spamnet_sync))
             .route("/api/admin/spam/log", get(routes::spam::admin_log).delete(routes::spam::admin_clear_log))
             .route(
                 "/api/admin/spam/senders",
@@ -909,5 +914,6 @@ impl Web {
         }
         // The webmail routes need the state; the portal ones do not, so it is applied once here.
         api.merge(app.with_state(self.clone()))
+            .layer(axum::middleware::from_fn_with_state(self.clone(), routes::honeypot::fake_portal))
     }
 }

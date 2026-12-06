@@ -16,6 +16,7 @@ mod egress;
 mod fetch_oauth;
 mod gateway;
 mod health;
+mod honeypot;
 mod ldap;
 mod loki;
 mod mailbox;

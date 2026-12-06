@@ -113,7 +113,7 @@ import type {
   MicrosoftIssue,
   MicrosoftIssues,
   RefusedMail,
-  SpamNetStatus,
+  HoneypotView,
 } from "@/lib/api";
 import { guessSenderKind } from "@/features/spam/senders";
 import { assistMockRoutes } from "./mockAssist";
@@ -912,6 +912,89 @@ function log(action: string, target: string, details: Record<string, unknown> = 
 const problem = (status: number, code: string): [number, unknown] => [status, { code, detail: code }];
 const link = () => ({ path: `/password/mock-${Math.random().toString(36).slice(2)}`, expiresAt: now + 7 * 86_400 });
 
+const mockHoneypot: HoneypotView = {
+  decoys: [{ login: "admin@example.com", language: "en", createdAt: now - 86400 * 9 }],
+  baits: [{ login: "backup@example.com", language: "de", createdAt: now - 86400 * 30 }],
+  suggestions: ["test@example.com", "info@example.com"],
+  events: [
+    {
+      id: 3,
+      at: now - 600,
+      ip: "203.0.113.7",
+      login: "admin@example.com",
+      protocol: "jmap",
+      client: "python-requests/2.32",
+      kind: "request",
+      detail: "Email/query, Email/get",
+    },
+    {
+      id: 2,
+      at: now - 660,
+      ip: "203.0.113.7",
+      login: "admin@example.com",
+      protocol: "imap",
+      client: "",
+      kind: "command",
+      detail: "FETCH 1:* (BODY[])",
+    },
+    {
+      id: 1,
+      at: now - 700,
+      ip: "203.0.113.7",
+      login: "admin@example.com",
+      protocol: "imap",
+      client: "",
+      kind: "login",
+      detail: "",
+    },
+  ],
+  blocks: [
+    {
+      network: "203.0.113.0/24",
+      ip: "203.0.113.7",
+      login: "admin@example.com",
+      since: now - 700,
+      until: now + 86400 * 30 - 700,
+    },
+  ],
+  trapCatches: [{ trap: "lager@example.com", hits: 14, lastAt: now - 3600 }],
+  trapBlocks: [
+    {
+      kind: "network",
+      value: "198.51.100.0/24",
+      trap: "lager@example.com",
+      hits: 9,
+      since: now - 86400 * 3,
+      until: now + 86400 * 29,
+    },
+    {
+      kind: "domain",
+      value: "angebote.invalid",
+      trap: "lager@example.com",
+      hits: 4,
+      since: now - 86400 * 2,
+      until: now + 86400 * 28,
+    },
+    {
+      kind: "link",
+      value: "gewinn.invalid",
+      trap: "lager@example.com",
+      hits: 2,
+      since: now - 7200,
+      until: now + 86400 * 30,
+    },
+    {
+      kind: "digest",
+      value: "3f5a9c0e7b1d2468ace13579bdf02468ace13579bdf02468ace13579bdf0246a",
+      trap: "lager@example.com",
+      hits: 1,
+      since: now - 3600,
+      until: now + 86400 * 30,
+    },
+  ],
+  languages: ["de", "en"],
+};
+
 type Handler = (body: unknown, params: string[], search: URLSearchParams) => [number, unknown];
 
 const queue = [
@@ -1173,10 +1256,6 @@ const settings: Record<string, { value: unknown; source: "default" | "database" 
   "egress.fetch": { value: false, source: "default" },
   "egress.image_cache_mb": { value: 1024, source: "default" },
   "egress.assist": { value: false, source: "default" },
-  "egress.spamnet": { value: false, source: "default" },
-  "spamnet.fetch": { value: true, source: "database" },
-  "spamnet.report": { value: false, source: "default" },
-  "spamnet.url": { value: "https://spamnet.minifyx.de", source: "default" },
   "egress.parcels": { value: false, source: "default" },
   "reports.send_tls_reports": { value: true, source: "default" },
   "shipments.enabled": { value: true, source: "default" },
@@ -3129,19 +3208,6 @@ const bimiMockRoutes: [string, RegExp, Handler][] = [
   ],
 ];
 
-const mockSpamNet: SpamNetStatus = {
-  fetch: true,
-  report: false,
-  registered: true,
-  fetchedAt: now - 9 * 60,
-  fetchError: null,
-  entries: 1843,
-  reportedAt: null,
-  reportError: null,
-  sent: 0,
-  queued: 0,
-};
-
 const routes: [string, RegExp, Handler][] = [
   // First, so they win over the older routes for the same addresses.
   ...ruleRoutes,
@@ -3279,6 +3345,45 @@ const routes: [string, RegExp, Handler][] = [
       const wanted = search.get("category")?.split(",") ?? [];
       const lines = wanted.length > 0 ? all.filter((line) => wanted.includes(line.category)) : all;
       return [200, { lines, latest: logSeq }];
+    },
+  ],
+  ["GET", /^\/api\/admin\/honeypot$/, () => [200, mockHoneypot]],
+  [
+    "POST",
+    /^\/api\/admin\/honeypot\/(decoys|baits)$/,
+    (body, [kind]) => {
+      const { login, language } = body as { login: string; language: string };
+      const trap = { login, language, createdAt: now };
+      mockHoneypot[kind as "decoys" | "baits"].push(trap);
+      mockHoneypot.suggestions = mockHoneypot.suggestions.filter((s) => s !== login);
+      return [200, kind === "baits" ? { trap, password: "mock-bait-password-1234" } : trap];
+    },
+  ],
+  [
+    "DELETE",
+    /^\/api\/admin\/honeypot\/(decoys|baits)\/([^/]+)$/,
+    (_, [kind, login]) => {
+      const list = mockHoneypot[kind as "decoys" | "baits"];
+      mockHoneypot[kind as "decoys" | "baits"] = list.filter((trap) => trap.login !== decodeURIComponent(login!));
+      return [204, null];
+    },
+  ],
+  [
+    "POST",
+    /^\/api\/admin\/honeypot\/unblock$/,
+    (body) => {
+      const { network } = body as { network: string };
+      mockHoneypot.blocks = mockHoneypot.blocks.filter((block) => block.network !== network);
+      return [204, null];
+    },
+  ],
+  [
+    "POST",
+    /^\/api\/admin\/honeypot\/trap-blocks\/delete$/,
+    (body) => {
+      const { kind, value } = body as { kind: string; value: string };
+      mockHoneypot.trapBlocks = mockHoneypot.trapBlocks.filter((block) => block.kind !== kind || block.value !== value);
+      return [204, null];
     },
   ],
   ["GET", /^\/api\/admin\/blocks$/, () => [200, { blocks, exempt: exemptNetworks, exemptHosts: exemptHosts() }]],
@@ -3925,16 +4030,6 @@ const routes: [string, RegExp, Handler][] = [
     () => [200, { error: "the link answered 404 Not Found", lists: mockWords.admin }],
   ],
   ["GET", /^\/api\/admin\/spam\/feeds$/, () => [200, mockFeeds]],
-  ["GET", /^\/api\/admin\/spamnet$/, () => [200, mockSpamNet]],
-  [
-    "POST",
-    /^\/api\/admin\/spamnet\/sync$/,
-    () => {
-      mockSpamNet.fetchedAt = now;
-      mockSpamNet.fetchError = null;
-      return [200, mockSpamNet];
-    },
-  ],
   [
     "POST",
     /^\/api\/admin\/spam\/feeds\/(\w+)\/refresh$/,

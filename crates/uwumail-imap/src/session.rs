@@ -152,6 +152,17 @@ pub struct Session<R, W> {
     changes: Option<broadcast::Receiver<uwumail_store::StateChange>>,
     /// Since when the connection is without a login: since it opened, or since UNAUTHENTICATE.
     unauthenticated_since: tokio::time::Instant,
+    /// Logged in to the honeypot: `store` is then the fake store, and this holds the session slot.
+    decoy: Option<std::sync::Arc<uwumail_store::HoneypotSession>>,
+}
+
+/// A honeypot log line for a command: no message bodies, only their size.
+fn describe(body: &CommandBody) -> String {
+    match body {
+        CommandBody::Append { mailbox, message, .. } => format!("Append {mailbox:?} ({} bytes)", message.len()),
+        // The store shortens it further; a command line is bounded already.
+        other => format!("{other:?}"),
+    }
 }
 
 fn no(tag: &str, code: Option<&str>, text: &str) -> String {
@@ -205,6 +216,7 @@ where
             saved: Vec::new(),
             changes: None,
             unauthenticated_since: tokio::time::Instant::now(),
+            decoy: None,
         }
     }
 
@@ -389,6 +401,15 @@ where
             self.recheck_rights(!closing).await?;
         }
 
+        if self.decoy.is_some()
+            && let Some(account) = &self.account
+        {
+            let detail = describe(&command.body);
+            let (ip, login) = (self.peer.ip().to_string(), account.login.clone());
+            if let Err(err) = self.store.honeypot_log(&ip, &login, "imap", "", "command", &detail).await {
+                tracing::warn!(%err, "honeypot log failed");
+            }
+        }
         let body = self.fill_saved(command.body);
         let close = matches!(body, CommandBody::Close);
         let result = match body {
@@ -455,6 +476,9 @@ where
                 // Back to the start: nothing of the old login stays with the connection.
                 self.account = None;
                 self.login = None;
+                if self.decoy.take().is_some() {
+                    self.store = self.imap.store.clone();
+                }
                 self.unauthenticated_since = tokio::time::Instant::now();
                 self.selected = None;
                 self.saved.clear();
@@ -661,6 +685,19 @@ where
                 tracing::info!(login = %account.login, peer = %self.peer, app_password = app_password.is_some(), oauth = challenge.is_some(), "imap login");
                 self.changes = Some(self.store.subscribe_changes());
                 self.login = Some(LiveLogin::new(&account, credential));
+                self.account = Some(account);
+                let capabilities = capabilities_after_login(self.imap.max_append);
+                self.send(format!("{tag} OK [CAPABILITY {capabilities}] Logged in, hi\r\n").as_bytes()).await?;
+                Ok(Flow::Continue)
+            }
+            Ok(MailAuth::Decoy(decoy)) => {
+                // From here on the session only sees the fake store (docs/honeypot.md). It is not
+                // a success for the limiter: the honeypot logged and blocked it already.
+                let uwumail_store::Decoy { store, account, session } = *decoy;
+                tracing::warn!(login = %account.login, peer = %self.peer, "imap honeypot login");
+                self.store = store;
+                self.decoy = Some(session);
+                self.changes = Some(self.store.subscribe_changes());
                 self.account = Some(account);
                 let capabilities = capabilities_after_login(self.imap.max_append);
                 self.send(format!("{tag} OK [CAPABILITY {capabilities}] Logged in, hi\r\n").as_bytes()).await?;

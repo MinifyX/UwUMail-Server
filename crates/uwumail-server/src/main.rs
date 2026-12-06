@@ -6,6 +6,7 @@ mod commands;
 mod config;
 mod fetch;
 mod gateway;
+mod honeypot;
 mod host;
 mod http;
 mod import;
