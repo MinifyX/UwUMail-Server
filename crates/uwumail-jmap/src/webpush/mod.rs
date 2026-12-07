@@ -551,6 +551,26 @@ impl WebPush {
         }
     }
 
+    /// Tells the account's devices that an AI assistant waits for a yes (docs/jmap-mcp.md): to the
+    /// subscriptions that asked for `McpApprovalRequest` (or for every type). The summary names
+    /// a recipient and a subject, so it only goes along where the push is encrypted.
+    pub(crate) async fn approval(&self, account_id: i64, body: Value) {
+        let Ok(targets) = self.store.push_targets(vec![account_id]).await else { return };
+        for target in targets {
+            if target.types.as_ref().is_some_and(|types| !types.iter().any(|t| t == "McpApprovalRequest")) {
+                continue;
+            }
+            let mut body = body.clone();
+            if target.keys.is_none()
+                && let Some(object) = body.as_object_mut()
+            {
+                object.remove("summary");
+            }
+            let push = self.clone();
+            tokio::spawn(async move { push.deliver_alert(&target, &body).await });
+        }
+    }
+
     /// Pushes a new verification code to the account's subscriptions that asked for
     /// `VerificationCode` by name and gave keys: the code is content, and without keys the push
     /// service would read it. Urgent, replacing nothing, and kept no longer than the code is good.

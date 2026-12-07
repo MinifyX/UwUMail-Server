@@ -201,7 +201,16 @@ impl Smtp {
         // Checked already when it was for elsewhere; mail for people here may still leave through
         // their forwarding, and is checked when it does.
         let may_leave = MayLeave(if outside || internal_only { Some(true) } else { None });
-        self.submit_checked(account, internal_only, may_leave, mail_from, recipients, raw, env_id, trace, from).await
+        let (account_id, written_to) = (account.id, recipients.iter().map(|r| r.address.clone()).collect::<Vec<_>>());
+        let message_id = headers::message_id(&raw);
+        let submitted =
+            self.submit_checked(account, internal_only, may_leave, mail_from, recipients, raw, env_id, trace, from).await?;
+        // The person wrote to these addresses: half of what makes one known to AI assistants
+        // (docs/mcp.md, "Every mail says how far to trust it"). Mail an assistant wrote doesn't count.
+        if let Err(err) = self.inner.store.note_written_to_unless_ai(account_id, message_id, written_to).await {
+            tracing::warn!(%err, "noting the addresses written to failed");
+        }
+        Ok(submitted)
     }
 
     /// Whether the outbound spam scan refuses this message (docs/outbound-abuse.md).

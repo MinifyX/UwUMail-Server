@@ -347,6 +347,28 @@ pub fn normalize_line_endings(raw: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The `Message-ID` of a message, without the angle brackets: only the header section is read,
+/// folded lines included.
+pub fn message_id(raw: &[u8]) -> Option<String> {
+    let end = memchr::memmem::find(raw, b"\r\n\r\n").unwrap_or(raw.len().min(256 * 1024));
+    let head = String::from_utf8_lossy(&raw[..end]);
+    let mut lines = head.split("\r\n").peekable();
+    while let Some(line) = lines.next() {
+        let Some((name, value)) = line.split_once(':') else { continue };
+        if !name.trim().eq_ignore_ascii_case("message-id") {
+            continue;
+        }
+        let mut value = value.to_owned();
+        while let Some(next) = lines.peek().filter(|next| next.starts_with([' ', '\t'])) {
+            value.push_str(next);
+            lines.next();
+        }
+        let id = value.trim().trim_start_matches('<').trim_end_matches('>').trim().to_owned();
+        return (!id.is_empty() && id.len() <= 998).then_some(id);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

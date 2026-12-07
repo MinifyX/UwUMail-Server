@@ -15,6 +15,7 @@ mod identity;
 pub(crate) mod image_text;
 mod mailbox;
 mod masked;
+pub(crate) mod mcp_approval;
 mod principal;
 pub mod profile;
 mod push_subscription;
@@ -41,7 +42,7 @@ use crate::api::requires;
 use crate::error::{MethodError, MethodResult};
 use crate::session::{
     ASSIST, AVAILABILITY, BACKUPS, BIRTHDAYS, CALENDARS, CALENDARS_PARSE, CONTACTS, CORE, IMAGETEXT, MAIL, MASKED, PRM,
-    PROFILE, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SUBMISSION, SUGGEST, UNSUBSCRIBE, VACATION, VERIFICATION,
+    MCP, PROFILE, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SUBMISSION, SUGGEST, UNSUBSCRIBE, VACATION, VERIFICATION,
     WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
 };
 use crate::sharing::{self, PRINCIPALS, SharedView};
@@ -75,6 +76,7 @@ pub const KNOWN_CAPABILITIES: &[&str] = &[
     VERIFICATION,
     SHIPMENTS,
     PRM,
+    MCP,
 ];
 
 pub(crate) use calendar_event::event_for_alerts;
@@ -260,6 +262,7 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         "VerificationCode" => VERIFICATION,
         "Shipment" => SHIPMENTS,
         "ContactEntry" => PRM,
+        "McpApproval" => MCP,
         "Birthdays" => BIRTHDAYS,
         "Assist" | "AssistProvider" | "AssistSettings" | "AssistLabel" => ASSIST,
         "BackupEmail" => BACKUPS,
@@ -327,6 +330,11 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "ContactEntry/query" => single(contact_entry::query(ctx, &args).await?),
         "ContactEntry/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
         "ContactEntry/set" => single(contact_entry::set(ctx, &args).await?),
+        "McpApproval/get" => single(mcp_approval::get(ctx, &args).await?),
+        "McpApproval/changes" => single(changes(ctx, &args, "McpApproval", 'q').await?),
+        "McpApproval/query" => single(mcp_approval::query(ctx, &args).await?),
+        "McpApproval/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
+        "McpApproval/set" => single(mcp_approval::set(ctx, &args).await?),
         "Shipment/get" => single(shipment::get(ctx, &args).await?),
         "Shipment/changes" => single(changes(ctx, &args, "Shipment", 's').await?),
         "Shipment/query" => single(shipment::query(ctx, &args).await?),

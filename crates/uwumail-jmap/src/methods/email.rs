@@ -61,6 +61,7 @@ pub async fn get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         list.push(json);
     }
     super::verification::fill(ctx, &properties, &mut list).await?;
+    super::mcp_approval::fill_ai_draft(ctx, &properties, &mut list).await?;
     Ok(json!({ "accountId": ctx.account_id(), "state": state, "list": list, "notFound": not_found }))
 }
 

@@ -952,6 +952,23 @@ impl Store {
                 let Some(base) = base else {
                     return Err(StoreError::NotFound(format!("label {id}")));
                 };
+                // "Not for AI" keeps its name and is never put on by itself (docs/mcp.md).
+                let mut write = write;
+                if base.as_deref() == Some(crate::labels::NOT_FOR_AI_BASE) {
+                    let name: String =
+                        tx.query_row("SELECT name FROM assist_labels WHERE id = ?1", [id], |row| row.get(0))?;
+                    if write.name.trim() != name {
+                        return Err(StoreError::Rule {
+                            code: "forbidden",
+                            message: "the label \"Not for AI\" can't be renamed".into(),
+                        });
+                    }
+                    write.auto = false;
+                    write.rules = None;
+                    write.detector = None;
+                    write.learn_senders = false;
+                    write.classifier = false;
+                }
                 // A base label's description is its definition: it stays as it is.
                 let description = match base {
                     Some(_) => tx.query_row("SELECT description FROM assist_labels WHERE id = ?1", [id], |row| {
@@ -1016,6 +1033,12 @@ impl Store {
             let Some(keyword) = keyword else {
                 return Err(StoreError::NotFound(format!("label {id}")));
             };
+            if keyword == crate::NOT_FOR_AI_KEYWORD {
+                return Err(StoreError::Rule {
+                    code: "forbidden",
+                    message: "the label \"Not for AI\" can't be deleted".into(),
+                });
+            }
             let mut stmt = tx.prepare(
                 "SELECT k.email_id FROM email_keywords k JOIN emails e ON e.id = k.email_id
                  WHERE e.account_id = ?1 AND k.keyword = ?2 LIMIT ?3",

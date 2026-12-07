@@ -36,6 +36,7 @@ mod error;
 mod ids;
 mod jscal;
 mod jscontact;
+mod mcp;
 mod methods;
 pub mod ocr;
 mod pictures;
@@ -63,6 +64,7 @@ use uwumail_smtp::remote_images::RemoteImages;
 use uwumail_store::Store;
 
 pub use auth::{AuthError, Authenticator, ClientInfo, Login};
+pub use mcp::{CallResult, first_error, mcp_login};
 pub use methods::unsubscribe::UnsubscribeTransport;
 pub use push::MAX_PUSH_CONNECTIONS;
 pub use webpush::{PushMessage, PushTiming, PushTransport};
