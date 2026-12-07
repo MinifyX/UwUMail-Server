@@ -33,7 +33,7 @@ pub mod calendar_alerts;
 pub mod dates;
 mod email;
 mod error;
-mod ids;
+pub mod ids;
 mod jscal;
 mod jscontact;
 mod mcp;

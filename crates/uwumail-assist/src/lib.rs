@@ -37,7 +37,8 @@ pub use features::{
     AuthenticationSignals, Calibration, ComposeArgs, ComposeResult, Estimate, EstimateArgs, EstimateCall, EstimateCost,
     EstimatePlan, EventsArgs, EventsResult, ExtractedEvent, LabelPick, LabelVerdict, MIN_CALIBRATION_SAMPLES, NewLabel,
     Participant, SenderSignals, SpamAnswer, SpamArgs, SpamResult, SpamSignals, StreamEvent, SuggestArgs, SuggestResult,
-    SummarizeArgs, SummaryResult, Usage, parse_spam, plan_estimate, rule_meaning, thinks,
+    SummarizeArgs, SummaryResult, Usage, authentication, parse_spam, plan_estimate, rule_meaning, spam_status, thinks,
+    trusted_headers,
 };
 pub use foreign::{ForeignLabel, ForeignMail, foreign_labels, foreign_mails};
 pub use kinds::{KINDS, KindInfo};

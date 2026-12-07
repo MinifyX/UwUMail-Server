@@ -4708,6 +4708,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "uwumail-mcp"
+version = "0.41.1"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "chrono-tz",
+ "futures-util",
+ "getrandom 0.4.3",
+ "hex",
+ "image",
+ "mail-parser",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tracing",
+ "url",
+ "uwumail-assist",
+ "uwumail-jmap",
+ "uwumail-smtp",
+ "uwumail-store",
+]
+
+[[package]]
 name = "uwumail-server"
 version = "0.41.1"
 dependencies = [

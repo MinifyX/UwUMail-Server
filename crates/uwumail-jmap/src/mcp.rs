@@ -16,6 +16,16 @@ use crate::{Inner, Jmap, Login};
 pub type CallResult = Result<Value, Value>;
 
 impl Jmap {
+    /// The store the JMAP service works on.
+    pub fn store(&self) -> &uwumail_store::Store {
+        &self.inner.store
+    }
+
+    /// The server's own host name (`mail.example.com`).
+    pub fn hostname(&self) -> &str {
+        self.inner.smtp.hostname()
+    }
+
     /// Runs a JMAP request object (`using`, `methodCalls`) for `login`, without HTTP: the same
     /// rights, shared mailboxes, quotas, change log and push as `POST /jmap/api`.
     pub async fn call(&self, login: Login, request: Value) -> CallResult {

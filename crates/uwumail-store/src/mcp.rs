@@ -399,6 +399,27 @@ fn addresses(list: &[String]) -> Vec<String> {
 impl Store {
     // Switches and limits
 
+    /// Which of `list` (lower case) are addresses of a card in the person's address books.
+    pub async fn contact_address_set(&self, account_id: i64, list: Vec<String>) -> Result<HashSet<String>> {
+        self.read(move |conn| {
+            let mut stmt =
+                conn.prepare_cached("SELECT 1 FROM contact_emails WHERE account_id = ?1 AND email = ?2 LIMIT 1")?;
+            let mut found = HashSet::new();
+            for address in list {
+                if stmt.exists(params![account_id, address])? {
+                    found.insert(address);
+                }
+            }
+            Ok(found)
+        })
+        .await
+    }
+
+    /// The person's language code (`de`, `en`, …), or the server's when they chose none.
+    pub async fn language_of(&self, account_id: i64) -> Result<&'static str> {
+        self.read(move |conn| crate::birthdays::language_code_of(conn, account_id)).await
+    }
+
     pub async fn mcp_policy(&self) -> Result<McpPolicy> {
         Ok(self.setting(POLICY_KEY).await?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default())
     }
