@@ -228,5 +228,11 @@
   "leftOut": {
     "show": "Zeig mir, was liegen blieb (・・ )?",
     "empty": "Nichts auf der Liste (◕‿◕) Was vor Version 0.22.2 liegen blieb, steht hier nicht drin."
+  },
+  "ai": {
+    "intro": "Lass einen KI-Helfer deiner Wahl Mails aufräumen, in den Kalender schauen und Entwürfe schreiben. Das Wichtige wartet trotzdem auf deine Pfote (=^･ω･^=)",
+    "approvals": {
+      "none": "Nichts wartet auf dein Ja. Alles ruhig (´ω｀)"
+    }
   }
 }

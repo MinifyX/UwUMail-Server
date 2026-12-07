@@ -117,6 +117,7 @@ import type {
 } from "@/lib/api";
 import { guessSenderKind } from "@/features/spam/senders";
 import { assistMockRoutes } from "./mockAssist";
+import { mcpMockRoutes, mockSetMcpBlocked } from "./mockMcp";
 import { mockLeftOut, moveMockRoutes } from "./mockMoves";
 import { ruleRoutes } from "./mockRules";
 import { mockChangeSignatures, mockSignatureOverview } from "./mockSignatures";
@@ -3216,6 +3217,7 @@ const routes: [string, RegExp, Handler][] = [
   ...microsoftMockRoutes,
   ...bimiMockRoutes,
   ...assistMockRoutes,
+  ...mcpMockRoutes,
   ["GET", /^\/api\/admin\/alerts$/, () => [200, alertsView()]],
   [
     "POST",
@@ -5361,7 +5363,9 @@ const routes: [string, RegExp, Handler][] = [
         quotaBytes?: number;
         disabled?: boolean;
         internalOnly?: boolean;
+        mcpBlocked?: boolean;
       };
+      if (changes.mcpBlocked !== undefined) mockSetMcpBlocked(login!, changes.mcpBlocked);
       if (login === "lorin@uwu.example" && (changes.admin === false || changes.disabled || changes.service)) {
         return problem(409, changes.admin === false ? "lastAdmin" : "notYourself");
       }

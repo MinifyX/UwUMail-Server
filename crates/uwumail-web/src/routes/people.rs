@@ -274,6 +274,8 @@ pub struct PersonChanges {
     webmail: Option<bool>,
     /// May only send to addresses on this server (docs/jmap-sending.md).
     internal_only: Option<bool>,
+    /// Takes AI assistants over MCP away from this account (docs/mcp.md).
+    mcp_blocked: Option<bool>,
 }
 
 pub async fn update(
@@ -310,7 +312,13 @@ pub async fn update(
             },
         )
         .await?;
+    if let Some(blocked) = changes.mcp_blocked {
+        super::mcp::set_admin_blocked(&web, &account, blocked).await?;
+    }
     let mut details = serde_json::Map::new();
+    if let Some(blocked) = changes.mcp_blocked {
+        details.insert("mcpBlocked".into(), blocked.into());
+    }
     if let Some(name) = changes.name {
         details.insert("name".into(), name.into());
     }

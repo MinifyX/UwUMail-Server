@@ -12,6 +12,9 @@ import {
 import { useEffect, useLayoutEffect, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { AccountHome } from "@/features/account/AccountHome";
+import { AiAccessPage } from "@/features/ai/AiAccessPage";
+import { ApprovalPage } from "@/features/ai/ApprovalPage";
+import { approvalIdOf } from "@/features/ai/model";
 import { AccountAssistPage } from "@/features/assist/AccountAssistPage";
 import { CalendarsPage } from "@/features/calendars/CalendarsPage";
 import { CodesPage } from "@/features/codes/CodesPage";
@@ -94,6 +97,10 @@ function page(path: string, session: Session): ReactNode {
   if (path === "/account/codes") return <CodesPage />;
   if (path === "/account/calendars") return <CalendarsPage />;
   if (path === "/account/assist") return <AccountAssistPage webmail={session.webmail} />;
+  if (path === "/account/ai") return <AiAccessPage />;
+  const approval = matchPath("/account/ai/approvals/:id", path)?.id;
+  const approvalId = approval ? approvalIdOf(approval) : null;
+  if (approvalId !== null) return <ApprovalPage key={approvalId} id={approvalId} />;
   if (path === "/account/spam") return <AccountSpamPage />;
   if (path === "/account/spam/lists") return <AccountSpamPage tab="lists" />;
   if (path === "/account/spam/learning") return <AccountSpamPage tab="learning" />;

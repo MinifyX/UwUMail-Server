@@ -283,8 +283,14 @@ pub async fn run(
     tasks.spawn(jmap.clone().run_web_push(shutdown_rx.clone()));
     // Calendar alerts the server fires itself: a push to the apps or a mail (docs/jmap-calendars.md).
     tasks.spawn(jmap.clone().run_calendar_alerts(shutdown_rx.clone()));
+    // AI assistants over MCP (docs/mcp.md), next to JMAP. Its tokens are never passwords, so it
+    // stays outside the honeypot.
+    let mcp = uwumail_mcp::Mcp::new(jmap.clone());
+    tasks.spawn(mcp.clone().run(shutdown_rx.clone()));
+    web.set_mcp(mcp.clone(), jmap.clone());
     // Logins that name a honeypot trap go to the fake mailbox instead (docs/honeypot.md).
-    let jmap = crate::honeypot::wrap(jmap.router().merge(dav.router()), store.clone(), &config.hostname, names);
+    let jmap = crate::honeypot::wrap(jmap.router().merge(dav.router()), store.clone(), &config.hostname, names)
+        .merge(mcp.router());
     tasks.spawn(web.clone().run_health_checks(shutdown_rx.clone()));
     let setup_code = web.open_setup().await;
     let gateway = gateway::GatewayManager::new(

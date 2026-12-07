@@ -1,5 +1,6 @@
 import { ICONS } from "@uwusuite/design";
 import { TabbedPage } from "@/components/ui/TabbedPage";
+import { AdminMcpCard } from "@/features/ai/AdminMcpCard";
 import { AdminAssistPage } from "@/features/assist/AdminAssistPage";
 import { PublicPicturesCard } from "@/features/pictures/PictureCard";
 import { UwuauthPage } from "@/features/uwuauth/UwuauthPage";
@@ -60,7 +61,10 @@ export function AdminSettingsPage({ tab = "general" }: { tab?: AdminSettingsTab 
       {tab === "vpn" ? (
         <VpnPage />
       ) : tab === "assist" ? (
-        <AdminAssistPage />
+        <div className="flex flex-col gap-5">
+          <AdminAssistPage />
+          <AdminMcpCard />
+        </div>
       ) : tab === "branding" ? (
         <BrandingPage />
       ) : tab === "uwuauth" ? (

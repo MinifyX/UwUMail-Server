@@ -96,7 +96,8 @@
       "people": "Comptes",
       "queue": "File",
       "codes": "Codes"
-    }
+    },
+    "aiAccess": "Accès IA"
   },
   "userMenu": {
     "open": "Ouvrir le menu du compte",
@@ -709,7 +710,11 @@
       "pairingTooMany": "UwUAuth refuse d'autres essais pendant un moment. Attendez un peu et réessayez.",
       "pairingRefused": "UwUAuth a refusé l'appairage : {{detail}}",
       "uwuauthUnreachable": "UwUAuth est injoignable : {{detail}}",
-      "uwuauthAddress": "Cette adresse ne peut pas être utilisée : {{detail}}"
+      "uwuauthAddress": "Cette adresse ne peut pas être utilisée : {{detail}}",
+      "aiAccessOff": "L'accès IA est désactivé pour ce compte.",
+      "aiUnavailable": "Les assistants IA ne sont pas disponibles sur ce serveur.",
+      "notPending": "Cela a déjà été décidé ou a expiré.",
+      "tooManyConnections": "Vous avez autant de connexions IA que permis. Déconnectez-en une d'abord."
     }
   },
   "people": {
@@ -1078,7 +1083,10 @@
       "movePauseMailbox": "{{actor}} a mis en pause la migration de {{target}}",
       "moveRemoveMailbox": "{{actor}} a retiré {{target}} de sa migration",
       "moveUpload": "{{actor}} a téléversé des contacts ou agendas pour {{target}}",
-      "other": "{{actor}} : {{action}} {{target}}"
+      "other": "{{actor}} : {{action}} {{target}}",
+      "accountMcp": "{{actor}} a modifié l'accès IA de {{target}}",
+      "accountMcpDisconnect": "{{actor}} a déconnecté un assistant IA de {{target}}",
+      "serverMcp": "{{actor}} a modifié les réglages des assistants IA (MCP)"
     },
     "details": {
       "adminOn": "est maintenant admin",
@@ -5380,6 +5388,274 @@
       "parcelsTitle": "Suivi des colis",
       "parcelsText": "Le serveur peut demander directement à DHL, UPS, FedEx et d’autres où en est un colis, avec le seul numéro de suivi. Il reste désactivé jusqu’à ce que vous l’activiez.",
       "parcelsOpen": "Ouvrir les réglages"
+    }
+  },
+  "ai": {
+    "pageTitle": "Accès IA",
+    "intro": "Laissez un assistant IA de votre choix, comme Claude ou ChatGPT, travailler avec vos e-mails, agendas et contacts.",
+    "switch": {
+      "title": "Assistants IA",
+      "what": "Un assistant connecté peut chercher et lire vos e-mails, les trier, écrire des brouillons et consulter vos agendas et contacts, dans la mesure de ce que vous autorisez ci-dessous.",
+      "limits": "Il ne voit jamais plus que vous dans le webmail, et rien dans les dossiers masqués ni dans les e-mails marqués « Pas pour l'IA ».",
+      "yes": "Tout ce qui quitte votre boîte ou ne peut pas être annulé, comme envoyer un e-mail ou supprimer définitivement, attend votre accord ici.",
+      "label": "Autoriser les assistants IA",
+      "hint": "Désactiver met fin à toutes les connexions immédiatement ; elles reviennent quand vous réactivez.",
+      "on": "Les assistants IA sont autorisés",
+      "off": "Les assistants IA sont désactivés",
+      "unavailable": "Ce compte ne peut pas utiliser d'assistants IA : il n'a pas de boîte à lui.",
+      "serverOff": "Les admins n'ont pas encore activé les assistants IA sur ce serveur.",
+      "blocked": "Les admins ont désactivé les assistants IA pour votre compte."
+    },
+    "areas": {
+      "mail": "E-mails",
+      "calendar": "Agendas",
+      "contacts": "Contacts",
+      "rules": "Étiquettes, règles et réponse d'absence",
+      "prm": "Notes sur des personnes"
+    },
+    "scopes": {
+      "mail_read": "Lire les e-mails",
+      "mail_write": "Trier les e-mails et écrire des brouillons",
+      "mail_send": "Demander l'envoi",
+      "mail_delete": "Demander la suppression définitive",
+      "calendar_read": "Lire les agendas",
+      "calendar_write": "Modifier ses propres événements",
+      "calendar_invite": "Demander à inviter",
+      "contacts_read": "Lire les contacts",
+      "contacts_write": "Modifier les contacts",
+      "rules_read": "Lire étiquettes et règles",
+      "rules_write": "Modifier étiquettes et règles",
+      "rules_vacation": "Demander la réponse d'absence",
+      "prm_read": "Lire les notes sur des personnes",
+      "prm_write": "Modifier les notes sur des personnes"
+    },
+    "scopeHints": {
+      "mail_read": "Dossiers, recherche, e-mails, conversations et pièces jointes.",
+      "mail_write": "Brouillons, déplacement (aussi vers la corbeille), lu et marqué, étiquettes.",
+      "mail_send": "Envoyer un brouillon. Demande toujours votre accord, sauf si tous les destinataires sont des personnes avec qui vous échangez.",
+      "mail_delete": "Supprimer définitivement et vider la corbeille. Demande toujours votre accord.",
+      "calendar_read": "Agendas, événements et disponibilités.",
+      "calendar_write": "Vos propres événements sans autres participants.",
+      "calendar_invite": "Inviter, répondre et annuler. Demande votre accord comme l'envoi.",
+      "contacts_read": "Carnets d'adresses et recherche de contacts.",
+      "contacts_write": "Créer, modifier et supprimer des contacts.",
+      "rules_read": "Étiquettes, règles, réponse d'absence et adresses masquées.",
+      "rules_write": "Étiquettes, règles sans transfert, adresses masquées.",
+      "rules_vacation": "Définir ou modifier la réponse d'absence. Demande toujours votre accord.",
+      "prm_read": "Ce que vous avez noté sur les personnes que vous connaissez.",
+      "prm_write": "Ajouter et modifier ces notes. La suppression demande votre accord."
+    },
+    "shared": {
+      "same": "Comme moi",
+      "read": "Lecture seule",
+      "off": "Désactivé"
+    },
+    "form": {
+      "name": "Nom",
+      "nameHint": "Pour savoir plus tard de quel outil il s'agit, par exemple n8n ou Open WebUI.",
+      "scopes": "Ce qu'il peut faire",
+      "noScopes": "Votre compte n'a aucun protocole utilisable par un assistant.",
+      "readImplied": "Nécessaire pour ce qui est activé ci-dessous.",
+      "askFirst": "L'envoi, la suppression définitive et la réponse d'absence attendent toujours votre accord.",
+      "folders": "Dossiers visibles",
+      "foldersHint": "Les indésirables et la corbeille sont masqués au départ.",
+      "shared": "Boîtes partagées"
+    },
+    "connections": {
+      "title": "Connexions",
+      "intro_one": "Une connexion prend fin d'elle-même après {{days}} jours sans usage. Vous pouvez avoir une connexion.",
+      "intro_other": "Une connexion prend fin d'elle-même après {{days}} jours sans usage. Vous pouvez avoir jusqu'à {{count}} connexions.",
+      "none": "Aucun assistant n'est connecté.",
+      "new": "Nouveau jeton",
+      "newTitle": "Nouveau jeton pour un outil auto-hébergé",
+      "editTitle": "Modifier {{name}}",
+      "create": "Créer le jeton",
+      "createdTitle": "Votre nouveau jeton",
+      "createdBody": "Voici le jeton pour {{name}}. Copiez-le maintenant : il n'est affiché qu'une seule fois.",
+      "createdHint": "L'outil l'envoie comme Authorization: Bearer à chaque requête. Il ne sert qu'à l'accès IA, jamais aux applis de messagerie.",
+      "token": "Jeton",
+      "copy": "Copier le jeton",
+      "saved": "Connexion enregistrée",
+      "edit": "Modifier",
+      "disconnect": "Déconnecter",
+      "disconnectTitle": "Déconnecter {{name}} ?",
+      "disconnectBody": "L'assistant perd l'accès immédiatement. Les demandes en attente expirent.",
+      "disconnected": "{{name}} est déconnecté",
+      "kind": {
+        "token": "Jeton",
+        "oauth": "Connecté"
+      },
+      "clientName": "Se présente comme « {{name}} » (selon lui)",
+      "hiddenFolders": "Masqués : {{list}}",
+      "allFolders": "Voit tous les dossiers",
+      "sharedList": "Boîtes partagées : {{list}}",
+      "created": "Créée le {{date}}",
+      "lastUsed": "utilisée {{time}}",
+      "neverUsed": "jamais utilisée",
+      "endsOn": "prend fin le {{date}}"
+    },
+    "approvals": {
+      "title": "En attente de vous",
+      "none": "Rien n'attend votre accord.",
+      "look": "Voir",
+      "details": "Détails",
+      "expires": "Expire {{time}}.",
+      "showRecent_one": "Afficher les 7 derniers jours ({{count}})",
+      "showRecent_other": "Afficher les 7 derniers jours ({{count}})",
+      "hideRecent": "Masquer les 7 derniers jours",
+      "status": {
+        "pending": "En attente",
+        "approved": "Fait",
+        "declined": "Refusé",
+        "expired": "Expiré",
+        "changed": "Modifié depuis",
+        "failed": "Échoué"
+      },
+      "kind": {
+        "send": "{{name}} veut envoyer un e-mail",
+        "delete": "{{name}} veut supprimer des e-mails définitivement",
+        "emptyTrash": "{{name}} veut vider la corbeille",
+        "vacation": "{{name}} veut définir la réponse d'absence",
+        "invite": "{{name}} veut envoyer une invitation",
+        "respond": "{{name}} veut répondre à une invitation",
+        "cancel": "{{name}} veut annuler un événement",
+        "prmDelete": "{{name}} veut supprimer des notes sur des personnes"
+      }
+    },
+    "approval": {
+      "pageTitle": "{{name}} demande votre accord",
+      "intro": "Voici exactement ce qui va se passer. Rien ne se passe sans vous.",
+      "asked": "Demandé par {{name}} le {{time}}.",
+      "othersWrote": "Le texte ci-dessous peut avoir été écrit par d'autres ou par l'assistant. Il est affiché en texte brut.",
+      "send": "Envoyer",
+      "approve": "Accepter",
+      "reject": "Refuser",
+      "undoWindow": "L'e-mail part avec votre délai d'annulation habituel.",
+      "outcome": "Cela n'a pas marché : {{code}}",
+      "from": "De",
+      "to": "À",
+      "cc": "Cc",
+      "bcc": "Cci",
+      "subject": "Objet",
+      "noSubject": "(aucun)",
+      "text": "Texte",
+      "attachments": "Pièces jointes",
+      "unnamed": "(sans nom)",
+      "known": "connu",
+      "unknown": "nouveau",
+      "sendAs": {
+        "shared": "comme boîte partagée",
+        "alias": "avec l'adresse de quelqu'un d'autre",
+        "masked": "avec une adresse masquée"
+      },
+      "count": "E-mails",
+      "emails": "À supprimer",
+      "noEmails": "Aucun listé",
+      "vacationState": "Réponse d'absence",
+      "vacationOn": "Activée",
+      "vacationOff": "Désactivée",
+      "fromDate": "Du",
+      "toDate": "Au",
+      "title": "Événement",
+      "start": "Début",
+      "attendees": "Participants",
+      "participation": "Réponse",
+      "answer": {
+        "accepted": "Accepter",
+        "declined": "Décliner",
+        "tentative": "Peut-être"
+      },
+      "note": "Note",
+      "entries": "Notes à supprimer",
+      "result": {
+        "approved": "Fait",
+        "declined": "Refusé",
+        "changed": "Cela a changé depuis la demande, donc rien ne s'est passé",
+        "failed": "Cela n'a pas marché",
+        "expired": "La demande a expiré",
+        "pending": "Toujours en attente"
+      }
+    },
+    "activity": {
+      "title": "Activité",
+      "intro": "Chaque appel d'un assistant sur les 90 derniers jours : quel outil, quels identifiants, quel résultat. Jamais d'objets, de textes ni de mots recherchés. Les modifications peuvent être annulées pendant 7 jours.",
+      "none": "Pas encore d'activité.",
+      "connection": "Connexion",
+      "allConnections": "Toutes les connexions",
+      "conversation": "conversation du {{time}}",
+      "ids_one": "{{count}} élément",
+      "ids_other": "{{count}} éléments",
+      "result": {
+        "ok": "fait",
+        "pending": "attend votre accord",
+        "error": "échoué : {{code}}"
+      },
+      "locked": "verrouillé",
+      "undone": "annulé",
+      "undo": "Annuler",
+      "undoSession": "Annuler cette conversation",
+      "undoSessionConfirm": "Annuler tout ce qui peut encore l'être dans cette conversation ?",
+      "sessionUndone_one": "{{count}} modification annulée",
+      "sessionUndone_other": "{{count}} modifications annulées",
+      "sessionPartly_one": "{{count}} modification annulée, {{left}} laissée(s) telle(s) quelle(s)",
+      "sessionPartly_other": "{{count}} modifications annulées, {{left}} laissée(s) telle(s) quelle(s)",
+      "undoResult": {
+        "undone": "Annulé",
+        "changed": "Laissé tel quel : modifié depuis",
+        "gone": "Laissé tel quel : n'existe plus",
+        "not_undoable": "Ceci ne peut pas être annulé",
+        "expired": "Trop ancien pour être annulé",
+        "already_undone": "Déjà annulé",
+        "other": "N'a pas pu être annulé"
+      }
+    },
+    "connect": {
+      "title": "Comment se connecter",
+      "address": "Adresse",
+      "tokenTitle": "Tout outil avec un jeton",
+      "tokenSteps": "Créez un jeton sous Connexions, puis donnez à l'outil l'adresse ci-dessus et cet en-tête :",
+      "claudeCodeTitle": "Claude Code",
+      "claudeCodeSteps": "Créez un jeton, puis lancez dans un terminal :",
+      "desktopTitle": "Claude Desktop",
+      "desktopSteps": "Créez un jeton, ouvrez Réglages → Développeur → Modifier la configuration et ajoutez :",
+      "webTitle": "claude.ai et ChatGPT",
+      "webSteps": "Ils se connectent via une connexion dans le navigateur, que ce serveur ne propose pas encore. En attendant, utilisez un outil qui accepte un jeton."
+    },
+    "admin": {
+      "title": "Assistants IA (MCP)",
+      "intro": "Chacun peut laisser un assistant IA de son choix travailler avec sa boîte. Chaque personne l'active pour elle-même ; désactivé ici, toutes les connexions s'arrêtent immédiatement.",
+      "enabled": "Autoriser les assistants IA sur ce serveur",
+      "enabledHint": "Désactivé, /mcp répond 404. Les connexions sont conservées et refonctionnent dès la réactivation.",
+      "range": "{{min}} à {{max}}",
+      "reset": "Réinitialiser",
+      "limits": {
+        "callsPerMinute": "Appels par connexion et minute",
+        "maxSearchHits": "Résultats par recherche",
+        "maxChars": "Caractères par réponse",
+        "imagePixels": "Taille d'image (pixels)",
+        "imageBytes": "Taille d'image (Ko)",
+        "fileBytes": "Taille de fichier (Mo)",
+        "maxIdsPerCall": "E-mails par appel modifiant",
+        "approvalsPerDay": "Demandes par personne et jour",
+        "approvalsWaiting": "Demandes en attente par connexion",
+        "maxConnections": "Connexions par personne",
+        "sessionIdleMinutes": "Session terminée après minutes sans usage",
+        "connectionIdleDays": "Connexion terminée après jours sans usage"
+      }
+    },
+    "person": {
+      "title": "Assistants IA",
+      "switch": "Peut utiliser des assistants IA",
+      "serverOff": "Les assistants IA sont désactivés pour tout le serveur.",
+      "personOn": "Activé par la personne.",
+      "personOff": "La personne ne les a pas activés.",
+      "allowed": "Assistants IA de nouveau autorisés",
+      "blocked": "Assistants IA désactivés pour ce compte",
+      "calls_one": "{{total}} appel ces 30 derniers jours",
+      "calls_other": "{{total}} appels ces 30 derniers jours",
+      "callsPerDay": "Appels par jour",
+      "noActivity": "Le contenu des appels reste privé.",
+      "disconnectBody": "L'assistant perd l'accès immédiatement. La personne le voit disparaître de sa liste."
     }
   }
 }

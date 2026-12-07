@@ -96,7 +96,8 @@
       "people": "账户",
       "queue": "队列",
       "codes": "验证码"
-    }
+    },
+    "aiAccess": "AI 访问"
   },
   "userMenu": {
     "open": "打开账户菜单",
@@ -681,7 +682,11 @@
       "pairingTooMany": "UwUAuth 暂时拒绝更多尝试。请稍候再试。",
       "pairingRefused": "UwUAuth 拒绝了配对：{{detail}}",
       "uwuauthUnreachable": "无法连接 UwUAuth：{{detail}}",
-      "uwuauthAddress": "无法使用此地址：{{detail}}"
+      "uwuauthAddress": "无法使用此地址：{{detail}}",
+      "aiAccessOff": "此账户的 AI 访问已关闭。",
+      "aiUnavailable": "此服务器不提供 AI 助手。",
+      "notPending": "此事已经决定或已过期。",
+      "tooManyConnections": "你的 AI 连接已达上限。请先断开一个。"
     }
   },
   "people": {
@@ -1040,7 +1045,10 @@
       "movePauseMailbox": "{{actor}} 暂停了 {{target}} 的迁移",
       "moveRemoveMailbox": "{{actor}} 将 {{target}} 移出了迁移",
       "moveUpload": "{{actor}} 为 {{target}} 上传了联系人或日历",
-      "other": "{{actor}}：{{action}} {{target}}"
+      "other": "{{actor}}：{{action}} {{target}}",
+      "accountMcp": "{{actor}} 更改了 {{target}} 的 AI 访问",
+      "accountMcpDisconnect": "{{actor}} 断开了 {{target}} 的一个 AI 助手",
+      "serverMcp": "{{actor}} 更改了 AI 助手 (MCP) 的设置"
     },
     "details": {
       "adminOn": "现在是管理员",
@@ -5174,6 +5182,268 @@
       "parcelsTitle": "包裹查询",
       "parcelsText": "服务器可以仅凭运单号直接向 DHL、UPS、FedEx 等查询包裹状态。在你开启之前一直关闭。",
       "parcelsOpen": "打开设置"
+    }
+  },
+  "ai": {
+    "pageTitle": "AI 访问",
+    "intro": "让你选择的 AI 助手（例如 Claude 或 ChatGPT）处理你的邮件、日历和联系人。",
+    "switch": {
+      "title": "AI 助手",
+      "what": "连接的助手可以在你下方允许的范围内搜索和阅读邮件、整理邮件、撰写草稿，并查看你的日历和联系人。",
+      "limits": "它看到的永远不会比你在网页邮箱里看到的多，也看不到你隐藏的文件夹或标记为“不给 AI”的邮件。",
+      "yes": "凡是离开你邮箱或无法撤回的操作，例如发送邮件或永久删除，都会在这里等待你的同意。",
+      "label": "允许 AI 助手",
+      "hint": "关闭会立即结束所有连接；重新开启后它们会恢复。",
+      "on": "已允许 AI 助手",
+      "off": "已关闭 AI 助手",
+      "unavailable": "此账户没有自己的邮箱，无法使用 AI 助手。",
+      "serverOff": "管理员尚未在此服务器上开启 AI 助手。",
+      "blocked": "管理员已为你的账户关闭 AI 助手。"
+    },
+    "areas": {
+      "mail": "邮件",
+      "calendar": "日历",
+      "contacts": "联系人",
+      "rules": "标签、规则和自动回复",
+      "prm": "关于他人的笔记"
+    },
+    "scopes": {
+      "mail_read": "阅读邮件",
+      "mail_write": "整理邮件并撰写草稿",
+      "mail_send": "请求发送",
+      "mail_delete": "请求永久删除",
+      "calendar_read": "阅读日历",
+      "calendar_write": "更改自己的日程",
+      "calendar_invite": "请求邀请",
+      "contacts_read": "阅读联系人",
+      "contacts_write": "更改联系人",
+      "rules_read": "阅读标签和规则",
+      "rules_write": "更改标签和规则",
+      "rules_vacation": "请求设置自动回复",
+      "prm_read": "阅读关于他人的笔记",
+      "prm_write": "更改关于他人的笔记"
+    },
+    "scopeHints": {
+      "mail_read": "文件夹、搜索、邮件、会话和附件。",
+      "mail_write": "草稿、移动（包括移到废纸篓）、已读和标记、标签。",
+      "mail_send": "发送草稿。除非所有收件人都是与你有往来的人，否则总是需要你的同意。",
+      "mail_delete": "永久删除邮件和清空废纸篓。总是需要你的同意。",
+      "calendar_read": "日历、日程和空闲/忙碌。",
+      "calendar_write": "没有其他参与者的自己的日程。",
+      "calendar_invite": "邀请、回复和取消。与发送一样需要你的同意。",
+      "contacts_read": "通讯录和联系人搜索。",
+      "contacts_write": "创建、更改和删除联系人。",
+      "rules_read": "标签、邮件规则、自动回复和隐藏地址。",
+      "rules_write": "标签、不含转发的邮件规则、隐藏地址。",
+      "rules_vacation": "设置或更改自动回复。总是需要你的同意。",
+      "prm_read": "你为认识的人记下的内容。",
+      "prm_write": "添加和更改这类笔记。删除需要你的同意。"
+    },
+    "shared": {
+      "same": "与我相同",
+      "read": "只读",
+      "off": "关闭"
+    },
+    "form": {
+      "name": "名称",
+      "nameHint": "方便以后知道这是哪个工具，例如 n8n 或 Open WebUI。",
+      "scopes": "允许做什么",
+      "noScopes": "你的账户没有助手可以使用的协议。",
+      "readImplied": "下方已开启的功能需要它。",
+      "askFirst": "发送、永久删除和自动回复总是等待你的同意。",
+      "folders": "可见的文件夹",
+      "foldersHint": "垃圾邮件和废纸篓起初是隐藏的。",
+      "shared": "共享邮箱"
+    },
+    "connections": {
+      "title": "连接",
+      "intro_other": "连接在 {{days}} 天未使用后会自动结束。你最多可以有 {{count}} 个连接。",
+      "none": "没有已连接的助手。",
+      "new": "新令牌",
+      "newTitle": "为自托管工具创建新令牌",
+      "editTitle": "更改 {{name}}",
+      "create": "创建令牌",
+      "createdTitle": "你的新令牌",
+      "createdBody": "这是 {{name}} 的令牌。请现在复制：它只显示这一次。",
+      "createdHint": "工具会在每次请求时以 Authorization: Bearer 发送它。它只用于 AI 访问，不能用于邮件应用。",
+      "token": "令牌",
+      "copy": "复制令牌",
+      "saved": "连接已保存",
+      "edit": "编辑",
+      "disconnect": "断开",
+      "disconnectTitle": "断开 {{name}}？",
+      "disconnectBody": "助手会立即失去访问权限。它仍在等待的审批会失效。",
+      "disconnected": "{{name}} 已断开",
+      "kind": {
+        "token": "令牌",
+        "oauth": "已登录"
+      },
+      "clientName": "自称“{{name}}”（其自身声明）",
+      "hiddenFolders": "隐藏：{{list}}",
+      "allFolders": "可见所有文件夹",
+      "sharedList": "共享邮箱：{{list}}",
+      "created": "创建于 {{date}}",
+      "lastUsed": "上次使用 {{time}}",
+      "neverUsed": "从未使用",
+      "endsOn": "于 {{date}} 结束"
+    },
+    "approvals": {
+      "title": "等你处理",
+      "none": "没有需要你同意的事项。",
+      "look": "查看",
+      "details": "详情",
+      "expires": "{{time}} 失效。",
+      "showRecent_other": "显示最近 7 天（{{count}}）",
+      "hideRecent": "隐藏最近 7 天",
+      "status": {
+        "pending": "等待中",
+        "approved": "已完成",
+        "declined": "已拒绝",
+        "expired": "已失效",
+        "changed": "之后已更改",
+        "failed": "失败"
+      },
+      "kind": {
+        "send": "{{name}} 想发送一封邮件",
+        "delete": "{{name}} 想永久删除邮件",
+        "emptyTrash": "{{name}} 想清空废纸篓",
+        "vacation": "{{name}} 想设置自动回复",
+        "invite": "{{name}} 想发送邀请",
+        "respond": "{{name}} 想回复邀请",
+        "cancel": "{{name}} 想取消日程",
+        "prmDelete": "{{name}} 想删除关于他人的笔记"
+      }
+    },
+    "approval": {
+      "pageTitle": "{{name}} 请求你的同意",
+      "intro": "将会发生的正是这些。没有你什么都不会发生。",
+      "asked": "{{name}} 于 {{time}} 请求。",
+      "othersWrote": "下方文字可能由他人或助手撰写，以纯文本显示。",
+      "send": "发送",
+      "approve": "同意",
+      "reject": "拒绝",
+      "undoWindow": "邮件会按你平常的撤回时间发出。",
+      "outcome": "未能完成：{{code}}",
+      "from": "发件人",
+      "to": "收件人",
+      "cc": "抄送",
+      "bcc": "密送",
+      "subject": "主题",
+      "noSubject": "（无）",
+      "text": "正文",
+      "attachments": "附件",
+      "unnamed": "（无名称）",
+      "known": "已知",
+      "unknown": "新",
+      "sendAs": {
+        "shared": "以共享邮箱身份",
+        "alias": "以他人的地址",
+        "masked": "以隐藏地址"
+      },
+      "count": "邮件",
+      "emails": "将被删除",
+      "noEmails": "未列出",
+      "vacationState": "自动回复",
+      "vacationOn": "开",
+      "vacationOff": "关",
+      "fromDate": "从",
+      "toDate": "到",
+      "title": "日程",
+      "start": "开始",
+      "attendees": "参与者",
+      "participation": "回复",
+      "answer": {
+        "accepted": "接受",
+        "declined": "拒绝",
+        "tentative": "待定"
+      },
+      "note": "备注",
+      "entries": "将被删除的笔记",
+      "result": {
+        "approved": "已完成",
+        "declined": "已拒绝",
+        "changed": "请求后内容已更改，因此未执行任何操作",
+        "failed": "未能完成",
+        "expired": "已失效",
+        "pending": "仍在等待"
+      }
+    },
+    "activity": {
+      "title": "活动",
+      "intro": "过去 90 天内助手的每次调用：哪个工具、哪些 ID、结果如何。从不记录主题、正文或搜索词。更改可在 7 天内撤销。",
+      "none": "还没有活动。",
+      "connection": "连接",
+      "allConnections": "所有连接",
+      "conversation": "{{time}} 的会话",
+      "ids_other": "{{count}} 项",
+      "result": {
+        "ok": "完成",
+        "pending": "等待你的同意",
+        "error": "失败：{{code}}"
+      },
+      "locked": "已锁定",
+      "undone": "已撤销",
+      "undo": "撤销",
+      "undoSession": "撤销此会话",
+      "undoSessionConfirm": "撤销此会话中所有仍可撤销的操作？",
+      "sessionUndone_other": "已撤销 {{count}} 项更改",
+      "sessionPartly_other": "已撤销 {{count}} 项更改，{{left}} 项保持不变",
+      "undoResult": {
+        "undone": "已撤销",
+        "changed": "保持不变：之后已被更改",
+        "gone": "保持不变：已不存在",
+        "not_undoable": "此操作无法撤销",
+        "expired": "时间太久，无法撤销",
+        "already_undone": "已经撤销",
+        "other": "无法撤销"
+      }
+    },
+    "connect": {
+      "title": "如何连接",
+      "address": "地址",
+      "tokenTitle": "任何使用令牌的工具",
+      "tokenSteps": "在“连接”下创建令牌，然后把上面的地址和这个请求头交给工具：",
+      "claudeCodeTitle": "Claude Code",
+      "claudeCodeSteps": "创建令牌，然后在终端运行：",
+      "desktopTitle": "Claude Desktop",
+      "desktopSteps": "创建令牌，打开 设置 → 开发者 → 编辑配置 并添加：",
+      "webTitle": "claude.ai 和 ChatGPT",
+      "webSteps": "它们通过浏览器登录来连接，此服务器尚不支持。在此之前，请使用接受令牌的工具。"
+    },
+    "admin": {
+      "title": "AI 助手 (MCP)",
+      "intro": "用户可以让自己选择的 AI 助手处理自己的邮箱。每个人自行开启；在这里关闭会立即结束所有连接。",
+      "enabled": "在此服务器上允许 AI 助手",
+      "enabledHint": "关闭时 /mcp 返回 404。连接会保留，重新开启后即可再次使用。",
+      "range": "{{min}} 到 {{max}}",
+      "reset": "重置",
+      "limits": {
+        "callsPerMinute": "每个连接每分钟调用次数",
+        "maxSearchHits": "每次搜索结果数",
+        "maxChars": "每次回答的字符数",
+        "imagePixels": "图片尺寸（像素）",
+        "imageBytes": "图片大小（KB）",
+        "fileBytes": "文件大小（MB）",
+        "maxIdsPerCall": "每次更改调用的邮件数",
+        "approvalsPerDay": "每人每天的审批数",
+        "approvalsWaiting": "每个连接等待中的审批数",
+        "maxConnections": "每人连接数",
+        "sessionIdleMinutes": "会话闲置多少分钟后结束",
+        "connectionIdleDays": "连接闲置多少天后结束"
+      }
+    },
+    "person": {
+      "title": "AI 助手",
+      "switch": "可以使用 AI 助手",
+      "serverOff": "整个服务器的 AI 助手已关闭。",
+      "personOn": "本人已开启。",
+      "personOff": "本人尚未开启。",
+      "allowed": "已重新允许 AI 助手",
+      "blocked": "已为此账户关闭 AI 助手",
+      "calls_other": "最近 30 天调用 {{total}} 次",
+      "callsPerDay": "每天调用次数",
+      "noActivity": "调用的具体内容只有本人可见。",
+      "disconnectBody": "助手会立即失去访问权限。本人会看到它从列表中消失。"
     }
   }
 }

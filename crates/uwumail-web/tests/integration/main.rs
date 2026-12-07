@@ -2,6 +2,7 @@
 //! `target/` small and linking fast. Add new test files as modules here.
 
 mod admin_alerts;
+mod ai;
 mod api;
 mod apps;
 mod assist_costs;

@@ -228,5 +228,11 @@
   "leftOut": {
     "show": "Peek at what stayed behind (・・ )?",
     "empty": "Nothing on the list (◕‿◕) What stayed behind before version 0.22.2 isn't in it."
+  },
+  "ai": {
+    "intro": "Let an AI helper of your choice tidy your mail, peek at your calendar and write drafts. The big stuff still waits for your paw (=^･ω･^=)",
+    "approvals": {
+      "none": "Nothing waiting for your yes. All calm (´ω｀)"
+    }
   }
 }
