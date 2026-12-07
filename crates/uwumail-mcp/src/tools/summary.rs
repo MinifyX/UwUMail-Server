@@ -6,8 +6,33 @@ pub(crate) fn text(language: &str, kind: &str, vars: &[(&str, &str)]) -> String 
     let template = template(language, kind).or_else(|| template("en", kind)).unwrap_or("{c} asks for your yes");
     let mut out = template.to_owned();
     for (name, value) in vars {
-        let value: String = value.chars().filter(|c| !c.is_control()).take(120).collect();
+        let value: String = value.chars().filter(|c| !c.is_control()).collect();
+        let value = if *name == "to" { shortened_list(&value) } else { value.chars().take(120).collect() };
         out = out.replace(&format!("{{{name}}}"), &value);
+    }
+    out
+}
+
+/// A list of addresses that fits the push: as many as fit in 120 characters, then how many more.
+fn shortened_list(list: &str) -> String {
+    if list.chars().count() <= 120 {
+        return list.to_owned();
+    }
+    let all: Vec<&str> = list.split(", ").collect();
+    let mut out = String::new();
+    let mut shown = 0;
+    for address in &all {
+        if out.chars().count() + address.chars().count() > 100 && shown > 0 {
+            break;
+        }
+        if shown > 0 {
+            out.push_str(", ");
+        }
+        out.extend(address.chars().take(100));
+        shown += 1;
+    }
+    if shown < all.len() {
+        out.push_str(&format!(" +{}", all.len() - shown));
     }
     out
 }
@@ -87,5 +112,9 @@ mod tests {
             text("en", "send", &[("c", "A"), ("to", "b"), ("subject", "x\r\ny")]),
             "A wants to send a mail to b: xy"
         );
+        let many: Vec<String> = (0..20).map(|n| format!("person{n}@example.net")).collect();
+        let text = text("en", "send", &[("c", "A"), ("to", &many.join(", ")), ("subject", "s")]);
+        assert!(text.contains(" +"), "{text}");
+        assert!(text.contains("person0@example.net"), "{text}");
     }
 }

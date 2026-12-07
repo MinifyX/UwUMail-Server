@@ -25,13 +25,13 @@ An action an assistant asked for that waits for the person's yes. Id prefix `q`.
 | `id` | `Id` | |
 | `connectionId` | `String` | The connection (`p12`) |
 | `connectionName` | `String` | The connection's name, e.g. "Claude" (the person chose it or the client said so) |
-| `kind` | `String` | `send`, `delete`, `emptyTrash`, `vacation`, `invite`, `respond`, `cancel`, `prmDelete` |
+| `kind` | `String` | `send`, `delete`, `emptyTrash`, `vacation`, `vacationOff`, `invite`, `respond`, `cancel`, `prmDelete` |
 | `status` | `String` | `pending`, `approved`, `declined`, `expired`, `changed`, `failed` |
 | `summary` | `String` | One sentence in the person's language: "Claude wants to send a mail to sam@example.net: Re: Invoice 1234" |
 | `details` | `Object` | Exactly what will happen, see below |
 | `createdAt`, `expiresAt` | `UTCDate` | An approval waits 24 hours |
 | `decidedAt` | `UTCDate\|null` | |
-| `outcome` | `String\|null` | Why it failed (`approval_changed`, `quota`, …) |
+| `outcome` | `String\|null` | Why it failed (`approval_changed`, `scope_removed`, `quota`, …) |
 
 `details` by `kind`:
 
@@ -44,6 +44,9 @@ An action an assistant asked for that waits for the person's yes. Id prefix `q`.
 - `invite`, `respond`, `cancel`: `{ "title", "start", "duration", "attendees": [{name, email,
   known}], "participation"?: "accepted"|"declined"|"tentative", "note"? }`.
   `start` is RFC 3339 with the person's UTC offset (`2026-12-10T09:00:00+01:00`), `duration` ISO 8601.
+  For a change of an event (`update_event`) `title`, `start` and `duration` are the values the
+  event will have, and `"changes": [{ "property", "old", "new" }]` lists every JSCalendar
+  property that changes with its old and new value (the whole new description, for example).
 - `prmDelete`: `{ "entries": [{id, kind, contactName, title, text}] }`.
 
 Text written by others in `details` (subjects, bodies) is shown as plain text, never as HTML.
@@ -57,9 +60,25 @@ Text written by others in `details` (subjects, bodies) is shown as plain text, n
   for a `pending` approval. Anything else is `invalidProperties`; an approval that is no longer
   pending gives `invalidPatch` ("not pending"). On `approved`
   the action runs at once: the mail goes out (with the [undo window](jmap-sending.md)), the
-  mails are deleted, the vacation reply is set. When the draft changed since the approval was
-  asked for, the status becomes `changed` and nothing happens; the `updated` answer carries the
-  new `status`.
+  mails are deleted, the vacation reply is set. When what the approval is bound to changed since
+  it was asked for (see below), the status becomes `changed` (outcome `approval_changed`) and
+  nothing happens; when the connection no longer has the scope the kind needs (`send`:
+  `mcp:mail.send`; `delete`, `emptyTrash`: `mcp:mail.delete`; `vacation`, `vacationOff`:
+  `mcp:rules.vacation`; `invite`, `respond`, `cancel`: `mcp:calendar.invite`; `prmDelete`:
+  `mcp:prm.write`), or the account's protocol switch for it is off, it becomes `failed` (outcome
+  `scope_removed`) and nothing happens. The `updated` answer carries the new `status`.
+
+Each approval is bound to the state it was asked in; the server keeps the bindings with the
+action, they are not part of the object. A binding holds when
+
+- `{ "account", "email", "blob" }`: the mail (a draft to send) is still there with the same
+  content;
+- `{ "account", "email", "inMailbox" }`: the mail is still there and still lies in that mailbox
+  (database id, or JMAP id like `m5`), e.g. still in Trash for `delete` and `emptyTrash`;
+- `{ "account", "event", "etag" }`: the event (database id; the series of an occurrence) is still
+  there with the same ETag, for `invite`, `respond` and `cancel`.
+
+`account` and `email` are database ids. Any other form counts as changed.
 
 `McpApproval` is a [push](jmap-push.md) type: its changes arrive as `StateChange` like any other
 type. Besides, when an assistant asks for an approval, every push subscription that has

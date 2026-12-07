@@ -29,6 +29,12 @@ impl Jmap {
     /// Runs a JMAP request object (`using`, `methodCalls`) for `login`, without HTTP: the same
     /// rights, shared mailboxes, quotas, change log and push as `POST /jmap/api`.
     pub async fn call(&self, login: Login, request: Value) -> CallResult {
+        // What an assistant's calls make the server send says so: invitations and answers it
+        // causes don't make their recipients "written to" (security-audit-0.42.0 MCP-9).
+        if login.credential.starts_with("mcp:") {
+            let process = crate::api::process(self, login, request);
+            return uwumail_smtp::scheduling::by_assistant(process).await.map_err(|err| err.body);
+        }
         crate::api::process(self, login, request).await.map_err(|err| err.body)
     }
 
@@ -69,24 +75,88 @@ pub fn first_error(responses: &[(String, Value)]) -> Option<String> {
     None
 }
 
-/// Whether what an approval is bound to is still as it was: each mail (a draft) still there with
-/// the same content.
+/// Whether what an approval is bound to is still as it was (docs/jmap-mcp.md, "Bindings"). Each
+/// entry of `bind` is one of
+///
+/// - `{account, email, blob}`: the mail (a draft) is still there with the same content;
+/// - `{account, email, inMailbox}`: the mail is still there and still lies in that mailbox
+///   (a database id or a JMAP id like `m5`);
+/// - `{account, event, etag}`: the event (database id) is still there, unchanged since.
+///
+/// Anything else counts as changed.
 async fn still_bound(inner: &Inner, action: &Value) -> bool {
     let Some(binds) = action.get("bind").and_then(Value::as_array) else { return true };
     for bind in binds {
-        let (Some(account), Some(email), Some(blob)) = (
-            bind["account"].as_i64(),
-            bind["email"].as_i64(),
-            bind["blob"].as_str(),
-        ) else {
-            return false;
+        let Some(account) = bind["account"].as_i64() else { return false };
+        let holds = if let Some(event) = bind["event"].as_i64() {
+            let Some(etag) = bind["etag"].as_str() else { return false };
+            matches!(
+                inner.store.calendar_events(account, Some(vec![event])).await.as_deref(),
+                Ok([record]) if record.id == event && record.etag == etag
+            )
+        } else if let Some(email) = bind["email"].as_i64() {
+            let record = match inner.store.email(account, email).await {
+                Ok(record) => record,
+                Err(_) => return false,
+            };
+            if let Some(blob) = bind["blob"].as_str() {
+                record.blob.as_str() == blob
+            } else if let Some(mailbox) = mailbox_of(&bind["inMailbox"]) {
+                record.mailbox_ids.contains(&mailbox)
+            } else {
+                false
+            }
+        } else {
+            false
         };
-        match inner.store.email(account, email).await {
-            Ok(record) if record.blob.as_str() == blob => {}
-            _ => return false,
+        if !holds {
+            return false;
         }
     }
     true
+}
+
+/// A mailbox in a bind entry: its database id, or its JMAP id.
+fn mailbox_of(value: &Value) -> Option<i64> {
+    value.as_i64().or_else(|| value.as_str().and_then(|id| crate::ids::parse('m', id)))
+}
+
+/// The scope an approval of `kind` needs, and whether the account's protocols still allow it (the
+/// connection's stored scopes are already expanded: write scopes carry their read scope).
+fn needed_scope(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "send" => "mcp:mail.send",
+        "delete" | "emptyTrash" => "mcp:mail.delete",
+        "vacation" | "vacationOff" => "mcp:rules.vacation",
+        "invite" | "respond" | "cancel" => "mcp:calendar.invite",
+        "prmDelete" => "mcp:prm.write",
+        _ => return None,
+    })
+}
+
+/// Whether the approval's connection is still there and may still do what it asked for.
+async fn still_allowed(inner: &Inner, account: &Account, approval: &McpApproval) -> Result<bool, SetError> {
+    let Some(connection) = inner.store.mcp_connection(account.id, approval.connection_id).await? else {
+        return Ok(false);
+    };
+    let Some(scope) = needed_scope(&approval.kind) else { return Ok(false) };
+    let protocols = &account.protocols;
+    let area_on = match scope.split(['.', ':']).nth(1) {
+        Some("mail" | "rules") => protocols.jmap,
+        Some("calendar") => protocols.jmap && protocols.caldav,
+        Some("prm") => protocols.jmap && protocols.carddav,
+        _ => false,
+    };
+    // Another account's mail (a shared mailbox) only while the connection may still change it.
+    let shared_ok = approval.action["calls"].as_array().into_iter().flatten().all(|call| {
+        let target = call.get(1).and_then(|args| args["accountId"].as_str());
+        match target.and_then(|id| id.strip_prefix('a')).and_then(|id| id.parse::<i64>().ok()) {
+            None => true,
+            Some(owner) if owner == account.id => true,
+            Some(owner) => connection.shared_access(owner) == uwumail_store::SharedAccess::Same,
+        }
+    });
+    Ok(area_on && shared_ok && connection.scopes.iter().any(|s| s == scope))
 }
 
 pub(crate) async fn decide(inner: &Inner, account: &Account, id: i64, approve: bool) -> Result<String, SetError> {
@@ -119,6 +189,13 @@ pub(crate) async fn decide(inner: &Inner, account: &Account, id: i64, approve: b
         }
         return Ok("changed".into());
     }
+    // The person may have taken the scope away (or ended the connection) since it asked.
+    if !still_allowed(inner, account, &approval).await? {
+        if store.decide_mcp_approval(account.id, id, "failed", Some("scope_removed".into())).await? {
+            note("scope_removed").await;
+        }
+        return Ok("failed".into());
+    }
     // Taken first, so a second yes at the same time runs nothing.
     if !store.decide_mcp_approval(account.id, id, "approved", None).await? {
         return Err(SetError::new("invalidPatch", "not pending"));
@@ -129,19 +206,22 @@ pub(crate) async fn decide(inner: &Inner, account: &Account, id: i64, approve: b
         .unwrap_or_default();
     let calls: Vec<(String, Value)> = approval.action["calls"]
         .as_array()
-        .map(|list| {
-            list.iter().filter_map(|call| Some((call[0].as_str()?.to_owned(), call[1].clone()))).collect()
-        })
+        .map(|list| list.iter().filter_map(|call| Some((call[0].as_str()?.to_owned(), call[1].clone()))).collect())
         .unwrap_or_default();
     let mut ctx = Ctx::new(inner, account.clone(), using, HashMap::new());
     ctx.credential = Some(format!("mcp-approval:{id}"));
-    let mut responses = Vec::new();
-    for (name, args) in calls {
-        match Box::pin(methods::dispatch(&mut ctx, &name, args)).await {
-            Ok(outputs) => responses.extend(outputs),
-            Err(err) => responses.push(("error".to_owned(), err.to_json())),
+    let run = async {
+        let mut responses = Vec::new();
+        for (name, args) in calls {
+            match Box::pin(methods::dispatch(&mut ctx, &name, args)).await {
+                Ok(outputs) => responses.extend(outputs),
+                Err(err) => responses.push(("error".to_owned(), err.to_json())),
+            }
         }
-    }
+        responses
+    };
+    // Invitations and answers it sends were asked for by an assistant (MCP-9).
+    let responses = uwumail_smtp::scheduling::by_assistant(run).await;
     match first_error(&responses) {
         Some(error) => {
             let outcome = match error.as_str() {

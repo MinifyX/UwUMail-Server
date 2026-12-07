@@ -173,8 +173,11 @@ search results, counts, threads, resources and notifications, and asking for
 it by id gives `not_found`, never a hint that something is hidden.
 
 - **Folders:** only the folders chosen for the connection. Junk and Trash are
-  off at first. Mail moved into a hidden folder is gone for the assistant,
-  except to [undo](#activity-and-undo) its own move.
+  off at first; the folders below a hidden folder are hidden too. A mail that
+  lies in a hidden folder is hidden even when it is also in a visible one.
+  Mail moved into a hidden folder is gone for the assistant, except to
+  [undo](#activity-and-undo) its own move. A folder made later is visible
+  until the person hides it for the connection.
 - **"Not for AI":** a new [base label](labels.md#base-labels) (`$notForAI`,
   shown as *Not for AI*, can't be renamed or deleted). A mail with it, and
   every mail in a thread where one has it, is hidden from every connection.
@@ -253,6 +256,12 @@ picture) of a mail that is
 - not `authenticated`,
 - over the spam warning threshold, or
 - an attachment of a mail from an unknown sender,
+
+or is shown an event (title, place, description) that someone else wrote and
+whose author is not `known`: an invitation from an organizer, or an event of a
+calendar someone shares or a subscribed feed (`get_event`, `search_events`,
+`uwumail://today`, `uwumail://calendar/week`). Whether the invitation mail was
+authenticated is not kept with the event, so a `known` organizer doesn't lock;
 
 the [session](#endpoint) is locked for writing. Search results (subject,
 preview, sender) don't lock, since otherwise every session would; they are
@@ -448,7 +457,7 @@ only mail both ways does.
 | --- | --- | --- |
 | `list_labels` | rules.read | Labels with their descriptions |
 | `create_label` | rules.write | A new label (name, colour, description) |
-| `list_mail_rules` | rules.read | The person's mail rules, readable, with the Sieve text |
+| `list_mail_rules` | rules.read | The assistants' rules, readable, with the Sieve text; of the person's own rules only that there are some |
 | `set_mail_rule` | rules.write | Make or change a rule the assistant made |
 | `delete_mail_rule` | rules.write | Delete a rule the assistant made |
 | `get_vacation` | rules.read | The vacation reply |
@@ -460,11 +469,13 @@ only mail both ways does.
 Mail rules the assistant makes are kept in their own block of the person's
 [Sieve script](sieve.md), each one marked with the connection's name, and are
 shown that way in the portal. The assistant can only change or delete its own.
-Allowed actions: `fileinto`, `keep`, `addflag`/`setflag`/`removeflag`
-(labels, read, flagged), `stop`. Refused with `rule_not_allowed`: `redirect`,
-`vacation`, `notify`, `reject`/`ereject`, `discard`, `enclose`, and anything
-setting `$notForAI`. A rule is checked by the existing Sieve parser before it
-is saved.
+Allowed actions: `fileinto`, `keep`, `addflag`/`removeflag`
+(labels, read, flagged), `stop`. Refused with `rule_not_allowed`: `setflag`
+(it would replace the person's flags), `redirect`, `vacation`, `notify`,
+`reject`/`ereject`, `discard`, `enclose`, and anything setting `$notForAI`.
+Each assistant rule is wrapped in `if not hasflag "$notforai"`, so it never
+touches mail the person's own rules kept from assistants. A rule is checked by
+the existing Sieve parser before it is saved.
 
 ### Approvals
 

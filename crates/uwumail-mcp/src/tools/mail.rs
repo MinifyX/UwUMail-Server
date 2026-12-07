@@ -16,6 +16,8 @@ use crate::trust::{self, Trust};
 
 const MAX_HITS_DEFAULT: u64 = 20;
 const PREVIEW_CHARS: usize = 200;
+/// How much of a body a preview is made from.
+const PREVIEW_SOURCE_BYTES: u64 = 64 * 1024;
 
 pub(crate) fn tools() -> Vec<Tool> {
     let ids = json!({ "type": "array", "items": { "type": "string" }, "maxItems": 100,
@@ -248,6 +250,8 @@ pub(crate) async fn folders(call: &mut Call<'_>) -> Result<Vec<Folder>, ToolErro
         let answer =
             call.method(&[MAIL], "Mailbox/get", json!({ "accountId": account_id(account), "ids": null })).await;
         let Ok(answer) = answer else { continue };
+        // Counts of what the assistant may see, not JMAP's (which count hidden mail too).
+        let counts = call.store().mcp_visible_counts(account, view.hidden_in(account)).await?;
         for mailbox in answer["list"].as_array().into_iter().flatten() {
             let Some(id) = mailbox["id"].as_str().and_then(|id| parse_id('m', id)) else { continue };
             if !view.mailbox_visible(account, id) {
@@ -259,8 +263,8 @@ pub(crate) async fn folders(call: &mut Call<'_>) -> Result<Vec<Folder>, ToolErro
                 name: mailbox["name"].as_str().unwrap_or("").to_owned(),
                 role: mailbox["role"].as_str().map(str::to_owned),
                 parent: mailbox["parentId"].as_str().and_then(|p| parse_id('m', p)),
-                total: mailbox["totalEmails"].as_u64().unwrap_or(0),
-                unread: mailbox["unreadEmails"].as_u64().unwrap_or(0),
+                total: counts.get(&id).map_or(0, |c| c.0),
+                unread: counts.get(&id).map_or(0, |c| c.1),
             });
         }
     }
@@ -322,6 +326,20 @@ fn address_json(list: &[EmailAddress]) -> Value {
     Value::Array(list.iter().map(|a| json!({ "name": a.name, "email": a.email })).collect())
 }
 
+/// The bare addresses, for text outside the fence: display names are the sender's words.
+fn addresses_only(list: &[EmailAddress]) -> String {
+    list.iter().map(|a| a.email.as_str()).collect::<Vec<_>>().join(", ")
+}
+
+/// The sender and recipients with their names, for inside the fence.
+fn people(record: &EmailRecord) -> String {
+    let mut out = format!("From: {}\nTo: {}", tidy(&address_text(&record.from)), tidy(&address_text(&record.to)));
+    if !record.cc.is_empty() {
+        out.push_str(&format!("\nCc: {}", tidy(&address_text(&record.cc))));
+    }
+    out
+}
+
 fn address_text(list: &[EmailAddress]) -> String {
     list.iter()
         .map(|a| match &a.name {
@@ -372,7 +390,11 @@ async fn list_mailboxes(call: &mut Call<'_>) -> ToolResult {
             format!(
                 "m{} {}{}{} — {} mails, {} unread{}",
                 f.id,
-                f.name,
+                // A shared folder's name is its owner's words.
+                match owner(f.account) {
+                    Some(o) => call.fence(&tidy(&f.name), &[("from", o.as_str()), ("trust", "shared")]),
+                    None => f.name.clone(),
+                },
                 f.role.as_ref().map(|r| format!(" ({r})")).unwrap_or_default(),
                 owner(f.account).map(|o| format!(" [shared by {o}, account a{}]", f.account)).unwrap_or_default(),
                 f.total,
@@ -503,8 +525,18 @@ pub(crate) async fn search_mail(call: &mut Call<'_>, args: &Value) -> ToolResult
     for record in &kept {
         let raw = call.store().blob(&record.blob).await.unwrap_or_default();
         let trust = trust_of(call, record, &raw, &[]).await;
-        let thread_size = call.store().thread_email_ids(account, record.thread_id).await.map(|t| t.len()).unwrap_or(1);
-        let preview: String = record.preview.chars().take(PREVIEW_CHARS).collect();
+        // Only the thread's mails the assistant may see.
+        let thread = call.store().thread_email_ids(account, record.thread_id).await.unwrap_or_default();
+        let thread = call.store().emails_by_ids(account, thread).await.unwrap_or_default();
+        let thread_size = view.visible(call.store(), account, thread).await.len().max(1);
+        // The preview from what the person sees (the HTML, hidden text out), not the stored one.
+        let preview = match Box::pin(body_upto(call, account, record.id, PREVIEW_SOURCE_BYTES)).await {
+            Ok((body, _)) => body.text,
+            Err(_) => String::new(),
+        };
+        let preview: String =
+            preview.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(PREVIEW_CHARS).collect();
+        let subject = tidy(&record.subject);
         let received = call.time(record.received_at).await;
         let labels = labels_of(record, &names);
         let unread = !record.keywords.iter().any(|k| k == "$seen");
@@ -517,20 +549,20 @@ pub(crate) async fn search_mail(call: &mut Call<'_>, args: &Value) -> ToolResult
             if unread { "unread" } else { "read" },
             if flagged { ", flagged" } else { "" },
             if thread_size > 1 { format!(", {thread_size} in thread") } else { String::new() },
-            address_text(&record.from),
+            addresses_only(&record.from),
             received,
             trust.label(),
             if labels.is_empty() { String::new() } else { format!(", labels: {}", labels.join(", ")) },
-            call.fence(&format!("Subject: {}\n{}", record.subject, preview), &attrs),
+            call.fence(&format!("{}\nSubject: {subject}\n{preview}", people(record)), &attrs),
         ));
         hits.push(json!({
             "id": format!("e{}", record.id),
             "threadId": format!("t{}", record.thread_id),
             "accountId": account_id(account),
-            "mailboxIds": record.mailbox_ids.iter().map(|m| format!("m{m}")).collect::<Vec<_>>(),
+            "mailboxIds": record.mailbox_ids.iter().filter(|m| view.mailbox_visible(account, **m)).map(|m| format!("m{m}")).collect::<Vec<_>>(),
             "from": address_json(&record.from),
             "to": address_json(&record.to),
-            "subject": record.subject,
+            "subject": subject,
             "receivedAt": received,
             "preview": preview,
             "labels": labels,
@@ -555,6 +587,11 @@ pub(crate) struct Body {
 
 /// Reads a mail's body and attachments through JMAP.
 async fn body(call: &Call<'_>, account: i64, id: i64) -> Result<(Body, Value), ToolError> {
+    body_upto(call, account, id, 2_000_000).await
+}
+
+/// The same with at most `max` bytes of each body part (for previews).
+async fn body_upto(call: &Call<'_>, account: i64, id: i64, max: u64) -> Result<(Body, Value), ToolError> {
     let answer = call
         .method(
             &[MAIL],
@@ -565,7 +602,7 @@ async fn body(call: &Call<'_>, account: i64, id: i64) -> Result<(Body, Value), T
                 "properties": ["id", "textBody", "htmlBody", "attachments", "bodyValues", "replyTo"],
                 "fetchTextBodyValues": true,
                 "fetchHTMLBodyValues": true,
-                "maxBodyValueBytes": 2_000_000,
+                "maxBodyValueBytes": max,
             }),
         )
         .await?;
@@ -653,9 +690,9 @@ async fn get_email(call: &mut Call<'_>, args: &Value) -> ToolResult {
         "e{} in thread t{}\nFrom: {}\nTo: {}{}\nDate: {}\nTrust: {}{}\n",
         record.id,
         record.thread_id,
-        address_text(&record.from),
-        address_text(&record.to),
-        if record.cc.is_empty() { String::new() } else { format!("\nCc: {}", address_text(&record.cc)) },
+        addresses_only(&record.from),
+        addresses_only(&record.to),
+        if record.cc.is_empty() { String::new() } else { format!("\nCc: {}", addresses_only(&record.cc)) },
         date,
         trust.label(),
         trust.warning.as_ref().map(|w| format!(" — {w}")).unwrap_or_default(),
@@ -663,7 +700,7 @@ async fn get_email(call: &mut Call<'_>, args: &Value) -> ToolResult {
     if body.hidden_removed > 0 {
         text.push_str(&format!("Hidden text removed: {} characters\n", body.hidden_removed));
     }
-    text.push_str(&call.fence(&format!("Subject: {}\n\n{}", record.subject, part), &attrs));
+    text.push_str(&call.fence(&format!("{}\nSubject: {}\n\n{}", people(&record), record.subject, part), &attrs));
     if let Some(next) = next {
         text.push_str(&format!("\n(truncated; go on with offset {next})"));
     }
@@ -694,7 +731,7 @@ async fn get_email(call: &mut Call<'_>, args: &Value) -> ToolResult {
             "id": format!("e{}", record.id),
             "threadId": format!("t{}", record.thread_id),
             "accountId": account_id(account),
-            "mailboxIds": record.mailbox_ids.iter().map(|m| format!("m{m}")).collect::<Vec<_>>(),
+            "mailboxIds": record.mailbox_ids.iter().filter(|m| view.mailbox_visible(account, **m)).map(|m| format!("m{m}")).collect::<Vec<_>>(),
             "from": address_json(&record.from),
             "replyTo": reply_to,
             "to": address_json(&record.to),
@@ -765,11 +802,11 @@ async fn get_thread(call: &mut Call<'_>, args: &Value) -> ToolResult {
         lines.push(format!(
             "e{} from {} on {} (trust: {}){}\n{}",
             record.id,
-            address_text(&record.from),
+            addresses_only(&record.from),
             date,
             trust.label(),
             if cut { " — shortened" } else { "" },
-            call.fence(&format!("Subject: {}\n\n{}", record.subject, text), &attrs),
+            call.fence(&format!("{}\nSubject: {}\n\n{}", people(record), record.subject, text), &attrs),
         ));
         list.push(json!({
             "id": format!("e{}", record.id),
@@ -1477,12 +1514,17 @@ async fn delete_emails(call: &mut Call<'_>, args: &Value) -> ToolResult {
     let mut calls = Vec::new();
     let mut listed = Vec::new();
     let mut ids = Vec::new();
+    let mut bind = Vec::new();
     for (account, records) in super::by_account(targets) {
         if !view.may_write(account) {
             return Err(ToolError::read_only());
         }
         let destroy: Vec<String> = records.iter().map(|r| format!("e{}", r.id)).collect();
         for record in &records {
+            // The yes is for these mails where they are now: moved meanwhile, they stay.
+            for mailbox in &record.mailbox_ids {
+                bind.push(json!({ "account": account, "email": record.id, "inMailbox": mailbox }));
+            }
             listed.push(json!({
                 "id": format!("e{}", record.id),
                 "from": address_text(&record.from),
@@ -1498,7 +1540,7 @@ async fn delete_emails(call: &mut Call<'_>, args: &Value) -> ToolResult {
     let count = listed.len().to_string();
     let language = call.store().language_of(call.account.id).await.unwrap_or("en");
     let summary = super::summary::text(language, "delete", &[("c", &call.connection.name), ("n", &count)]);
-    let action = json!({ "using": [super::CORE, MAIL], "calls": calls, "bind": [] });
+    let action = json!({ "using": [super::CORE, MAIL], "calls": calls, "bind": bind });
     let approval = call.approval("delete", summary, json!({ "emails": listed }), action).await?;
     let mut output = call.pending(&approval, &format!("Deleting {count} mails for good.")).await;
     output.ids = ids;
@@ -1534,14 +1576,21 @@ async fn empty_trash(call: &mut Call<'_>) -> ToolResult {
     let count = ids.len().to_string();
     let language = call.store().language_of(account).await.unwrap_or("en");
     let summary = super::summary::text(language, "emptyTrash", &[("c", &call.connection.name), ("n", &count)]);
+    // Only what lies in Trash when the person says yes goes: a mail taken out meanwhile stays.
+    let bind: Vec<Value> = ids
+        .iter()
+        .filter_map(|i| parse_id('e', i))
+        .map(|id| json!({ "account": account, "email": id, "inMailbox": trash }))
+        .collect();
     let action = json!({
         "using": [super::CORE, MAIL],
         "calls": [["Email/set", { "accountId": account_id(account), "destroy": ids }, "c0"]],
-        "bind": [],
+        "bind": bind,
     });
     let approval =
         call.approval("emptyTrash", summary, json!({ "emails": listed, "count": ids.len() }), action).await?;
-    Ok(call.pending(&approval, &format!("Emptying Trash ({count} mails).")).await)
+    // No number for the assistant: Trash is hidden from it, and so is how full it is.
+    Ok(call.pending(&approval, "Emptying the Trash.").await)
 }
 
 // ---- Undo ----
@@ -1558,11 +1607,17 @@ pub(crate) async fn undo(call: &mut Call<'_>, kind: &str, undo: &Value) -> Optio
 
 async fn undo_moved(call: &mut Call<'_>, undo: &Value) -> UndoResult {
     let mut by_account: BTreeMap<i64, Map<String, Value>> = BTreeMap::new();
+    let view = call.view().await.clone();
     let mut left = 0;
     for entry in undo["emails"].as_array().into_iter().flatten() {
         let (Some(account), Some(id)) = (entry["account"].as_i64(), entry["id"].as_i64()) else { continue };
         let after: Vec<i64> = entry["after"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
         let before: Vec<i64> = entry["before"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
+        // What the connection may no longer change stays.
+        if !view.may_write(account) {
+            left += 1;
+            continue;
+        }
         match call.store().email(account, id).await {
             Ok(record) if record.mailbox_ids == after => {
                 let mailboxes: Map<String, Value> = before.iter().map(|m| (format!("m{m}"), json!(true))).collect();
@@ -1583,6 +1638,7 @@ async fn undo_moved(call: &mut Call<'_>, undo: &Value) -> UndoResult {
 
 async fn undo_keywords(call: &mut Call<'_>, undo: &Value) -> UndoResult {
     let mut by_account: BTreeMap<i64, Map<String, Value>> = BTreeMap::new();
+    let view = call.view().await.clone();
     let mut left = 0;
     for entry in undo["changes"].as_array().into_iter().flatten() {
         let (Some(account), Some(id), Some(keyword), Some(had)) =
@@ -1590,6 +1646,11 @@ async fn undo_keywords(call: &mut Call<'_>, undo: &Value) -> UndoResult {
         else {
             continue;
         };
+        // What the connection may no longer change stays.
+        if !view.may_write(account) {
+            left += 1;
+            continue;
+        }
         match call.store().email(account, id).await {
             Ok(record) if record.keywords.iter().any(|k| k == keyword) != had => {
                 let patch = by_account.entry(account).or_default().entry(format!("e{id}")).or_insert_with(|| json!({}));

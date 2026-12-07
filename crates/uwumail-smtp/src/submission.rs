@@ -178,6 +178,16 @@ impl Smtp {
     /// Checks the sender, completes and signs the message, delivers to local recipients and
     /// queues the rest. Failed local deliveries are bounced to the sender.
     pub async fn submit(&self, submission: Submission) -> Result<Submitted, SubmitError> {
+        self.submit_noting(submission, true).await
+    }
+
+    /// [`Smtp::submit`]; `note_written_to` false leaves the recipients out of the addresses the
+    /// person wrote to, as for scheduling mail an AI assistant caused.
+    pub(crate) async fn submit_noting(
+        &self,
+        submission: Submission,
+        note_written_to: bool,
+    ) -> Result<Submitted, SubmitError> {
         let (internal_only, outside) = self.checked_account(&submission).await?;
         let Submission { account, mail_from, recipients, raw, env_id, trace } = submission;
         let raw = headers::normalize_line_endings(&raw);
@@ -203,11 +213,14 @@ impl Smtp {
         let may_leave = MayLeave(if outside || internal_only { Some(true) } else { None });
         let (account_id, written_to) = (account.id, recipients.iter().map(|r| r.address.clone()).collect::<Vec<_>>());
         let message_id = headers::message_id(&raw);
-        let submitted =
-            self.submit_checked(account, internal_only, may_leave, mail_from, recipients, raw, env_id, trace, from).await?;
+        let submitted = self
+            .submit_checked(account, internal_only, may_leave, mail_from, recipients, raw, env_id, trace, from)
+            .await?;
         // The person wrote to these addresses: half of what makes one known to AI assistants
         // (docs/mcp.md, "Every mail says how far to trust it"). Mail an assistant wrote doesn't count.
-        if let Err(err) = self.inner.store.note_written_to_unless_ai(account_id, message_id, written_to).await {
+        if note_written_to
+            && let Err(err) = self.inner.store.note_written_to_unless_ai(account_id, message_id, written_to).await
+        {
             tracing::warn!(%err, "noting the addresses written to failed");
         }
         Ok(submitted)

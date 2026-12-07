@@ -2,6 +2,9 @@
 //! see, the fence, the write lock, approvals and undo.
 
 mod approvals;
+mod audit_calendar;
+mod audit_mail;
+mod audit_rules;
 mod common;
 mod mail;
 mod others;

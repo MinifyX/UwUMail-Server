@@ -95,8 +95,16 @@ fn need(scopes: &scopes::Scopes, scope: &str, uri: &str) -> Result<(), (i64, Str
     if scopes.has(scope) { Ok(()) } else { Err(not_found(uri)) }
 }
 
-/// `resources/read`.
+/// `resources/read`. Says in `_meta` whether the session is locked for writing now, as tool
+/// results do: events of strangers in `uwumail://today` and `uwumail://calendar/week` lock it like
+/// `search_events` does (security-audit-0.42.0 MCP-3).
 pub async fn read(inner: &Inner, auth: &Authorized, session: &Arc<Session>, params: &Value) -> RpcResult {
+    let mut result = contents(inner, auth, session, params).await?;
+    result["_meta"] = json!({ "uwumail/writeLocked": session.locked() });
+    Ok(result)
+}
+
+async fn contents(inner: &Inner, auth: &Authorized, session: &Arc<Session>, params: &Value) -> RpcResult {
     let uri = params.get("uri").and_then(Value::as_str).ok_or((-32602, "uri is missing".to_owned()))?.to_owned();
     let mut call = Call::new(inner, auth, session, None);
     let scopes = call.scopes.clone();

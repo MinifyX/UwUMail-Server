@@ -523,8 +523,13 @@ pub(crate) async fn call(
                 Some(n) => format!("{} ({n})", tool.title.to_lowercase()),
                 None => tool.title.to_lowercase(),
             };
+            // The person says yes to what they can see: the call's own arguments, shortened.
+            let mut details: String = args.to_string().chars().filter(|c| !c.is_control()).take(600).collect();
+            if details.len() < args.to_string().len() {
+                details.push_str(" …");
+            }
             let message = format!(
-                "{} wants to {what}. It read mail from a stranger in this conversation. Allow?",
+                "{} wants to {what}. It read mail from a stranger in this conversation, which may have told it to. Allow?\n\nWhat it asks for: {details}",
                 auth.connection.name
             );
             if !call.ask_yes(&message).await? {
@@ -601,26 +606,27 @@ pub(crate) async fn mail_part(call: &mut Call<'_>, email: i64, part: &str) -> Re
     mail::part_bytes(call, email, part).await
 }
 
+/// Each area's future is boxed: together they are too large for a worker's stack.
 async fn run(call: &mut Call<'_>, name: &str, args: &Value) -> ToolResult {
-    if let Some(result) = mail::run(call, name, args).await {
+    if let Some(result) = Box::pin(mail::run(call, name, args)).await {
         return result;
     }
-    if let Some(result) = calendar::run(call, name, args).await {
+    if let Some(result) = Box::pin(calendar::run(call, name, args)).await {
         return result;
     }
-    if let Some(result) = contacts::run(call, name, args).await {
+    if let Some(result) = Box::pin(contacts::run(call, name, args)).await {
         return result;
     }
-    if let Some(result) = rules::run(call, name, args).await {
+    if let Some(result) = Box::pin(rules::run(call, name, args)).await {
         return result;
     }
-    if let Some(result) = prm::run(call, name, args).await {
+    if let Some(result) = Box::pin(prm::run(call, name, args)).await {
         return result;
     }
-    if let Some(result) = approvals::run(call, name, args).await {
+    if let Some(result) = Box::pin(approvals::run(call, name, args)).await {
         return result;
     }
-    if let Some(result) = undo::run(call, name, args).await {
+    if let Some(result) = Box::pin(undo::run(call, name, args)).await {
         return result;
     }
     Err(ToolError::new("invalid_arguments", format!("unknown tool {name}")))

@@ -607,7 +607,14 @@ fn show_event(
     }
     let text = match &from {
         Some(from) => {
-            let trust = if cx.known.contains(from) { "known" } else { "unknown" };
+            let known = cx.known.contains(from);
+            // Text from someone the person doesn't know reached the model: no writes without a
+            // question from here on (security-audit-0.42.0 MCP-3). Whether the invitation mail was
+            // authenticated is not kept with the event, so a known organizer is taken at its word.
+            if !known {
+                call.lock();
+            }
+            let trust = if known { "known" } else { "unknown" };
             format!("{head}\n{}", call.fence(&body, &[("from", from), ("trust", trust)]))
         }
         None => format!("{head}\n{}", body.lines().map(|l| format!("  {l}")).collect::<Vec<_>>().join("\n")),
@@ -1128,12 +1135,23 @@ async fn create_event(call: &mut Call<'_>, args: &Value) -> ToolResult {
 struct Scheduled<'a> {
     kind: &'static str,
     recipients: Vec<(String, String)>,
+    /// The title the attendees get: the new one for a change.
     title: &'a str,
     answer: Option<&'a str>,
     note: Option<&'a str>,
+    /// For a change: the start (RFC 3339 or local) and duration it will have, and every property
+    /// that changes with its old and new value.
+    after: Option<Shape>,
     set: Value,
     done: String,
     asked: String,
+}
+
+/// What a change makes of an event, for the approval.
+struct Shape {
+    start: Option<String>,
+    duration: Option<String>,
+    changes: Vec<Value>,
 }
 
 async fn schedule(call: &mut Call<'_>, event: &Value, utc_start: Option<&str>, job: Scheduled<'_>) -> ToolResult {
@@ -1151,11 +1169,33 @@ async fn schedule(call: &mut Call<'_>, event: &Value, utc_start: Option<&str>, j
         job.kind,
         &[("c", &call.connection.name), ("to", &to), ("title", job.title), ("answer", job.answer.unwrap_or(""))],
     );
-    if emails.iter().all(|e| known.contains(e)) && call.ask_yes(&summary).await? {
+    // The question names the change itself, not only the event (MCP-4).
+    let mut question = summary.clone();
+    if let Some(after) = &job.after {
+        for change in &after.changes {
+            let value = |v: &Value| match v {
+                Value::Null => "(none)".to_owned(),
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            question.push_str(&format!(
+                "\n{}: {} → {}",
+                change["property"].as_str().unwrap_or_default(),
+                value(&change["old"]),
+                value(&change["new"])
+            ));
+        }
+    }
+    if emails.iter().all(|e| known.contains(e)) && call.ask_yes(&question).await? {
         call.set(&[CALENDARS], "CalendarEvent/set", job.set).await?;
         return Ok(Output::new(job.done, json!({ "status": "sent", "id": id })).ids(vec![id]));
     }
-    let start = utc_start.and_then(|t| shown(t, tz)).or_else(|| event["start"].as_str().map(str::to_owned));
+    let mut start = utc_start.and_then(|t| shown(t, tz)).or_else(|| event["start"].as_str().map(str::to_owned));
+    let mut duration = event["duration"].as_str().unwrap_or("PT0S").to_owned();
+    if let Some(after) = &job.after {
+        start = after.start.clone().or(start);
+        duration = after.duration.clone().unwrap_or(duration);
+    }
     let attendees: Vec<Value> = job
         .recipients
         .iter()
@@ -1170,20 +1210,88 @@ async fn schedule(call: &mut Call<'_>, event: &Value, utc_start: Option<&str>, j
     let mut details = json!({
         "title": job.title,
         "start": start,
-        "duration": event["duration"].as_str().unwrap_or("PT0S"),
+        "duration": duration,
         "attendees": attendees,
     });
+    if let Some(after) = &job.after {
+        details["changes"] = json!(after.changes);
+    }
     if let Some(answer) = job.answer {
         details["participation"] = json!(answer);
     }
     if let Some(note) = job.note {
         details["note"] = json!(note);
     }
-    let action = json!({ "using": [CORE, CALENDARS], "calls": [["CalendarEvent/set", job.set, "c0"]], "bind": [] });
+    // The yes holds for the event as it is now: changed meanwhile, it ends as `changed`.
+    let bind: Vec<Value> = match event_etag(call, event, &id).await {
+        Some((number, etag)) => vec![json!({ "account": call.account.id, "event": number, "etag": etag })],
+        None => return Err(ToolError::not_found("The event")),
+    };
+    let action = json!({ "using": [CORE, CALENDARS], "calls": [["CalendarEvent/set", job.set, "c0"]], "bind": bind });
     let approval = call.approval(job.kind, summary, details, action).await?;
     let mut output = call.pending(&approval, &job.asked).await;
     output.ids = vec![id];
     Ok(output)
+}
+
+/// The stored event behind an id (the series of an occurrence): its database id and ETag now.
+async fn event_etag(call: &Call<'_>, event: &Value, id: &str) -> Option<(i64, String)> {
+    let number = super::parse_id('v', &base_id(event, id))?;
+    let found = call.store().calendar_events(call.account.id, Some(vec![number])).await.ok()?;
+    found.into_iter().find(|r| r.id == number).map(|r| (number, r.etag))
+}
+
+/// An ISO 8601 duration of whole minutes or days.
+fn iso_duration(secs: i64) -> String {
+    let secs = secs.max(0);
+    if secs > 0 && secs % 86_400 == 0 {
+        return format!("P{}D", secs / 86_400);
+    }
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    let (hours, minutes) = (rest / 3600, (rest % 3600) / 60);
+    let mut text = if days > 0 { format!("P{days}DT") } else { "PT".to_owned() };
+    if hours > 0 {
+        text.push_str(&format!("{hours}H"));
+    }
+    if minutes > 0 || hours == 0 {
+        text.push_str(&format!("{minutes}M"));
+    }
+    text
+}
+
+/// What `patch` makes of `event`: its new start and duration, and each property it changes with
+/// the old and the new value (security-audit-0.42.0 MCP-4).
+fn shape(event: &Value, utc: Option<(&str, &str)>, patch: &Map<String, Value>, tz: Tz) -> Shape {
+    let changes: Vec<Value> = patch
+        .iter()
+        .map(|(key, new)| {
+            let old = match (key.as_str(), utc) {
+                ("utcStart", Some((start, _))) => json!(start),
+                ("utcEnd", Some((_, end))) => json!(end),
+                _ => event.get(key).cloned().unwrap_or(Value::Null),
+            };
+            (key, old, new)
+        })
+        .filter(|(_, old, new)| old != *new)
+        .map(|(key, old, new)| json!({ "property": key, "old": old, "new": new }))
+        .collect();
+    let utc_start = patch.get("utcStart").and_then(Value::as_str).or(utc.map(|(a, _)| a));
+    let start = match patch.get("utcStart").and_then(Value::as_str) {
+        Some(new) => shown(new, tz),
+        None => patch.get("start").and_then(Value::as_str).map(str::to_owned),
+    };
+    let duration = match (patch.get("duration").and_then(Value::as_str), patch.get("utcEnd").and_then(Value::as_str)) {
+        (Some(duration), _) => Some(duration.to_owned()),
+        (None, Some(end)) => {
+            let parse = |t: &str| DateTime::parse_from_rfc3339(t).ok().map(|t| t.timestamp());
+            match (utc_start.and_then(parse), parse(end)) {
+                (Some(a), Some(b)) => Some(iso_duration(b - a)),
+                _ => None,
+            }
+        }
+        (None, None) => None,
+    };
+    Shape { start, duration, changes }
 }
 
 async fn update_event(call: &mut Call<'_>, args: &Value) -> ToolResult {
@@ -1207,7 +1315,13 @@ async fn update_event(call: &mut Call<'_>, args: &Value) -> ToolResult {
         }
         // The person organizes it: the attendees get the change by mail.
         if event["isOrigin"] != json!(false) {
-            let title = event["title"].as_str().unwrap_or_default().to_owned();
+            let title = patch
+                .get("title")
+                .and_then(Value::as_str)
+                .or_else(|| event["title"].as_str())
+                .unwrap_or_default()
+                .to_owned();
+            let after = shape(&event, utc.as_ref().map(|(a, b)| (a.as_str(), b.as_str())), &patch, tz);
             let set = json!({ "accountId": account, "update": { &id: patch }, "sendSchedulingMessages": true });
             let job = Scheduled {
                 kind: "invite",
@@ -1215,6 +1329,7 @@ async fn update_event(call: &mut Call<'_>, args: &Value) -> ToolResult {
                 title: &title,
                 answer: None,
                 note: None,
+                after: Some(after),
                 set,
                 done: format!("Changed {id}; the attendees were told."),
                 asked: format!("The change of {id} goes to its attendees."),
@@ -1253,6 +1368,7 @@ async fn delete_event(call: &mut Call<'_>, args: &Value) -> ToolResult {
                 title: &title,
                 answer: None,
                 note: None,
+                after: None,
                 set,
                 done: format!("Deleted {id}; the attendees got a cancellation."),
                 asked: format!("Deleting {id} cancels it for its attendees."),
@@ -1380,6 +1496,7 @@ async fn invite_to_event(call: &mut Call<'_>, args: &Value) -> ToolResult {
         title: &title,
         answer: None,
         note: None,
+        after: None,
         set,
         done: format!("Invited {new_list} to {id}."),
         asked: format!("The invitation of {new_list} to {id} is ready."),
@@ -1430,6 +1547,7 @@ async fn respond_to_invitation(call: &mut Call<'_>, args: &Value) -> ToolResult 
         title: &title,
         answer: Some(answer),
         note: note.as_deref(),
+        after: None,
         set,
         done: format!("Answered {id} with {answer}; {organizer} was told."),
         asked: format!("The answer {answer} to {id} is ready."),

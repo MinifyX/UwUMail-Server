@@ -4,7 +4,9 @@
 
 use std::collections::HashSet;
 
-use uwumail_store::{Account, EmailRecord, MailboxRole, McpConnection, NOT_FOR_AI_KEYWORD, SharedAccess, Store};
+use uwumail_store::{
+    Account, EmailRecord, Mailbox, MailboxRole, McpConnection, NOT_FOR_AI_KEYWORD, SharedAccess, Store,
+};
 
 /// One shared account (the owner of folders shared with the person) as the connection sees it.
 #[derive(Debug, Clone)]
@@ -20,7 +22,8 @@ pub struct SharedAccount {
 #[derive(Debug, Clone)]
 pub struct View {
     pub own: i64,
-    /// Folders of the own account the connection does not see.
+    /// Folders of the own account the connection does not see: the ones hidden for it and every
+    /// folder below one of them (docs/security-audit-0.42.0.md, MCP-11).
     pub hidden: HashSet<i64>,
     pub shared: Vec<SharedAccount>,
     /// Junk folders of every account seen, for the trust facts.
@@ -30,12 +33,14 @@ pub struct View {
 impl View {
     pub async fn load(store: &Store, account: &Account, connection: &McpConnection) -> View {
         let mut junk = HashSet::new();
+        let mut hidden: HashSet<i64> = connection.folders.hidden.iter().copied().collect();
         if let Ok(mailboxes) = store.mailboxes(account.id).await {
-            for mailbox in mailboxes {
+            for mailbox in &mailboxes {
                 if mailbox.role == Some(MailboxRole::Junk) {
                     junk.insert(mailbox.id);
                 }
             }
+            hidden = with_descendants(hidden, &mailboxes);
         }
         let mut shared: Vec<SharedAccount> = Vec::new();
         for entry in store.mailboxes_shared_with(account.id).await.unwrap_or_default() {
@@ -65,7 +70,7 @@ impl View {
                 found.read_only = true;
             }
         }
-        View { own: account.id, hidden: connection.folders.hidden.iter().copied().collect(), shared, junk }
+        View { own: account.id, hidden, shared, junk }
     }
 
     /// The accounts whose mail the assistant may see: the own one first.
@@ -95,7 +100,8 @@ impl View {
         if account == self.own { self.hidden.iter().copied().collect() } else { Vec::new() }
     }
 
-    /// Keeps the mails the assistant may see, in their order.
+    /// Keeps the mails the assistant may see, in their order. In the own account hidden wins: a mail
+    /// that also lies in a hidden folder is hidden, whatever other folder it is in (MCP-1).
     pub async fn visible(&self, store: &Store, account: i64, records: Vec<EmailRecord>) -> Vec<EmailRecord> {
         if account != self.own && self.shared_account(account).is_none() {
             return Vec::new();
@@ -104,6 +110,7 @@ impl View {
             .into_iter()
             .filter(|r| !r.keywords.iter().any(|k| k == NOT_FOR_AI_KEYWORD))
             .filter(|r| r.mailbox_ids.iter().any(|m| self.mailbox_visible(account, *m)))
+            .filter(|r| account != self.own || !r.mailbox_ids.iter().any(|m| self.hidden.contains(m)))
             .collect();
         let threads: Vec<i64> = records.iter().map(|r| r.thread_id).collect::<HashSet<_>>().into_iter().collect();
         let barred = store.threads_with_keyword(account, threads, NOT_FOR_AI_KEYWORD).await.unwrap_or_else(|_| {
@@ -144,5 +151,20 @@ impl View {
 
     pub fn in_junk(&self, record: &EmailRecord) -> bool {
         record.mailbox_ids.iter().any(|m| self.junk.contains(m))
+    }
+}
+
+/// The hidden folders and every folder below one of them, at any depth.
+fn with_descendants(mut hidden: HashSet<i64>, mailboxes: &[Mailbox]) -> HashSet<i64> {
+    loop {
+        let before = hidden.len();
+        for mailbox in mailboxes {
+            if mailbox.parent_id.is_some_and(|parent| hidden.contains(&parent)) {
+                hidden.insert(mailbox.id);
+            }
+        }
+        if hidden.len() == before {
+            return hidden;
+        }
     }
 }

@@ -87,7 +87,12 @@ pub async fn post(State(inner): State<Arc<Inner>>, headers: HeaderMap, body: Byt
             }
             StatusCode::ACCEPTED.into_response()
         }
-        (Some(method), Some(id)) if method == "initialize" => initialize(&inner, &auth, id, &message).await,
+        (Some(method), Some(id)) if method == "initialize" => {
+            if let Err(wait) = count_other(&inner, &auth) {
+                return json_response(rpc_error(id, -32000, "rate_limited", Some(json!({ "retryAfter": wait }))));
+            }
+            initialize(&inner, &auth, id, &message).await
+        }
         (Some(method), Some(id)) => {
             let session = match session_of(&inner, &headers, &auth) {
                 Ok(session) => session,
@@ -96,7 +101,12 @@ pub async fn post(State(inner): State<Arc<Inner>>, headers: HeaderMap, body: Byt
             touch(&inner, &auth).await;
             let params = message.get("params").cloned().unwrap_or(json!({}));
             let counted = matches!(method.as_str(), "tools/call" | "resources/read" | "prompts/get");
-            if counted && let Err(wait) = count_call(&inner, auth.connection.id, auth.policy.calls_per_minute) {
+            let limited = if counted {
+                count_call(&inner, auth.connection.id, auth.policy.calls_per_minute)
+            } else {
+                count_other(&inner, &auth)
+            };
+            if let Err(wait) = limited {
                 if method == "tools/call" {
                     let result = crate::tools::error_result(
                         &crate::tools::ToolError::new(
@@ -290,4 +300,10 @@ pub async fn delete(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> Resp
         }
         Err(response) => response,
     }
+}
+
+/// Everything but the counted calls (`initialize`, lists, `ping`, …) has its own budget: twice
+/// the calls per minute, so a client that only lists can't make the server work without end.
+fn count_other(inner: &Inner, auth: &Authorized) -> Result<(), u64> {
+    count_call(inner, -auth.connection.id, auth.policy.calls_per_minute.saturating_mul(2))
 }

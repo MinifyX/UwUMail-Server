@@ -293,7 +293,9 @@ fn check_name(name: &str) -> Result<String> {
         c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
     };
     if name.is_empty() || name.chars().count() > MCP_CONNECTION_NAME_CHARS || name.chars().any(hidden) {
-        return Err(StoreError::Invalid(format!("a connection needs a name of up to {MCP_CONNECTION_NAME_CHARS} characters")));
+        return Err(StoreError::Invalid(format!(
+            "a connection needs a name of up to {MCP_CONNECTION_NAME_CHARS} characters"
+        )));
     }
     Ok(name)
 }
@@ -315,8 +317,7 @@ const CONNECTION_COLUMNS: &str =
     "id, account_id, name, kind, scopes, folders, shared, created_at, last_used_at, client_name";
 
 fn connection_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<McpConnection> {
-    let shared: HashMap<String, SharedAccess> =
-        serde_json::from_str(&row.get::<_, String>(6)?).unwrap_or_default();
+    let shared: HashMap<String, SharedAccess> = serde_json::from_str(&row.get::<_, String>(6)?).unwrap_or_default();
     Ok(McpConnection {
         id: row.get(0)?,
         account_id: row.get(1)?,
@@ -546,7 +547,11 @@ impl Store {
 
     /// The connection and account behind a token, when both still hold. A connection unused for
     /// `idle_days` ends here and is gone.
-    pub async fn mcp_connection_for_token(&self, token: &str, idle_days: u32) -> Result<Option<(McpConnection, Account)>> {
+    pub async fn mcp_connection_for_token(
+        &self,
+        token: &str,
+        idle_days: u32,
+    ) -> Result<Option<(McpConnection, Account)>> {
         let Some(hash) = token_candidate(token) else { return Ok(None) };
         let found = self
             .read(move |conn| {
@@ -667,7 +672,10 @@ impl Store {
                 tx.execute("DELETE FROM mcp_connection WHERE id = ?1", [id])?;
                 if let Some(app) = app {
                     tx.execute("DELETE FROM app_passwords WHERE id = ?1", [app])?;
-                    tx.execute("UPDATE accounts SET credentials_changed_at = ?1 WHERE id = ?2", params![now(), account_id])?;
+                    tx.execute(
+                        "UPDATE accounts SET credentials_changed_at = ?1 WHERE id = ?2",
+                        params![now(), account_id],
+                    )?;
                 }
                 let waiting: Vec<i64> = tx
                     .prepare("SELECT id FROM mcp_approval WHERE connection_id = ?1 AND status = 'pending'")?
@@ -957,7 +965,9 @@ impl Store {
             .write(move |tx| {
                 let now = now();
                 let lapsed: Vec<i64> = tx
-                    .prepare("SELECT id FROM mcp_approval WHERE account_id = ?1 AND status = 'pending' AND expires_at <= ?2")?
+                    .prepare(
+                        "SELECT id FROM mcp_approval WHERE account_id = ?1 AND status = 'pending' AND expires_at <= ?2",
+                    )?
                     .query_map(params![account_id, now], |r| r.get(0))?
                     .collect::<Result<_, _>>()?;
                 let mut modseq = None;
@@ -983,7 +993,9 @@ impl Store {
         let accounts: Vec<i64> = self
             .read(move |conn| {
                 Ok(conn
-                    .prepare("SELECT DISTINCT account_id FROM mcp_approval WHERE status = 'pending' AND expires_at <= ?1")?
+                    .prepare(
+                        "SELECT DISTINCT account_id FROM mcp_approval WHERE status = 'pending' AND expires_at <= ?1",
+                    )?
                     .query_map([now()], |r| r.get(0))?
                     .collect::<Result<_, _>>()?)
             })
@@ -997,8 +1009,14 @@ impl Store {
                 tx.execute("DELETE FROM mcp_activity WHERE at < ?1", [now - MCP_ACTIVITY_RETENTION_SECS])?;
                 // What undoing needs can hold content (old values of notes, events, contacts):
                 // gone once undo is over.
-                tx.execute("UPDATE mcp_activity SET undo = NULL WHERE undo IS NOT NULL AND at < ?1", [now - MCP_UNDO_SECS])?;
-                tx.execute("DELETE FROM mcp_approval WHERE created_at < ?1 AND status != 'pending'", [now - 30 * 86_400])?;
+                tx.execute(
+                    "UPDATE mcp_activity SET undo = NULL WHERE undo IS NOT NULL AND at < ?1",
+                    [now - MCP_UNDO_SECS],
+                )?;
+                tx.execute(
+                    "DELETE FROM mcp_approval WHERE created_at < ?1 AND status != 'pending'",
+                    [now - 30 * 86_400],
+                )?;
                 Ok(tx
                     .prepare("SELECT account_id, id FROM mcp_connection WHERE coalesce(last_used_at, created_at) < ?1")?
                     .query_map([now - i64::from(idle_days) * 86_400], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -1013,7 +1031,13 @@ impl Store {
 
     // Drafts
 
-    pub async fn record_mcp_draft(&self, account_id: i64, email_id: i64, connection_id: i64, connection: &str) -> Result<()> {
+    pub async fn record_mcp_draft(
+        &self,
+        account_id: i64,
+        email_id: i64,
+        connection_id: i64,
+        connection: &str,
+    ) -> Result<()> {
         let connection = connection.to_owned();
         self.write(move |tx| {
             tx.execute(
@@ -1032,13 +1056,12 @@ impl Store {
             return Ok(HashMap::new());
         }
         self.read(move |conn| {
-            let mut stmt =
-                conn.prepare_cached("SELECT connection_id, connection FROM mcp_draft WHERE email_id = ?1 AND account_id = ?2")?;
+            let mut stmt = conn.prepare_cached(
+                "SELECT connection_id, connection FROM mcp_draft WHERE email_id = ?1 AND account_id = ?2",
+            )?;
             let mut found = HashMap::new();
             for id in email_ids {
-                if let Some(row) =
-                    stmt.query_row(params![id, account_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?
-                {
+                if let Some(row) = stmt.query_row(params![id, account_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()? {
                     found.insert(id, row);
                 }
             }
@@ -1070,7 +1093,12 @@ impl Store {
 
     /// [`Store::note_written_to`], unless the message is one an AI assistant wrote (its draft is on
     /// record with this Message-ID).
-    pub async fn note_written_to_unless_ai(&self, account_id: i64, message_id: Option<String>, to: Vec<String>) -> Result<()> {
+    pub async fn note_written_to_unless_ai(
+        &self,
+        account_id: i64,
+        message_id: Option<String>,
+        to: Vec<String>,
+    ) -> Result<()> {
         if let Some(message_id) = message_id {
             let by_ai: bool = self
                 .read(move |conn| {
@@ -1127,7 +1155,11 @@ impl Store {
 
     /// Addresses written to without authenticated mail on record yet, and the newest mails from
     /// each that this server's SMTP delivered: for the once-only fill after the update.
-    pub async fn known_address_candidates(&self, after: (i64, String), limit: u32) -> Result<Vec<(i64, String, Vec<i64>)>> {
+    pub async fn known_address_candidates(
+        &self,
+        after: (i64, String),
+        limit: u32,
+    ) -> Result<Vec<(i64, String, Vec<i64>)>> {
         self.read(move |conn| {
             let mut stmt = conn.prepare(
                 "SELECT account_id, address FROM known_address
@@ -1181,6 +1213,34 @@ impl Store {
         .await
     }
 
+    /// Total and unread mails per folder of an account, counting only what an assistant may see:
+    /// no mail of a thread with *Not for AI*, none that also lies in one of `hidden`.
+    pub async fn mcp_visible_counts(&self, account_id: i64, hidden: Vec<i64>) -> Result<HashMap<i64, (u64, u64)>> {
+        let hidden = serde_json::to_string(&hidden).unwrap_or_else(|_| "[]".into());
+        self.read(move |conn| {
+            let mut stmt = conn.prepare_cached(
+                "WITH barred AS (
+                     SELECT DISTINCT e.thread_id FROM email_keywords k JOIN emails e ON e.id = k.email_id
+                     WHERE e.account_id = ?1 AND k.keyword = ?3
+                 )
+                 SELECT em.mailbox_id, COUNT(*),
+                        SUM(CASE WHEN EXISTS (SELECT 1 FROM email_keywords s
+                                              WHERE s.email_id = e.id AND s.keyword = '$seen') THEN 0 ELSE 1 END)
+                 FROM email_mailboxes em JOIN emails e ON e.id = em.email_id
+                 WHERE e.account_id = ?1
+                   AND e.thread_id NOT IN (SELECT thread_id FROM barred)
+                   AND NOT EXISTS (SELECT 1 FROM email_mailboxes h WHERE h.email_id = e.id
+                                   AND h.mailbox_id IN (SELECT value FROM json_each(?2)))
+                 GROUP BY em.mailbox_id",
+            )?;
+            let rows = stmt.query_map(params![account_id, hidden, NOT_FOR_AI_KEYWORD], |row| {
+                Ok((row.get::<_, i64>(0)?, (row.get::<_, i64>(1)? as u64, row.get::<_, i64>(2)? as u64)))
+            })?;
+            Ok(rows.collect::<rusqlite::Result<HashMap<_, _>>>()?)
+        })
+        .await
+    }
+
     /// The ids of the mails of a thread, oldest first.
     pub async fn thread_email_ids(&self, account_id: i64, thread_id: i64) -> Result<Vec<i64>> {
         self.read(move |conn| {
@@ -1203,7 +1263,7 @@ mod tests {
         store
             .create_account(NewAccount {
                 address: "mini@example.org".into(),
-                display_name: None,
+                display_name: String::new(),
                 password: None,
                 role: Role::User,
                 quota_bytes: 0,

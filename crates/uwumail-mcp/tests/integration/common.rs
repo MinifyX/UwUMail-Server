@@ -144,8 +144,13 @@ impl Server {
     }
 
     pub async fn client(&self, token: &str) -> Client {
-        let mut client =
-            Client { router: self.router.clone(), token: token.to_owned(), session: None, answers: Vec::new() };
+        let mut client = Client {
+            router: self.router.clone(),
+            token: token.to_owned(),
+            session: None,
+            answers: Vec::new(),
+            asked: Default::default(),
+        };
         let (status, _, body) = client
             .post(json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
                 "protocolVersion": "2025-11-25",
@@ -160,8 +165,13 @@ impl Server {
     /// A client that can ask the person (form elicitation): it answers every question with
     /// `answer` (`accept`, `decline`).
     pub async fn asking_client(&self, token: &str, answer: &str) -> Client {
-        let mut client =
-            Client { router: self.router.clone(), token: token.to_owned(), session: None, answers: Vec::new() };
+        let mut client = Client {
+            router: self.router.clone(),
+            token: token.to_owned(),
+            session: None,
+            answers: Vec::new(),
+            asked: Default::default(),
+        };
         let (status, _, body) = client
             .post(json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
                 "protocolVersion": "2025-11-25",
@@ -204,9 +214,15 @@ pub struct Client {
     pub session: Option<String>,
     /// What to answer the server's questions with, in turn (the last one repeats).
     pub answers: Vec<String>,
+    /// The questions the server asked so far.
+    pub asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl Client {
+    pub fn questions_seen(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+
     fn request(&self, method: &str, body: Option<Value>) -> axum::http::request::Builder {
         let mut builder = Request::builder()
             .method(method)
@@ -263,6 +279,7 @@ impl Client {
                     let action =
                         self.answers.get(asked).or(self.answers.last()).cloned().unwrap_or_else(|| "decline".into());
                     asked += 1;
+                    self.asked.lock().unwrap().push(value["params"]["message"].as_str().unwrap_or("").to_owned());
                     let reply =
                         json!({ "jsonrpc": "2.0", "id": value["id"], "result": { "action": action, "content": {} } });
                     let request =

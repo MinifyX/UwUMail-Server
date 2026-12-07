@@ -34,6 +34,23 @@ const MAX_ITIP_BYTES: usize = 1024 * 1024;
 /// together. By mail it is fewer still: `smtp.max_recipients`, like any other message.
 pub const MAX_SCHEDULE_RECIPIENTS: usize = 1000;
 
+tokio::task_local! {
+    /// Set while an AI assistant's request runs (an MCP call, or an approval it asked for).
+    static BY_ASSISTANT: ();
+}
+
+/// Runs `work` as asked for by an AI assistant: the scheduling mails it sends (invitations,
+/// updates, cancellations, answers) don't make their recipients "written to", since only what the
+/// person writes themselves makes an address known (docs/mcp.md; security-audit-0.42.0 MCP-9).
+pub async fn by_assistant<F: std::future::Future>(work: F) -> F::Output {
+    BY_ASSISTANT.scope((), work).await
+}
+
+/// Whether the running request was asked for by an AI assistant (see [`by_assistant`]).
+pub fn asked_by_assistant() -> bool {
+    BY_ASSISTANT.try_with(|_| ()).is_ok()
+}
+
 /// A change would send scheduling messages to more people than one message may reach.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TooManyAttendees {
@@ -282,7 +299,8 @@ impl Smtp {
             env_id: None,
             trace: None,
         };
-        self.submit(submission).await.map(|_| ()).map_err(|err| err.to_string())
+        let note_written_to = !asked_by_assistant();
+        self.submit_noting(submission, note_written_to).await.map(|_| ()).map_err(|err| err.to_string())
     }
 }
 

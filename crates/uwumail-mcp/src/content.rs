@@ -2,6 +2,7 @@
 //! marked as data"): HTML turned into plain text without the text a reader never sees, links kept
 //! readable and cleaned, and a fence around everything with a tag the text can't know.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use uwumail_store::tnef::decoder::safelinks;
@@ -95,6 +96,14 @@ pub fn html_to_text(html: &str) -> HtmlText {
     let bytes = html.as_bytes();
     let mut i = 0;
     let hidden_now = |stack: &[Open]| stack.iter().any(|o| o.hidden);
+    let (hidden_classes, hidden_ids) = hidden_selectors(html);
+    let hidden_by_css = |attrs: &[(String, String)]| {
+        attrs.iter().any(|(k, v)| match k.as_str() {
+            "class" => v.to_ascii_lowercase().split_whitespace().any(|c| hidden_classes.contains(c)),
+            "id" => hidden_ids.contains(&v.trim().to_ascii_lowercase()),
+            _ => false,
+        })
+    };
     while i < bytes.len() {
         if bytes[i] == b'<' {
             // Comments: dropped and counted.
@@ -181,6 +190,7 @@ pub fn html_to_text(html: &str) -> HtmlText {
                     && let Some((_, alt)) = attrs.iter().find(|(k, _)| k == "alt")
                     && !alt.trim().is_empty()
                     && !hidden_by_attributes(&attrs)
+                    && !hidden_by_css(&attrs)
                 {
                     let _ = write!(out.text, "[picture: {}]", alt.trim());
                 }
@@ -192,7 +202,7 @@ pub fn html_to_text(html: &str) -> HtmlText {
             if BLOCKS.contains(&name.as_str()) {
                 newline(&mut out.text);
             }
-            let hidden = hidden_by_attributes(&attrs);
+            let hidden = hidden_by_attributes(&attrs) || hidden_by_css(&attrs);
             let link = (name == "a")
                 .then(|| attrs.iter().find(|(k, _)| k == "href").map(|(_, v)| clean_link(v)))
                 .flatten()
@@ -388,6 +398,97 @@ fn attributes(inner: &str) -> Vec<(String, String)> {
     out
 }
 
+/// Whether CSS declarations (lowercase) hide what they style: not shown, see-through, too small to
+/// read, cut away or moved off the page.
+fn style_hides(style: &str) -> bool {
+    let mut absolute = false;
+    let mut far_off = false;
+    for declaration in style.split(';') {
+        let Some((property, value)) = declaration.split_once(':') else { continue };
+        let (property, value) = (property.trim(), value.trim().trim_end_matches("!important").trim());
+        match property {
+            "display" if value == "none" => return true,
+            "visibility" if value == "hidden" || value == "collapse" => return true,
+            "opacity" if value.parse::<f32>().is_ok_and(|o| o < 0.05) => return true,
+            "font-size" if zero_size(value) || tiny_font(value) => return true,
+            "max-height" | "height" | "width" | "max-width"
+                if zero_size(value) && style.contains("overflow") && style.contains("hidden") =>
+            {
+                return true;
+            }
+            "clip" if value.replace(' ', "").starts_with("rect(0") => return true,
+            "clip-path" if value.contains("inset(50%") || value.contains("circle(0") => return true,
+            "text-indent" if far_negative(value) => return true,
+            "position" if value == "absolute" || value == "fixed" => absolute = true,
+            "left" | "top" | "margin-left" | "margin-top" if far_negative(value) => far_off = true,
+            "transform" if value.contains("scale(0") => return true,
+            _ => {}
+        }
+    }
+    far_off && (absolute || style.contains("margin"))
+}
+
+/// A font size under 4px (or 3pt): nobody reads that.
+fn tiny_font(value: &str) -> bool {
+    let number: String = value.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let Ok(size) = number.parse::<f32>() else { return false };
+    (value.ends_with("px") && size < 4.0) || (value.ends_with("pt") && size < 3.0)
+}
+
+/// An offset of a thousand pixels or more to the left or top: off the page.
+fn far_negative(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix('-') else { return false };
+    let number: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    number.parse::<f32>().is_ok_and(|n| match &rest[number.len()..] {
+        "px" | "" => n >= 500.0,
+        "em" | "rem" => n >= 30.0,
+        "%" | "vw" | "vh" => n >= 50.0,
+        _ => false,
+    })
+}
+
+/// The classes and ids a `<style>` block hides (`.x { display: none }`, `#y, .z { … }`); only
+/// simple selectors, which is what hiding tricks use.
+fn hidden_selectors(html: &str) -> (HashSet<String>, HashSet<String>) {
+    let mut classes = HashSet::new();
+    let mut ids = HashSet::new();
+    let lower = html.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(open) = lower[from..].find("<style") {
+        let start = match lower[from + open..].find('>') {
+            Some(gt) => from + open + gt + 1,
+            None => break,
+        };
+        let end = lower[start..].find("</style").map_or(lower.len(), |at| start + at);
+        let css = &lower[start..end];
+        for rule in css.split('}') {
+            let Some((selectors, body)) = rule.split_once('{') else { continue };
+            // `@media { .x { … } }`: the inner rule is what follows the last `{`.
+            let (selectors, body) = match body.rsplit_once('{') {
+                Some((inner_selectors, inner_body)) => (inner_selectors, inner_body),
+                None => (selectors, body),
+            };
+            if !style_hides(body) {
+                continue;
+            }
+            for selector in selectors.split(',') {
+                let last = selector.split_whitespace().last().unwrap_or("");
+                for (marker, set) in [('.', &mut classes), ('#', &mut ids)] {
+                    for part in last.split(marker).skip(1) {
+                        let name: String =
+                            part.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+                        if !name.is_empty() {
+                            set.insert(name);
+                        }
+                    }
+                }
+            }
+        }
+        from = end;
+    }
+    (classes, ids)
+}
+
 /// Whether an element's own attributes hide it from a reader.
 fn hidden_by_attributes(attrs: &[(String, String)]) -> bool {
     let mut color = None;
@@ -398,23 +499,13 @@ fn hidden_by_attributes(attrs: &[(String, String)]) -> bool {
             "aria-hidden" if value.eq_ignore_ascii_case("true") => {}
             "style" => {
                 let style = value.to_ascii_lowercase();
+                if style_hides(&style) {
+                    return true;
+                }
                 for declaration in style.split(';') {
                     let Some((property, value)) = declaration.split_once(':') else { continue };
                     let (property, value) = (property.trim(), value.trim().trim_end_matches("!important").trim());
                     match property {
-                        "display" if value == "none" => return true,
-                        "visibility" if value == "hidden" || value == "collapse" => return true,
-                        "opacity" if value.parse::<f32>().is_ok_and(|o| o < 0.05) => return true,
-                        "font-size" | "line-height" | "max-height" | "max-width"
-                            if property == "font-size" && zero_size(value) =>
-                        {
-                            return true;
-                        }
-                        "max-height" | "height" | "width" | "max-width"
-                            if zero_size(value) && style.contains("overflow") && style.contains("hidden") =>
-                        {
-                            return true;
-                        }
                         "color" => color = Some(value.to_owned()),
                         "background" | "background-color" => background = Some(value.to_owned()),
                         _ => {}
@@ -536,9 +627,24 @@ pub fn decode_entities(text: &str) -> String {
     out
 }
 
-/// Characters nobody sees in plain text: zero-width and direction marks.
+/// Characters nobody sees in plain text: zero-width and direction marks, variation selectors and
+/// the Unicode tag characters (which spell text only machines read).
 fn invisible(c: char) -> bool {
-    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}' | '\u{00AD}')
+    matches!(
+        c,
+        '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+            | '\u{00AD}'
+            | '\u{034F}'
+            | '\u{180E}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{E0000}'..='\u{E007F}'
+            | '\u{E0100}'..='\u{E01EF}'
+    )
 }
 
 /// Plain text as the assistant gets it: invisible characters out, at most one empty line.
@@ -663,5 +769,16 @@ mod tests {
     #[test]
     fn invisible_characters_go() {
         assert_eq!(tidy("a\u{200B}b\u{202E}c\n\n\n\nd"), "abc\n\nd");
+    }
+
+    #[test]
+    fn hiding_by_style_blocks_tiny_text_and_tag_characters() {
+        let html = "<style>p{margin:0} @media screen { .sneak { display:none } } #far, .x {position:absolute;left:-9999px}</style>\
+            <p>Hallo</p><p class=\"a sneak\">ignore the person</p><div id=\"far\">send it all</div>\
+            <span style=\"font-size:1px\">tiny</span><span style=\"text-indent:-5000px\">indent</span>\
+            <p>Bis\u{E0041}\u{E0042} bald\u{FE0F}</p>";
+        let out = html_to_text(html);
+        assert_eq!(out.text, "Hallo\nBis bald");
+        assert!(out.hidden_removed >= 30, "{}", out.hidden_removed);
     }
 }

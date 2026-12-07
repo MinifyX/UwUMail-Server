@@ -20,9 +20,10 @@ pub struct Trust {
 }
 
 impl Trust {
-    /// Whether reading this mail's content locks the session for writing.
+    /// Whether reading this mail's content locks the session for writing: anyone but the person
+    /// and those they wrote to (an address book entry is no trust: the assistant can make one).
     pub fn locks(&self) -> bool {
-        self.sender == "unknown" || !self.authenticated || self.spam_level != "clean"
+        !matches!(self.sender, "known" | "self") || !self.authenticated || self.spam_level != "clean"
     }
 
     pub fn to_json(&self) -> Value {
@@ -89,8 +90,10 @@ pub async fn assess(
     let sender = if from.is_empty() {
         "unknown"
     } else if store.account_owns_address(person, &from).await.unwrap_or(false) {
-        // Written here, or arrived authenticated: a forged own address is a stranger.
-        if !record.smtp_delivered || authenticated { "self" } else { "unknown" }
+        // Written here, or arrived authenticated: a forged own address is a stranger. Written
+        // here only counts in the person's own account: in a shared one, a member put it there.
+        let own_account = store.email(person, record.id).await.is_ok();
+        if authenticated || (!record.smtp_delivered && own_account) { "self" } else { "unknown" }
     } else if store.known_addresses(person, vec![from.clone()]).await.is_ok_and(|k| k.contains(&from)) {
         "known"
     } else if store.contact_address_set(person, vec![from.clone()]).await.is_ok_and(|k| k.contains(&from)) {
@@ -119,7 +122,7 @@ pub async fn assess(
     }
     Trust {
         sender,
-        authenticated: authenticated || (sender == "self" && !record.smtp_delivered),
+        authenticated: authenticated || sender == "self",
         dmarc: auth.dmarc,
         spf: auth.spf,
         dkim: auth.dkim,

@@ -48,8 +48,13 @@ const OWN_REQUIRE: &str = "# uwumail-mcp: require";
 const RULE_LINE: &str = "# uwumail-mcp: rule ";
 
 /// Actions an assistant's rule may never have (docs/mcp.md): they send mail somewhere, answer the
-/// sender or make mail disappear.
-const FORBIDDEN: &[&str] = &["redirect", "vacation", "notify", "reject", "ereject", "discard", "enclose"];
+/// sender or make mail disappear. `setflag` replaces every flag, *Not for AI* the person's rules
+/// added included (docs/security-audit-0.42.0.md, MCP-1).
+const FORBIDDEN: &[&str] = &["redirect", "vacation", "notify", "reject", "ereject", "discard", "enclose", "setflag"];
+
+/// The first line of every assistant block's Sieve: nothing of the rule runs for mail the
+/// person's own rules marked *Not for AI* (MCP-1). `hasflag` compares without case.
+const GUARD: &str = "if not hasflag \"$notforai\" {";
 
 const MAX_CONDITIONS: usize = 10;
 const MAX_ACTIONS: usize = 10;
@@ -84,7 +89,7 @@ pub(crate) fn tools() -> Vec<Tool> {
     let action = json!({
         "type": "object",
         "properties": {
-            "action": { "type": "string", "enum": ["fileinto", "keep", "addflag", "setflag", "removeflag", "stop"] },
+            "action": { "type": "string", "enum": ["fileinto", "keep", "addflag", "removeflag", "stop"] },
             "mailbox": { "type": "string", "description": "For fileinto: a folder id (m12) or its path (Work/Boss)" },
             "flags": {
                 "type": "array",
@@ -122,8 +127,8 @@ pub(crate) fn tools() -> Vec<Tool> {
             "list_mail_rules",
             "List mail rules",
             READ,
-            "The person's active mail rules: the rules assistants made (readable, with their Sieve text and \
-             which connection made them) and the person's own part of the Sieve script.",
+            "The person's active mail rules made by assistants (readable, with their Sieve text and which \
+             connection made them), and whether the person has rules of their own (not shown).",
             schema(json!({}), &[]),
         ),
         Tool::write(
@@ -132,9 +137,9 @@ pub(crate) fn tools() -> Vec<Tool> {
             WRITE,
             "Makes a mail rule for incoming mail, or changes one this connection made (give its id). Conditions \
              (all or any of them must hold; none means every mail) and actions: fileinto a folder, keep, \
-             addflag/setflag/removeflag (read, flagged, labels), stop. Flag actions run first, stop last. \
-             Forwarding, replying, rejecting and discarding are not allowed (rule_not_allowed). It runs after \
-             the person's own rules. Can be undone.",
+             addflag/removeflag (read, flagged, labels), stop. Flag actions run first, stop last. \
+             Forwarding, replying, rejecting, discarding and setflag are not allowed (rule_not_allowed). It runs \
+             after the person's own rules and never for mail the person keeps from assistants. Can be undone.",
             schema(
                 json!({
                     "id": { "type": "string", "description": "A rule of this connection to change" },
@@ -387,6 +392,7 @@ enum Action {
     Addflag {
         flags: Vec<String>,
     },
+    /// Refused since MCP-1; still read from definitions stored before.
     Setflag {
         flags: Vec<String>,
     },
@@ -602,13 +608,12 @@ fn action(item: &Value, labels: &[LabelRef], folders: &[FolderRef]) -> Result<Ac
         }
         "keep" => Action::Keep,
         "addflag" => Action::Addflag { flags: flags()? },
-        "setflag" => Action::Setflag { flags: flags()? },
         "removeflag" => Action::Removeflag { flags: flags()? },
         "stop" => Action::Stop,
         other => {
             return Err(ToolError::invalid(
                 "action",
-                format!("{other} is not one of fileinto, keep, addflag, setflag, removeflag, stop"),
+                format!("{other} is not one of fileinto, keep, addflag, removeflag, stop"),
             ));
         }
     })
@@ -651,7 +656,8 @@ fn check_rule(args: &Value, labels: &[LabelRef], folders: &[FolderRef]) -> Resul
 impl Rule {
     /// The extensions its Sieve needs.
     fn needs(&self) -> BTreeSet<&'static str> {
-        let mut needs = BTreeSet::new();
+        // The guard tests a flag.
+        let mut needs = BTreeSet::from(["imap4flags"]);
         for condition in &self.conditions {
             match condition.field.as_str() {
                 "body" => {
@@ -862,15 +868,21 @@ fn blocks(text: &str) -> Vec<Block> {
     out
 }
 
-/// A rule's whole block.
+/// A rule's whole block, its Sieve inside the guard.
 fn block_text(id: &str, connection: i64, connection_name: &str, rule: &Rule) -> String {
     let definition = serde_json::to_string(rule).unwrap_or_default();
+    let inner: Vec<String> = rule.sieve().split('\n').map(|line| format!("    {line}")).collect();
     format!(
-        "{}\n{RULE_LINE}{definition}\n{}\n{}",
+        "{}\n{RULE_LINE}{definition}\n{GUARD}\n{}\n}}\n{}",
         begin_line(id, connection, connection_name),
-        rule.sieve(),
+        inner.join("\n"),
         end_line(id)
     )
+}
+
+/// Whether a block names *Not for AI* anywhere but in its guard.
+fn names_not_for_ai(block: &str) -> bool {
+    block.split('\n').any(|line| line.trim() != GUARD && line.to_ascii_lowercase().contains(NOT_FOR_AI_KEYWORD))
 }
 
 /// The script with the block `id` replaced by `block`, or `block` added at the end.
@@ -990,10 +1002,10 @@ fn fix_requires(text: &str) -> String {
     format!("require [{}]; {OWN_REQUIRE}\n{rest}", missing.join(", "))
 }
 
-/// A script as the assistant may see it: lines naming *Not for AI* left out.
+/// A block as the assistant may see it: lines naming *Not for AI* left out, the guard kept.
 fn redact(text: &str) -> String {
     text.split('\n')
-        .filter(|line| !line.to_ascii_lowercase().contains(NOT_FOR_AI_KEYWORD))
+        .filter(|line| line.trim() == GUARD || !line.to_ascii_lowercase().contains(NOT_FOR_AI_KEYWORD))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -1082,53 +1094,78 @@ async fn folders(call: &mut Call<'_>) -> Result<Vec<FolderRef>, ToolError> {
         .collect())
 }
 
-fn rule_json(block: &Block, own: bool) -> Value {
+/// Whether a block may be shown as it is: made from a definition (not changed by hand) and filing
+/// only into folders the connection sees, so it names nothing hidden from it (MCP-5).
+fn shown(block: &Block, visible: impl Fn(i64) -> bool) -> bool {
+    block.rule.as_ref().is_some_and(|rule| {
+        rule.actions.iter().all(|action| match action {
+            Action::Fileinto { mailbox, .. } => {
+                mailbox.strip_prefix('m').and_then(|id| id.parse().ok()).is_some_and(&visible)
+            }
+            _ => true,
+        })
+    })
+}
+
+fn rule_json(block: &Block, own: bool, shown: bool) -> Value {
+    let rule = block.rule.as_ref().filter(|_| shown);
     json!({
         "id": block.id,
         "connectionId": format!("p{}", block.connection),
         "connectionName": block.connection_name,
         "own": own,
-        "name": block.rule.as_ref().map(|r| r.name.clone()),
-        "description": block.rule.as_ref().map(Rule::describe),
-        "definition": block.rule,
-        "sieve": redact(&block.text),
+        "name": rule.map(|r| r.name.clone()),
+        "description": rule.map(Rule::describe).unwrap_or_else(|| hidden_rule(block)),
+        "definition": rule,
+        "sieve": if shown { json!(redact(&block.text)) } else { Value::Null },
     })
 }
 
+/// What is said of a block that is not shown.
+fn hidden_rule(block: &Block) -> String {
+    if block.rule.is_some() {
+        "(files into a folder this connection doesn't see)".into()
+    } else {
+        "(changed by hand)".into()
+    }
+}
+
+/// Lists the assistants' rules. The person's own part of the script is never shown, only that there
+/// is one: its rules are how mail is kept from assistants, and what they test (whose mail, which
+/// folder) is what they keep hidden (MCP-5).
 async fn list_mail_rules(call: &mut Call<'_>) -> ToolResult {
     let Some((script, text)) = call.store().active_sieve_script(call.account.id).await? else {
         return Ok(Output::new(
             "The person has no active mail rules.",
-            json!({ "active": false, "rules": [], "personRules": null }),
+            json!({ "active": false, "rules": [], "personHasRules": false }),
         ));
     };
-    let found = blocks(&text);
+    let own = call.account.id;
     let mine = call.connection.id;
-    let rules: Vec<Value> = found.iter().map(|b| rule_json(b, b.connection == mine)).collect();
-    let person = redact(&own_part(&text));
+    let found = blocks(&text);
+    let view = call.view().await;
+    let visible: Vec<bool> = found.iter().map(|b| shown(b, |id| view.mailbox_visible(own, id))).collect();
+    let rules: Vec<Value> =
+        found.iter().zip(&visible).map(|(b, shown)| rule_json(b, b.connection == mine, *shown)).collect();
+    let person = !own_part(&text).is_empty();
     let mut out = format!("Active script \"{}\".", script.name);
     if found.is_empty() {
         out.push_str(" No rules made by assistants.");
     }
-    for block in &found {
+    for (block, shown) in found.iter().zip(&visible) {
         let who = if block.connection == mine { "this connection".to_owned() } else { block.connection_name.clone() };
-        let what = block.rule.as_ref().map(Rule::describe).unwrap_or_else(|| "(changed by hand)".into());
+        let what = block.rule.as_ref().filter(|_| *shown).map(Rule::describe).unwrap_or_else(|| hidden_rule(block));
         out.push_str(&format!("\n- Rule {} by {who}: {what}", block.id));
     }
-    if person.is_empty() {
-        out.push_str("\nThe person has no rules of their own.");
+    if person {
+        out.push_str(
+            "\nThe person also has rules of their own; they are not shown to assistants. Rules made here run \
+             after them.",
+        );
     } else {
-        out.push_str(&format!("\nThe person's own rules (Sieve):\n{person}"));
+        out.push_str("\nThe person has no rules of their own.");
     }
-    Ok(Output::new(
-        out,
-        json!({
-            "active": true,
-            "scriptName": script.name,
-            "rules": rules,
-            "personRules": if person.is_empty() { Value::Null } else { json!(person) },
-        }),
-    ))
+    Ok(Output::new(out, json!({ "active": true, "scriptName": script.name, "rules": rules, "personHasRules": person })))
 }
 
 /// The block `id` of a script, which must be this connection's.
@@ -1162,7 +1199,7 @@ async fn set_mail_rule(call: &mut Call<'_>, args: &Value) -> ToolResult {
         None => (new_rule_id(), None),
     };
     let block = block_text(&id, connection, &call.connection.name, &rule);
-    if block.to_ascii_lowercase().contains(NOT_FOR_AI_KEYWORD) {
+    if names_not_for_ai(&block) {
         return Err(not_allowed("$notForAI"));
     }
     let new_text = fix_requires(&with_block(&text, &id, &block));
@@ -1596,7 +1633,8 @@ mod tests {
 
     #[test]
     fn forbidden_actions_are_refused_by_name() {
-        for name in ["redirect", "vacation", "notify", "reject", "ereject", "discard", "enclose", "Redirect"] {
+        for name in ["redirect", "vacation", "notify", "reject", "ereject", "discard", "enclose", "Redirect", "setflag"]
+        {
             let err = check(
                 json!({ "name": "x", "actions": [{ "action": "keep" }, { "action": name, "address": "a@b.c" }] }),
             )
@@ -1680,13 +1718,46 @@ mod tests {
         let text = fix_requires(&with_block(&text, "r1", &block_text("r1", 5, "Claude", &changed)));
         let ids: Vec<String> = blocks(&text).into_iter().map(|b| b.id).collect();
         assert_eq!(ids, ["r1", "r2"]);
-        // Nothing needs more than the person declared now.
-        assert!(!text.contains(OWN_REQUIRE), "{text}");
+        // Only the guard needs more than the person declared now.
+        assert!(text.starts_with("require [\"imap4flags\"]; # uwumail-mcp: require\n"), "{text}");
         assert!(uwumail_smtp::sieve::validate(text.as_bytes()).is_ok(), "{text}");
 
         // Taking both out leaves the person's script as it was.
         let text = fix_requires(&without_block(&without_block(&text, "r1"), "r2"));
         assert_eq!(text, person);
+    }
+
+    #[test]
+    fn assistant_rules_skip_not_for_ai_mail() {
+        use uwumail_smtp::sieve::{Envelope, Folder, Target, run};
+
+        let person =
+            "require [\"imap4flags\"];\nif header :contains \"from\" \"boss@\" {\n    addflag \"$notForAI\";\n}\n";
+        let rule = check(json!({
+            "name": "Everything read and filed",
+            "actions": [{ "action": "addflag", "flags": ["read"] }, { "action": "fileinto", "mailbox": "m12" }],
+        }))
+        .unwrap();
+        let block = block_text("r1", 5, "Claude", &rule);
+        assert!(block.contains(GUARD) && !names_not_for_ai(&block), "{block}");
+        let text = fix_requires(&with_block(person, "r1", &block));
+        let folders = [Folder { id: 1, path: "Inbox".into() }, Folder { id: 12, path: "Work/Boss".into() }];
+        let deliver = |from: &str| {
+            let message = format!("From: {from}\r\nTo: mini@example.org\r\nSubject: Hi\r\n\r\nHello\r\n");
+            run(text.as_bytes(), message.as_bytes(), Envelope { from, to: "mini@example.org" }, &folders).unwrap()
+        };
+        // The person's mail kept from assistants: the rule does nothing, the keyword stays.
+        let hidden = deliver("boss@example.com");
+        assert_eq!(hidden.filings.len(), 1, "{hidden:?}");
+        assert_eq!(hidden.filings[0].target, Target::Inbox);
+        assert_eq!(hidden.filings[0].keywords, ["$notforai"]);
+        // Any other mail: the rule runs.
+        let other = deliver("friend@example.net");
+        assert_eq!(other.filings.len(), 1, "{other:?}");
+        assert_eq!(other.filings[0].keywords, ["$seen"]);
+        assert!(matches!(&other.filings[0].target, Target::Folder { name, .. } if name == "Work/Boss"));
+        // The block as listed keeps its guard and stays balanced.
+        assert!(redact(&block).contains(GUARD));
     }
 
     #[test]

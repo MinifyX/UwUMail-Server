@@ -26,6 +26,12 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
 - Portal: *My account → AI access* with connections, scopes, folders, shared mailboxes,
   approvals, activity and undo; admin switch and limits.
 
+### Security
+
+- A security review of the MCP endpoint before the release found 14 issues (5 medium, 7 low,
+  2 informational); all are fixed except two limits that are written down
+  (`docs/security-audit-0.42.0.md`).
+
 ## 0.41.1
 
 First published release of 0.41: the 0.41.0 tag never produced a release, because the image scan stopped it before anything was pushed. Everything listed under 0.41.0 ships here.

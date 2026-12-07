@@ -101,9 +101,10 @@ pub async fn set(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     }
     if let Some(Value::Array(destroy)) = args.get("destroy") {
         for key in destroy.iter().filter_map(Value::as_str) {
-            response
-                .not_destroyed
-                .insert(key.to_owned(), SetError::new("forbidden", "approvals are kept, decline one instead").to_json());
+            response.not_destroyed.insert(
+                key.to_owned(),
+                SetError::new("forbidden", "approvals are kept, decline one instead").to_json(),
+            );
         }
     }
     if let Some(Value::Object(update)) = args.get("update") {
