@@ -43,6 +43,7 @@ An action an assistant asked for that waits for the person's yes. Id prefix `q`.
 - `vacation`: `{ "isEnabled", "fromDate", "toDate", "subject", "textBody" }`.
 - `invite`, `respond`, `cancel`: `{ "title", "start", "duration", "attendees": [{name, email,
   known}], "participation"?: "accepted"|"declined"|"tentative", "note"? }`.
+  `start` is RFC 3339 with the person's UTC offset (`2026-12-10T09:00:00+01:00`), `duration` ISO 8601.
 - `prmDelete`: `{ "entries": [{id, kind, contactName, title, text}] }`.
 
 Text written by others in `details` (subjects, bodies) is shown as plain text, never as HTML.

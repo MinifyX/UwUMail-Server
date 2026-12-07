@@ -1,8 +1,9 @@
 # MCP: AI assistants on your mailbox
 
-> **Status: draft.** Nothing of this is built yet. This page is the plan to
-> build from; names, numbers and details may still change. See the
-> [roadmap](roadmap.md#ai-assistants-over-mcp--draft).
+> **Status: built in 0.42.0, except OAuth.** Assistants sign in with
+> `uwu_mcp_` tokens from the portal; OAuth with resource indicators and
+> client-ID metadata is still open. See [What differs from this
+> plan](#what-differs-from-this-plan) and the [roadmap](roadmap.md#ai-assistants-over-mcp).
 
 People can let an AI assistant of their choice (Claude, ChatGPT, a local agent,
 a self-hosted model) work with their mail, calendars and contacts through the
@@ -594,6 +595,31 @@ else is a tool result with `isError: true`, a short sentence for the model and
 | `rule_not_allowed` | A mail rule with a forbidden action; names it |
 | `quota` | The mailbox is full |
 
+## What differs from this plan
+
+0.42.0 builds this page with these differences:
+
+- **Sign-in only with tokens.** No OAuth resource indicators and no client-ID
+  metadata yet: a person makes a `uwu_mcp_` token on the *AI access* page.
+  The `401` with `WWW-Authenticate` and
+  `/.well-known/oauth-protected-resource/mcp` are there, so OAuth can be
+  added without changing clients.
+- **People's notes.** Two more scopes, `mcp:prm.read` and `mcp:prm.write`, for
+  the [PRM](jmap-prm.md) notes: `get_person_notes`, `search_person_notes`,
+  `list_reminders`, `create_person_note`, `update_person_note`,
+  `set_person_details` and `delete_person_notes`. Deleting entries waits for
+  the person's yes (approval kind `prmDelete`).
+- **Search hits don't lock.** Subjects and previews of mail from strangers in
+  search results don't set the write lock; reading a mail, its thread or a
+  part does. There is no per-connection switch for more or less trust.
+- **"Known" is filled once** from the existing mail when the endpoint first
+  runs, then kept up to date at delivery and submission.
+- **No text from PDF or Office files.** `get_attachment` gives text parts as
+  text, pictures as pictures, everything else as a file link.
+- **Undo data is kept 7 days**, then removed from the activity log; the log
+  itself never holds mail text.
+- **Own JSON-RPC layer**, not `rmcp`.
+
 ## Building it
 
 - A new crate `uwumail-mcp`, mounted at `/mcp` in the web server. It calls the
@@ -604,27 +630,20 @@ else is a tool result with `isError: true`, a short sentence for the model and
 - Text extraction, HTML to text, link unwrapping and the trust facts come from
   what search, previews and the spam filter already have; the fence and the
   hidden-text removal are new and get their own tests.
-- New tables (migration numbers when it's built): `mcp_connection`
+- New tables: `mcp_connection`
   (scopes, folders, shared mailboxes, last use), `mcp_activity`,
   `mcp_approval`, and `known_address` (kept up to date at delivery and
   submission, filled once from the existing mail).
-- MCP SDK: the official Rust SDK (`rmcp`) if it fits the existing axum
-  server and its auth, otherwise a small JSON-RPC layer of our own; decided
-  when building.
-- Tests in the existing integration test binary: a fake MCP client covering
-  sign-in with resource indicators, every tool, visibility, the fence (a mail
+- A small JSON-RPC layer of our own (Streamable HTTP, 2025-11-25, with
+  2025-06-18 and 2025-03-26 accepted).
+- Tests in the crate's integration test binary: a fake MCP client covering
+  sign-in, the tool areas, visibility, the fence (a mail
   that tries to close it), the write lock, every approval path and undo.
 - A [security audit](../SECURITY.md#audit) before the release, as for every
   feature.
 
 ## Open questions
 
-- Should search results (subject, preview) of mail from strangers lock the
-  session too, for people who want it strict? A per-connection switch?
-- Does the "known" history need a start: should mail from before MCP was
-  switched on count right away (planned: yes, filled once)?
 - Should the app and webmail show the assistant's *Activity* too, or only the
   portal?
 - HTML drafts and attachments uploaded by the client: later, or never?
-- Should a person be able to give one connection more trust (e.g. sending to
-  their own domain without a yes)?
