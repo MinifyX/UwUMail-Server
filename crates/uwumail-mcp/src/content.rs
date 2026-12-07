@@ -8,9 +8,34 @@ use uwumail_store::tnef::decoder::safelinks;
 
 /// Query parameters that only track the reader.
 const TRACKING: &[&str] = &[
-    "utm_", "fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "mkt_tok", "yclid", "igshid",
-    "oly_anon_id", "oly_enc_id", "vero_id", "wickedid", "_openstat", "ml_subscriber", "ml_subscriber_hash", "trk",
-    "trkcampaign", "sc_campaign", "sc_channel", "sc_content", "sc_medium", "sc_outcome", "sc_geo", "sc_country",
+    "utm_",
+    "fbclid",
+    "gclid",
+    "dclid",
+    "msclkid",
+    "mc_cid",
+    "mc_eid",
+    "_hsenc",
+    "_hsmi",
+    "mkt_tok",
+    "yclid",
+    "igshid",
+    "oly_anon_id",
+    "oly_enc_id",
+    "vero_id",
+    "wickedid",
+    "_openstat",
+    "ml_subscriber",
+    "ml_subscriber_hash",
+    "trk",
+    "trkcampaign",
+    "sc_campaign",
+    "sc_channel",
+    "sc_content",
+    "sc_medium",
+    "sc_outcome",
+    "sc_geo",
+    "sc_country",
 ];
 
 /// Elements whose content is never text for a reader.
@@ -20,8 +45,29 @@ const VOID: &[&str] =
     &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"];
 /// Elements that start a new line.
 const BLOCKS: &[&str] = &[
-    "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "ul", "ol", "blockquote", "section", "article",
-    "header", "footer", "pre", "dd", "dt", "center", "address",
+    "p",
+    "div",
+    "tr",
+    "li",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "table",
+    "ul",
+    "ol",
+    "blockquote",
+    "section",
+    "article",
+    "header",
+    "footer",
+    "pre",
+    "dd",
+    "dt",
+    "center",
+    "address",
 ];
 
 /// What HTML became.
@@ -150,7 +196,9 @@ pub fn html_to_text(html: &str) -> HtmlText {
             let link = (name == "a")
                 .then(|| attrs.iter().find(|(k, _)| k == "href").map(|(_, v)| clean_link(v)))
                 .flatten()
-                .filter(|href| href.starts_with("http://") || href.starts_with("https://") || href.starts_with("mailto:"))
+                .filter(|href| {
+                    href.starts_with("http://") || href.starts_with("https://") || href.starts_with("mailto:")
+                })
                 .map(|href| (href, out.text.len()));
             stack.push(Open { name, hidden, link });
             continue;
@@ -393,7 +441,9 @@ fn zero_size(value: &str) -> bool {
 }
 
 fn rgb(value: &str) -> Option<(u8, u8, u8)> {
-    let value = value.split_whitespace().find(|w| w.starts_with('#') || w.starts_with("rgb") || w.chars().all(char::is_alphabetic))?;
+    let value = value
+        .split_whitespace()
+        .find(|w| w.starts_with('#') || w.starts_with("rgb") || w.chars().all(char::is_alphabetic))?;
     if let Some(hex) = value.strip_prefix('#') {
         let hex: String = hex.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
         let full = match hex.len() {
@@ -405,7 +455,8 @@ fn rgb(value: &str) -> Option<(u8, u8, u8)> {
         return Some(((n >> 16) as u8, (n >> 8) as u8, n as u8));
     }
     if let Some(inner) = value.strip_prefix("rgb(").or_else(|| value.strip_prefix("rgba(")) {
-        let parts: Vec<u8> = inner.trim_end_matches(')').split(',').take(3).filter_map(|p| p.trim().parse().ok()).collect();
+        let parts: Vec<u8> =
+            inner.trim_end_matches(')').split(',').take(3).filter_map(|p| p.trim().parse().ok()).collect();
         return (parts.len() == 3).then(|| (parts[0], parts[1], parts[2]));
     }
     match value {

@@ -102,6 +102,12 @@ impl Mcp {
         self.inner.sessions.lock().expect("sessions").retain(|_, s| s.connection_id != connection_id);
     }
 
+    /// Undoes one action of the activity log, for the portal. Answers `undone`, or why it was
+    /// left alone (`changed`, `gone`, `not_undoable`, `expired`, `already_undone`).
+    pub async fn undo_activity(&self, account: &Account, activity_id: i64) -> Result<String, String> {
+        tools::undo_activity(&self.inner, account, activity_id).await
+    }
+
     /// The scopes a portal may offer.
     pub fn scopes() -> &'static [&'static str] {
         scopes::ALL
@@ -209,7 +215,9 @@ pub(crate) fn unauthorized(inner: &Inner, error: Option<&str>) -> Response {
     }
     let mut response = (
         StatusCode::UNAUTHORIZED,
-        axum::Json(json!({ "error": "unauthorized", "message": "Sign in with an MCP token (uwu_mcp_…) as Bearer token." })),
+        axum::Json(
+            json!({ "error": "unauthorized", "message": "Sign in with an MCP token (uwu_mcp_…) as Bearer token." }),
+        ),
     )
         .into_response();
     if let Ok(value) = HeaderValue::from_str(&value) {

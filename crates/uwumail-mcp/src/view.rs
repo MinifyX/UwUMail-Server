@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use uwumail_store::{Account, EmailRecord, McpConnection, MailboxRole, NOT_FOR_AI_KEYWORD, SharedAccess, Store};
+use uwumail_store::{Account, EmailRecord, MailboxRole, McpConnection, NOT_FOR_AI_KEYWORD, SharedAccess, Store};
 
 /// One shared account (the owner of folders shared with the person) as the connection sees it.
 #[derive(Debug, Clone)]

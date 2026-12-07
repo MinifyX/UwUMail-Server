@@ -995,6 +995,9 @@ impl Store {
             .write(move |tx| {
                 let now = now();
                 tx.execute("DELETE FROM mcp_activity WHERE at < ?1", [now - MCP_ACTIVITY_RETENTION_SECS])?;
+                // What undoing needs can hold content (old values of notes, events, contacts):
+                // gone once undo is over.
+                tx.execute("UPDATE mcp_activity SET undo = NULL WHERE undo IS NOT NULL AND at < ?1", [now - MCP_UNDO_SECS])?;
                 tx.execute("DELETE FROM mcp_approval WHERE created_at < ?1 AND status != 'pending'", [now - 30 * 86_400])?;
                 Ok(tx
                     .prepare("SELECT account_id, id FROM mcp_connection WHERE coalesce(last_used_at, created_at) < ?1")?

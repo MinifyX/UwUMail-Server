@@ -56,7 +56,8 @@ pub async fn post(State(inner): State<Arc<Inner>>, headers: HeaderMap, body: Byt
         Err(response) => return response,
     };
     let Some(message) = bytes_json(&body) else {
-        return (StatusCode::BAD_REQUEST, axum::Json(rpc_error(Value::Null, -32700, "parse error", None))).into_response();
+        return (StatusCode::BAD_REQUEST, axum::Json(rpc_error(Value::Null, -32700, "parse error", None)))
+            .into_response();
     };
     if message.is_array() {
         return bad_request("batches are not supported");
@@ -97,8 +98,11 @@ pub async fn post(State(inner): State<Arc<Inner>>, headers: HeaderMap, body: Byt
             if counted && let Err(wait) = count_call(&inner, auth.connection.id, auth.policy.calls_per_minute) {
                 if method == "tools/call" {
                     let result = crate::tools::error_result(
-                        &crate::tools::ToolError::new("rate_limited", format!("Too many calls; try again in {wait} seconds."))
-                            .with("retryAfter", json!(wait)),
+                        &crate::tools::ToolError::new(
+                            "rate_limited",
+                            format!("Too many calls; try again in {wait} seconds."),
+                        )
+                        .with("retryAfter", json!(wait)),
                         session.locked(),
                     );
                     return json_response(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
@@ -249,14 +253,19 @@ pub async fn stream(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> Resp
     let (replay, receiver) = session.listen(last);
     let weak = Arc::downgrade(&session);
     drop(session);
-    let replayed = stream::iter(replay.into_iter().map(|(id, text)| Ok::<_, Infallible>(Event::default().id(id.to_string()).data(text))));
+    let replayed = stream::iter(
+        replay.into_iter().map(|(id, text)| Ok::<_, Infallible>(Event::default().id(id.to_string()).data(text))),
+    );
     let live = stream::unfold((receiver, weak), |(mut receiver, weak)| async move {
         loop {
             // The stream ends with its session.
             weak.upgrade()?;
             match tokio::time::timeout(Duration::from_secs(30), receiver.recv()).await {
                 Ok(Ok((id, text))) => {
-                    return Some((Ok::<_, Infallible>(Event::default().id(id.to_string()).data(text)), (receiver, weak)));
+                    return Some((
+                        Ok::<_, Infallible>(Event::default().id(id.to_string()).data(text)),
+                        (receiver, weak),
+                    ));
                 }
                 Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {}
                 Ok(Err(_)) => return None,

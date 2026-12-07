@@ -86,7 +86,9 @@ impl Scopes {
 
     /// Calendars or contacts are open: the JMAP login needs the `dav` use.
     pub fn dav(&self) -> bool {
-        self.0.iter().any(|s| s.starts_with("mcp:calendar") || s.starts_with("mcp:contacts") || s.starts_with("mcp:prm"))
+        self.0
+            .iter()
+            .any(|s| s.starts_with("mcp:calendar") || s.starts_with("mcp:contacts") || s.starts_with("mcp:prm"))
     }
 }
 
@@ -98,7 +100,10 @@ mod tests {
     fn short_forms_and_implied_reads() {
         assert_eq!(expand(&["mcp:mail.write"]), vec!["mcp:mail.read", "mcp:mail.write"]);
         assert_eq!(expand(&["mcp:rules"]), vec!["mcp:rules.read", "mcp:rules.write"]);
-        assert_eq!(expand(&["mcp:prm.write mcp:mail.send"]), vec!["mcp:mail.read", "mcp:mail.send", "mcp:prm.read", "mcp:prm.write"]);
+        assert_eq!(
+            expand(&["mcp:prm.write mcp:mail.send"]),
+            vec!["mcp:mail.read", "mcp:mail.send", "mcp:prm.read", "mcp:prm.write"]
+        );
         assert_eq!(expand(&["mcp"]).len(), 5);
         assert!(expand(&["mcp:admin", "openid"]).is_empty());
     }

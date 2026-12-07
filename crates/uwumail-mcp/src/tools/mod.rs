@@ -9,6 +9,7 @@ mod prm;
 mod rules;
 pub(crate) mod summary;
 mod undo;
+pub(crate) use undo::undo_activity;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -79,7 +80,13 @@ impl Tool {
         }
     }
 
-    pub fn write(name: &'static str, title: &'static str, scope: &'static str, description: &str, input: Value) -> Tool {
+    pub fn write(
+        name: &'static str,
+        title: &'static str,
+        scope: &'static str,
+        description: &str,
+        input: Value,
+    ) -> Tool {
         Tool { changes: true, ..Tool::read(name, title, scope, description, input) }
     }
 
@@ -118,7 +125,7 @@ pub(crate) fn schema(properties: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
 }
 
-fn all_tools() -> Vec<Tool> {
+pub(crate) fn all_tools() -> Vec<Tool> {
     let mut tools = mail::tools();
     tools.extend(calendar::tools());
     tools.extend(contacts::tools());
@@ -242,7 +249,12 @@ pub(crate) struct Call<'a> {
 }
 
 impl<'a> Call<'a> {
-    pub fn new(inner: &'a Inner, auth: &'a Authorized, session: &'a Arc<Session>, stream: Option<&'a mpsc::Sender<String>>) -> Call<'a> {
+    pub fn new(
+        inner: &'a Inner,
+        auth: &'a Authorized,
+        session: &'a Arc<Session>,
+        stream: Option<&'a mpsc::Sender<String>>,
+    ) -> Call<'a> {
         Call {
             inner,
             account: &auth.account,
@@ -297,9 +309,7 @@ impl<'a> Call<'a> {
         match self.inner.jmap.call(self.login(), request).await {
             Ok(response) => Ok(response["methodResponses"]
                 .as_array()
-                .map(|list| {
-                    list.iter().map(|r| (r[0].as_str().unwrap_or("error").to_owned(), r[1].clone())).collect()
-                })
+                .map(|list| list.iter().map(|r| (r[0].as_str().unwrap_or("error").to_owned(), r[1].clone())).collect())
                 .unwrap_or_default()),
             Err(problem) => {
                 tracing::warn!(%problem, "an MCP JMAP request failed");
@@ -362,7 +372,13 @@ impl<'a> Call<'a> {
     }
 
     /// Holds an action for the person's yes in UwUMail, and tells their devices.
-    pub async fn approval(&self, kind: &str, summary: String, details: Value, action: Value) -> Result<McpApproval, ToolError> {
+    pub async fn approval(
+        &self,
+        kind: &str,
+        summary: String,
+        details: Value,
+        action: Value,
+    ) -> Result<McpApproval, ToolError> {
         let approval = self
             .inner
             .store
@@ -419,7 +435,9 @@ pub(crate) fn jmap_error(error: &Value) -> ToolError {
     match kind {
         "overQuota" => ToolError::new("quota", "The mailbox is full."),
         "notFound" | "accountNotFound" => ToolError::new("not_found", "It was not found."),
-        "forbidden" | "accountReadOnly" => ToolError::new("forbidden", if description.is_empty() { "Not allowed.".to_owned() } else { description }),
+        "forbidden" | "accountReadOnly" => {
+            ToolError::new("forbidden", if description.is_empty() { "Not allowed.".to_owned() } else { description })
+        }
         "invalidProperties" | "invalidArguments" | "invalidPatch" => {
             let mut err = ToolError::new(
                 "invalid_arguments",
@@ -524,7 +542,9 @@ pub(crate) async fn call(
     .await;
     let locked = session.locked();
     let (result_word, ids, undo, approval) = match &outcome {
-        Ok(output) => (output.result.unwrap_or("ok").to_owned(), output.ids.clone(), output.undo.clone(), output.approval),
+        Ok(output) => {
+            (output.result.unwrap_or("ok").to_owned(), output.ids.clone(), output.undo.clone(), output.approval)
+        }
         Err(error) => (error.code.to_owned(), Vec::new(), None, None),
     };
     let activity = inner
@@ -574,6 +594,16 @@ pub(crate) async fn call(
     })
 }
 
+/// Runs a tool without the frame (no scope check, no activity): for resources.
+pub(crate) async fn run_tool(call: &mut Call<'_>, name: &str, args: &Value) -> ToolResult {
+    run(call, name, args).await
+}
+
+/// An attachment of a visible mail: for `uwumail://email/{id}/part/{partId}`.
+pub(crate) async fn mail_part(call: &mut Call<'_>, email: i64, part: &str) -> Result<mail::Part, ToolError> {
+    mail::part_bytes(call, email, part).await
+}
+
 async fn run(call: &mut Call<'_>, name: &str, args: &Value) -> ToolResult {
     if let Some(result) = mail::run(call, name, args).await {
         return result;
@@ -602,7 +632,11 @@ async fn run(call: &mut Call<'_>, name: &str, args: &Value) -> ToolResult {
 /// The `instructions` of `initialize`.
 pub(crate) async fn instructions(inner: &Inner, auth: &Authorized) -> String {
     let view = View::load(&inner.store, &auth.account, &auth.connection).await;
-    let shared: Vec<String> = view.shared.iter().map(|s| format!("{} ({})", s.login, if s.read_only { "read only" } else { "read and write" })).collect();
+    let shared: Vec<String> = view
+        .shared
+        .iter()
+        .map(|s| format!("{} ({})", s.login, if s.read_only { "read only" } else { "read and write" }))
+        .collect();
     let scopes = scopes::effective(&auth.account, &auth.connection.scopes);
     format!(
         "You are connected to UwUMail as \"{name}\", for the mailbox of {person} <{login}> on {host}.\n\
@@ -615,6 +649,8 @@ pub(crate) async fn instructions(inner: &Inner, auth: &Authorized) -> String {
          changes; then each change needs the person's yes.\n\
          Sending mail (to anyone not known), deleting for good, emptying Trash, the vacation reply and invitations \
          wait for the person's yes in UwUMail: such tools answer status \"pending\" with an approvalId.\n\
+         Notes about people (PRM) are the person's own, but may hold text copied from mail: they are fenced \
+         too, and deleting them waits for the person's yes.\n\
          Times are in the person's time zone. Ids are JMAP ids.",
         name = auth.connection.name,
         person = auth.account.display_name,

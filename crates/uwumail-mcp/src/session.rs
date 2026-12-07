@@ -46,7 +46,13 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(connection_id: i64, account_id: i64, protocol: String, capabilities: &Value, client_name: Option<String>) -> Session {
+    pub fn new(
+        connection_id: i64,
+        account_id: i64,
+        protocol: String,
+        capabilities: &Value,
+        client_name: Option<String>,
+    ) -> Session {
         let mut bytes = [0u8; 24];
         getrandom::fill(&mut bytes).expect("the system RNG failed");
         let elicitation = capabilities.get("elicitation");
@@ -133,7 +139,8 @@ impl Session {
         let id = format!("uwu-{}", self.next_request.fetch_add(1, Ordering::SeqCst));
         let (sender, receiver) = oneshot::channel();
         self.pending.lock().expect("pending").insert(id.clone(), sender);
-        let message = serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": params });
+        let message =
+            serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": params });
         if stream.send(message.to_string()).await.is_err() {
             self.pending.lock().expect("pending").remove(&id);
             return None;
@@ -146,7 +153,8 @@ impl Session {
     /// Asks without waiting for the answer (URL mode: the approval page).
     pub async fn tell(&self, stream: &mpsc::Sender<String>, params: Value) {
         let id = format!("uwu-{}", self.next_request.fetch_add(1, Ordering::SeqCst));
-        let message = serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": params });
+        let message =
+            serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": params });
         let _ = stream.send(message.to_string()).await;
     }
 

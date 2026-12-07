@@ -83,6 +83,9 @@ mod tests {
             "Claude möchte eine Mail an sam@example.net senden: Re: Rechnung"
         );
         assert_eq!(text("xx", "delete", &[("c", "Bot"), ("n", "3")]), "Bot wants to delete 3 mails for good");
-        assert_eq!(text("en", "send", &[("c", "A"), ("to", "b"), ("subject", "x\r\ny")]), "A wants to send a mail to b: xy");
+        assert_eq!(
+            text("en", "send", &[("c", "A"), ("to", "b"), ("subject", "x\r\ny")]),
+            "A wants to send a mail to b: xy"
+        );
     }
 }
