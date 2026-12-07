@@ -15,9 +15,16 @@ async fn hidden_folders_and_not_for_ai_stay_unseen() {
     let token = s.token("mini", &["mcp:mail.read"]).await;
     let mut client = s.client(&token).await;
     let seen = s.deliver("mini", &mail_from("sam@example.net", "Treffen", "Hallo Mini", true)).await;
-    let junk = s.deliver_to("mini", &mail_from("spam@example.net", "Treffen billig", "Kauf!", false), MailboxRole::Junk, &[]).await;
+    let junk = s
+        .deliver_to("mini", &mail_from("spam@example.net", "Treffen billig", "Kauf!", false), MailboxRole::Junk, &[])
+        .await;
     let barred = s
-        .deliver_to("mini", &mail_from("arzt@example.net", "Treffen Befund", "privat", true), MailboxRole::Inbox, &[NOT_FOR_AI_KEYWORD])
+        .deliver_to(
+            "mini",
+            &mail_from("arzt@example.net", "Treffen Befund", "privat", true),
+            MailboxRole::Inbox,
+            &[NOT_FOR_AI_KEYWORD],
+        )
         .await;
 
     let found = client.ok("search_mail", json!({ "text": "Treffen" })).await;
@@ -30,7 +37,10 @@ async fn hidden_folders_and_not_for_ai_stay_unseen() {
     let first = s.store.email(s.id("mini").await, barred).await.unwrap();
     let reply = mail_from("arzt@example.net", "Re: Treffen Befund", "noch privater", true).replace(
         "Content-Type:",
-        &format!("In-Reply-To: {}\nContent-Type:", first.message_id.clone().map(|m| format!("<{m}>")).unwrap_or_default()),
+        &format!(
+            "In-Reply-To: {}\nContent-Type:",
+            first.message_id.clone().map(|m| format!("<{m}>")).unwrap_or_default()
+        ),
     );
     let reply = s.deliver("mini", &reply).await;
     let in_thread = s.store.email(s.id("mini").await, reply).await.unwrap();
@@ -39,8 +49,14 @@ async fn hidden_folders_and_not_for_ai_stay_unseen() {
 
     // Mailboxes: no Junk, no Trash.
     let boxes = client.ok("list_mailboxes", json!({})).await;
-    let roles: Vec<String> = boxes["mailboxes"].as_array().unwrap().iter().filter_map(|m| m["role"].as_str().map(str::to_owned)).collect();
-    assert!(roles.contains(&"inbox".to_owned()) && !roles.contains(&"junk".to_owned()) && !roles.contains(&"trash".to_owned()), "{roles:?}");
+    let roles: Vec<String> =
+        boxes["mailboxes"].as_array().unwrap().iter().filter_map(|m| m["role"].as_str().map(str::to_owned)).collect();
+    assert!(
+        roles.contains(&"inbox".to_owned())
+            && !roles.contains(&"junk".to_owned())
+            && !roles.contains(&"trash".to_owned()),
+        "{roles:?}"
+    );
 }
 
 #[tokio::test]
@@ -66,7 +82,10 @@ async fn content_is_fenced_and_hidden_text_removed() {
     assert_eq!(result["structuredContent"]["trust"]["sender"], "unknown");
     // The fence's own tag never shows up inside it.
     let tag = text.split("<<mail-content-").nth(1).unwrap().split(' ').next().unwrap().to_owned();
-    assert_eq!(text.matches(&format!("<<end-mail-content-{tag}>>")).count(), text.matches(&format!("<<mail-content-{tag} ")).count());
+    assert_eq!(
+        text.matches(&format!("<<end-mail-content-{tag}>>")).count(),
+        text.matches(&format!("<<mail-content-{tag} ")).count()
+    );
     // Reading a stranger's mail locks writing in this session.
     assert_eq!(result["_meta"]["uwumail/writeLocked"], true);
 }
@@ -85,16 +104,21 @@ async fn the_write_lock() {
 
     // Reading one does; a client that can't ask can't change things any more.
     client.ok("get_email", json!({ "id": format!("e{stranger}") })).await;
-    let code = client.error("move_emails", json!({ "ids": [format!("e{stranger}")], "mailboxId": format!("m{archive}") })).await;
+    let code = client
+        .error("move_emails", json!({ "ids": [format!("e{stranger}")], "mailboxId": format!("m{archive}") }))
+        .await;
     assert_eq!(code, "write_locked");
 
     // A client that asks: no means no, yes goes ahead.
     let mut asking = s.asking_client(&token, "decline").await;
     asking.ok("get_email", json!({ "id": format!("e{stranger}") })).await;
-    let code = asking.error("move_emails", json!({ "ids": [format!("e{stranger}")], "mailboxId": format!("m{archive}") })).await;
+    let code = asking
+        .error("move_emails", json!({ "ids": [format!("e{stranger}")], "mailboxId": format!("m{archive}") }))
+        .await;
     assert_eq!(code, "declined");
     asking.answers = vec!["accept".into()];
-    let moved = asking.ok("move_emails", json!({ "ids": [format!("e{stranger}")], "mailboxId": format!("m{archive}") })).await;
+    let moved =
+        asking.ok("move_emails", json!({ "ids": [format!("e{stranger}")], "mailboxId": format!("m{archive}") })).await;
     assert_eq!(moved["moved"].as_array().unwrap().len(), 1, "{moved}");
     assert!(moved["actionId"].as_str().unwrap().starts_with("act"));
 
@@ -123,7 +147,12 @@ async fn drafts_and_sending_to_known_people() {
 
     // A draft the person wrote is not the assistant's to change.
     let mine = s
-        .deliver_to("mini", "From: mini@example.org\nTo: nyu@example.org\nSubject: Eigener\n\nvon Hand\n", MailboxRole::Drafts, &["$draft"])
+        .deliver_to(
+            "mini",
+            "From: mini@example.org\nTo: nyu@example.org\nSubject: Eigener\n\nvon Hand\n",
+            MailboxRole::Drafts,
+            &["$draft"],
+        )
         .await;
     assert_eq!(client.error("update_draft", json!({ "id": format!("e{mine}"), "text": "x" })).await, "draft_in_use");
 

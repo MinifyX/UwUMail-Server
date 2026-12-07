@@ -16,7 +16,8 @@ fn initialize() -> String {
 #[tokio::test]
 async fn sign_in_needs_a_token() {
     let s = server().await;
-    let request = Request::post("/mcp").header(header::CONTENT_TYPE, "application/json").body(Body::from(initialize())).unwrap();
+    let request =
+        Request::post("/mcp").header(header::CONTENT_TYPE, "application/json").body(Body::from(initialize())).unwrap();
     let (status, headers, _) = raw(&s.router, request).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let challenge = headers.get(header::WWW_AUTHENTICATE).unwrap().to_str().unwrap();
@@ -77,7 +78,8 @@ async fn sessions_tools_and_frame() {
     assert_eq!(pong["result"], json!({}));
 
     let tools = client.rpc("tools/list", json!({})).await;
-    let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> =
+        tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"search_mail"), "{names:?}");
     assert!(!names.contains(&"send_draft"), "{names:?}");
     assert!(!names.contains(&"search_events"), "{names:?}");

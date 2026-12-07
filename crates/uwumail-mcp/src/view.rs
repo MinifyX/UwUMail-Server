@@ -2,7 +2,7 @@
 //! connection, never a mail with *Not for AI* or one in its thread, and the shared mailboxes as
 //! set per connection. Anything else does not exist for it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use uwumail_store::{Account, EmailRecord, MailboxRole, McpConnection, NOT_FOR_AI_KEYWORD, SharedAccess, Store};
 
@@ -11,7 +11,6 @@ use uwumail_store::{Account, EmailRecord, MailboxRole, McpConnection, NOT_FOR_AI
 pub struct SharedAccount {
     pub owner: i64,
     pub login: String,
-    pub name: String,
     /// Only reading: the connection says so, or the person's own rights.
     pub read_only: bool,
     /// The owner's folders shared with the person.
@@ -26,24 +25,15 @@ pub struct View {
     pub shared: Vec<SharedAccount>,
     /// Junk folders of every account seen, for the trust facts.
     pub junk: HashSet<i64>,
-    /// Trash folders of every account seen.
-    pub trash: HashMap<i64, i64>,
 }
 
 impl View {
     pub async fn load(store: &Store, account: &Account, connection: &McpConnection) -> View {
         let mut junk = HashSet::new();
-        let mut trash = HashMap::new();
         if let Ok(mailboxes) = store.mailboxes(account.id).await {
             for mailbox in mailboxes {
-                match mailbox.role {
-                    Some(MailboxRole::Junk) => {
-                        junk.insert(mailbox.id);
-                    }
-                    Some(MailboxRole::Trash) => {
-                        trash.insert(account.id, mailbox.id);
-                    }
-                    _ => {}
+                if mailbox.role == Some(MailboxRole::Junk) {
+                    junk.insert(mailbox.id);
                 }
             }
         }
@@ -54,14 +44,8 @@ impl View {
                 continue;
             }
             let writes = entry.rights.chars().any(|right| "switexk".contains(right));
-            match entry.mailbox.role {
-                Some(MailboxRole::Junk) => {
-                    junk.insert(entry.mailbox.id);
-                }
-                Some(MailboxRole::Trash) => {
-                    trash.insert(entry.owner_id, entry.mailbox.id);
-                }
-                _ => {}
+            if entry.mailbox.role == Some(MailboxRole::Junk) {
+                junk.insert(entry.mailbox.id);
             }
             match shared.iter_mut().find(|s| s.owner == entry.owner_id) {
                 Some(found) => {
@@ -71,7 +55,6 @@ impl View {
                 None => shared.push(SharedAccount {
                     owner: entry.owner_id,
                     login: entry.owner_login.clone(),
-                    name: entry.owner_name.clone(),
                     read_only: access == SharedAccess::Read || !writes,
                     mailboxes: HashSet::from([entry.mailbox.id]),
                 }),
@@ -82,7 +65,7 @@ impl View {
                 found.read_only = true;
             }
         }
-        View { own: account.id, hidden: connection.folders.hidden.iter().copied().collect(), shared, junk, trash }
+        View { own: account.id, hidden: connection.folders.hidden.iter().copied().collect(), shared, junk }
     }
 
     /// The accounts whose mail the assistant may see: the own one first.

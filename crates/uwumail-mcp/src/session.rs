@@ -17,6 +17,9 @@ const REPLAY_EVENTS: usize = 500;
 /// How long the server waits for the person to answer a question in the client.
 pub const ASK_TIMEOUT: Duration = Duration::from_secs(600);
 
+/// One event of the stream: its id and the JSON text.
+pub type Event = (u64, String);
+
 pub struct Session {
     pub id: String,
     pub connection_id: i64,
@@ -117,7 +120,7 @@ impl Session {
     }
 
     /// The events after `last` that are still kept, and the live ones from now.
-    pub fn listen(&self, last: Option<u64>) -> (Vec<(u64, String)>, broadcast::Receiver<(u64, String)>) {
+    pub fn listen(&self, last: Option<u64>) -> (Vec<Event>, broadcast::Receiver<Event>) {
         let receiver = self.live.subscribe();
         let replay = match last {
             Some(last) => self

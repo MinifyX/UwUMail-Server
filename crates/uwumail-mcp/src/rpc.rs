@@ -30,6 +30,7 @@ fn json_response(value: Value) -> Response {
 }
 
 /// The session a request names, if it is one of this connection's.
+#[allow(clippy::result_large_err)]
 fn session_of(inner: &Inner, headers: &HeaderMap, auth: &Authorized) -> Result<Arc<Session>, Response> {
     let Some(id) = headers.get(SESSION_HEADER).and_then(|v| v.to_str().ok()) else {
         return Err(bad_request("Mcp-Session-Id is missing; send initialize first"));

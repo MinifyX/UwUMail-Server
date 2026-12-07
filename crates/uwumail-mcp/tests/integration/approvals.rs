@@ -15,7 +15,8 @@ async fn sending_to_a_stranger_waits_for_a_yes() {
     let s = server().await;
     let token = s.token("mini", &["mcp:mail.write", "mcp:mail.send"]).await;
     let mut client = s.asking_client(&token, "accept").await;
-    let draft = client.ok("create_draft", json!({ "to": ["nyu@example.org"], "subject": "Hallo", "text": "Erste Mail" })).await;
+    let draft =
+        client.ok("create_draft", json!({ "to": ["nyu@example.org"], "subject": "Hallo", "text": "Erste Mail" })).await;
     let pending = client.ok("send_draft", json!({ "id": draft["id"] })).await;
     let id = approval_id(&pending);
 
@@ -36,7 +37,8 @@ async fn a_changed_draft_is_not_sent() {
     let s = server().await;
     let token = s.token("mini", &["mcp:mail.write", "mcp:mail.send"]).await;
     let mut client = s.client(&token).await;
-    let draft = client.ok("create_draft", json!({ "to": ["nyu@example.org"], "subject": "Bind", "text": "Version 1" })).await;
+    let draft =
+        client.ok("create_draft", json!({ "to": ["nyu@example.org"], "subject": "Bind", "text": "Version 1" })).await;
     let id = approval_id(&client.ok("send_draft", json!({ "id": draft["id"] })).await);
     // The assistant changes the draft after asking: the yes was for the old one.
     client.ok("update_draft", json!({ "id": draft["id"], "text": "Version 2" })).await;

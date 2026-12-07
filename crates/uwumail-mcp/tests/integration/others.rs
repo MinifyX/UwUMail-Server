@@ -14,7 +14,8 @@ async fn undo_puts_things_back() {
     let mail = s.deliver("mini", &mail_from("sam@example.net", "Archiv", "x", true)).await;
     let inbox = s.mailbox("mini", MailboxRole::Inbox).await;
     let archive = s.mailbox("mini", MailboxRole::Archive).await;
-    let moved = client.ok("move_emails", json!({ "ids": [format!("e{mail}")], "mailboxId": format!("m{archive}") })).await;
+    let moved =
+        client.ok("move_emails", json!({ "ids": [format!("e{mail}")], "mailboxId": format!("m{archive}") })).await;
     assert_eq!(s.store.email(s.id("mini").await, mail).await.unwrap().mailbox_ids, vec![archive]);
 
     let undone = client.ok("undo_action", json!({ "actionId": moved["actionId"] })).await;
@@ -50,8 +51,12 @@ async fn resources_and_prompts() {
     assert!(sub.get("result").is_some(), "{sub}");
 
     let prompts = client.rpc("prompts/list", json!({})).await;
-    let names: Vec<String> =
-        prompts["result"]["prompts"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect();
+    let names: Vec<String> = prompts["result"]["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap().to_owned())
+        .collect();
     assert!(names.contains(&"daily_overview".to_owned()), "{names:?}");
     let prompt = client.rpc("prompts/get", json!({ "name": "daily_overview", "arguments": {} })).await;
     assert!(prompt["result"]["messages"].as_array().is_some_and(|m| !m.is_empty()), "{prompt}");
@@ -60,9 +65,8 @@ async fn resources_and_prompts() {
 #[tokio::test]
 async fn calendar_contacts_rules_and_notes() {
     let s = server().await;
-    let token = s
-        .token("mini", &["mcp:calendar.write", "mcp:contacts.write", "mcp:rules.write", "mcp:prm.write"])
-        .await;
+    let token =
+        s.token("mini", &["mcp:calendar.write", "mcp:contacts.write", "mcp:rules.write", "mcp:prm.write"]).await;
     let mut client = s.client(&token).await;
 
     let calendars = client.ok("list_calendars", json!({})).await;
@@ -84,6 +88,7 @@ async fn calendar_contacts_rules_and_notes() {
 
     client.ok("list_labels", json!({})).await;
     let label = client.ok("create_label", json!({ "name": "Rechnungen" })).await;
+    assert!(label["label"]["id"].is_string(), "{label}");
     let rule = client
         .ok(
             "set_mail_rule",

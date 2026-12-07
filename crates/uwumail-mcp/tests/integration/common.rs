@@ -144,7 +144,8 @@ impl Server {
     }
 
     pub async fn client(&self, token: &str) -> Client {
-        let mut client = Client { router: self.router.clone(), token: token.to_owned(), session: None, answers: Vec::new() };
+        let mut client =
+            Client { router: self.router.clone(), token: token.to_owned(), session: None, answers: Vec::new() };
         let (status, _, body) = client
             .post(json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
                 "protocolVersion": "2025-11-25",
@@ -159,7 +160,8 @@ impl Server {
     /// A client that can ask the person (form elicitation): it answers every question with
     /// `answer` (`accept`, `decline`).
     pub async fn asking_client(&self, token: &str, answer: &str) -> Client {
-        let mut client = Client { router: self.router.clone(), token: token.to_owned(), session: None, answers: Vec::new() };
+        let mut client =
+            Client { router: self.router.clone(), token: token.to_owned(), session: None, answers: Vec::new() };
         let (status, _, body) = client
             .post(json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
                 "protocolVersion": "2025-11-25",
@@ -175,7 +177,10 @@ impl Server {
     /// JMAP as the person (Basic auth), for checking what the tools did.
     pub async fn jmap(&self, login: &str, using: &[&str], calls: Value) -> Vec<Value> {
         use base64::Engine;
-        let auth = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{}:{PASSWORD}", address(login))));
+        let auth = format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode(format!("{}:{PASSWORD}", address(login)))
+        );
         let mut all = vec!["urn:ietf:params:jmap:core"];
         all.extend_from_slice(using);
         let body = json!({ "using": all, "methodCalls": calls });
@@ -186,7 +191,8 @@ impl Server {
             .unwrap();
         let response = self.router.clone().oneshot(request).await.unwrap();
         let bytes = to_bytes(response.into_body(), 64 << 20).await.unwrap();
-        let value: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&bytes)));
+        let value: Value =
+            serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&bytes)));
         assert!(value["methodResponses"].is_array(), "{value}");
         value["methodResponses"].as_array().unwrap().clone()
     }
@@ -226,7 +232,8 @@ impl Client {
         if let Some(session) = headers.get("mcp-session-id") {
             self.session = Some(session.to_str().unwrap().to_owned());
         }
-        let is_sse = headers.get(header::CONTENT_TYPE).is_some_and(|v| v.to_str().unwrap().starts_with("text/event-stream"));
+        let is_sse =
+            headers.get(header::CONTENT_TYPE).is_some_and(|v| v.to_str().unwrap().starts_with("text/event-stream"));
         if !is_sse {
             let bytes = to_bytes(response.into_body(), 64 << 20).await.unwrap();
             return (status, headers, serde_json::from_slice(&bytes).unwrap_or(Value::Null));
@@ -253,10 +260,13 @@ impl Client {
                     if value["params"]["mode"] == "url" {
                         continue;
                     }
-                    let action = self.answers.get(asked).or(self.answers.last()).cloned().unwrap_or_else(|| "decline".into());
+                    let action =
+                        self.answers.get(asked).or(self.answers.last()).cloned().unwrap_or_else(|| "decline".into());
                     asked += 1;
-                    let reply = json!({ "jsonrpc": "2.0", "id": value["id"], "result": { "action": action, "content": {} } });
-                    let request = self.request("POST", Some(reply.clone())).body(Body::from(reply.to_string())).unwrap();
+                    let reply =
+                        json!({ "jsonrpc": "2.0", "id": value["id"], "result": { "action": action, "content": {} } });
+                    let request =
+                        self.request("POST", Some(reply.clone())).body(Body::from(reply.to_string())).unwrap();
                     let answer = self.router.clone().oneshot(request).await.unwrap();
                     assert_eq!(answer.status(), StatusCode::ACCEPTED);
                     continue;
@@ -270,7 +280,8 @@ impl Client {
     }
 
     pub async fn rpc(&mut self, method: &str, params: Value) -> Value {
-        let (status, _, body) = self.post(json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params })).await;
+        let (status, _, body) =
+            self.post(json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params })).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         body
     }

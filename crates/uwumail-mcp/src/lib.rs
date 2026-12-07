@@ -227,6 +227,7 @@ pub(crate) fn unauthorized(inner: &Inner, error: Option<&str>) -> Response {
 }
 
 /// Checks `Origin` (DNS rebinding) and the Bearer token. `Err` is the answer to give.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn authorize(inner: &Inner, headers: &HeaderMap) -> Result<Authorized, Response> {
     let policy = inner.store.mcp_policy().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE.into_response())?;
     if !policy.enabled {

@@ -29,15 +29,12 @@ pub(crate) const CORE: &str = "urn:ietf:params:jmap:core";
 pub(crate) const MAIL: &str = "urn:ietf:params:jmap:mail";
 pub(crate) const SUBMISSION: &str = "urn:ietf:params:jmap:submission";
 pub(crate) const VACATION: &str = "urn:ietf:params:jmap:vacationresponse";
-pub(crate) const SIEVE: &str = "urn:ietf:params:jmap:sieve";
 pub(crate) const CALENDARS: &str = "urn:ietf:params:jmap:calendars";
 pub(crate) const AVAILABILITY: &str = "urn:ietf:params:jmap:principals:availability";
 pub(crate) const PRINCIPALS: &str = "urn:ietf:params:jmap:principals";
 pub(crate) const CONTACTS: &str = "urn:ietf:params:jmap:contacts";
 pub(crate) const MASKED: &str = "https://www.fastmail.com/dev/maskedemail";
-pub(crate) const ASSIST: &str = "urn:uwumail:jmap:assist";
 pub(crate) const PRM: &str = "urn:uwumail:jmap:prm";
-pub(crate) const MCP: &str = "urn:uwumail:jmap:mcp";
 pub(crate) const IMAGETEXT: &str = "urn:uwumail:jmap:imagetext";
 pub(crate) const SIGNATURES: &str = "urn:uwumail:jmap:signatures";
 
