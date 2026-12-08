@@ -31,6 +31,9 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
 - A security review of the MCP endpoint before the release found 14 issues (5 medium, 7 low,
   2 informational); all are fixed except two limits that are written down
   (`docs/security-audit-0.42.0.md`).
+- serde_json 1.0.157 (from 1.0.151) for RUSTSEC-2026-0649 (a `RawValue` read from a map skipped
+  JSON validation) and RUSTSEC-2026-0650 (parsing untrusted JSON could overflow the stack); this
+  covers every JSON the server parses from outside, `/mcp` included.
 
 ## 0.41.1
 
