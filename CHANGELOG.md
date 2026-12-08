@@ -25,8 +25,8 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   `McpApprovalRequest` (`docs/jmap-mcp.md`).
 - Portal: *My account → AI access* with connections, scopes, folders, shared mailboxes,
   approvals, activity and undo; admin switch and limits.
-- Webmail 0.37.0: approvals of AI assistants (banner, list, detail, push notifications), the
-  "Written by" note on AI drafts, and the *Not for AI* label.
+- Webmail 0.37.1: approvals of AI assistants (banner, list, detail, push notifications), with every
+  change of a changed event shown; the "Written by" note on AI drafts, and the *Not for AI* label.
 
 ### Security
 
