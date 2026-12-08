@@ -72,6 +72,21 @@ const NOT_IN_JUNK_OR_TRASH: &str =
                  WHERE em.email_id = x.email_id AND m.role IN ('junk', 'trash'))";
 
 /// The language base labels are named in: the person's own choice, or `fallback`.
+/// The `base` of the label "Not for AI": no [`Base`] of the labeler, which never puts it on.
+pub(crate) const NOT_FOR_AI_BASE: &str = "notForAI";
+
+/// The name and description of "Not for AI" in a language.
+fn not_for_ai_text(language: &str) -> (&'static str, &'static str) {
+    match language {
+        "de" => ("Nicht für KI", "Mails mit diesem Label, und ihre ganze Unterhaltung, sieht kein KI-Assistent."),
+        "fr" => ("Pas pour l'IA", "Aucun assistant IA ne voit ces mails, ni leur conversation."),
+        "nl" => ("Niet voor AI", "Geen AI-assistent ziet deze mails, en hun hele gesprek."),
+        "ja" => ("AI対象外", "このラベルのメールとそのスレッドはAIアシスタントに表示されません。"),
+        "zh" => ("不供AI使用", "任何AI助手都看不到带此标签的邮件及其整个会话。"),
+        _ => ("Not for AI", "Mails with this label, and their whole conversation, are hidden from every AI assistant."),
+    }
+}
+
 fn base_language(conn: &Connection, account_id: i64, fallback: &str) -> Result<String> {
     let preferences: Option<String> =
         conn.query_row("SELECT preferences FROM accounts WHERE id = ?1", [account_id], |row| row.get(0)).optional()?;
@@ -600,7 +615,67 @@ impl Store {
     /// `fallback_language`. A base label deleted later stays deleted. Answers whether anything was
     /// made; cheap when the account has them already.
     pub async fn ensure_base_labels(&self, account_id: i64, fallback_language: &str) -> Result<bool> {
-        self.ensure_base_labels_at(account_id, fallback_language, BASE_LABELS_VERSION).await
+        let not_for_ai = self.ensure_not_for_ai_label(account_id, fallback_language).await?;
+        Ok(self.ensure_base_labels_at(account_id, fallback_language, BASE_LABELS_VERSION).await? || not_for_ai)
+    }
+
+    /// Makes the label "Not for AI" (docs/mcp.md) when the account has none: it hides mail from AI
+    /// assistants, can't be renamed or deleted and is never put on by itself. Cheap when it is there.
+    pub async fn ensure_not_for_ai_label(&self, account_id: i64, fallback_language: &str) -> Result<bool> {
+        let there: bool = self
+            .read(move |conn| {
+                Ok(conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM assist_labels WHERE account_id = ?1 AND base = ?2)",
+                    params![account_id, NOT_FOR_AI_BASE],
+                    |row| row.get(0),
+                )?)
+            })
+            .await?;
+        if there {
+            return Ok(false);
+        }
+        let fallback = fallback_language.to_owned();
+        let modseq = self
+            .write(move |tx| {
+                let exists: bool = tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM accounts WHERE id = ?1)
+                        AND NOT EXISTS (SELECT 1 FROM assist_labels WHERE account_id = ?1 AND base = ?2)",
+                    params![account_id, NOT_FOR_AI_BASE],
+                    |row| row.get(0),
+                )?;
+                if !exists {
+                    return Ok(None);
+                }
+                let language = base_language(tx, account_id, &fallback)?;
+                let (name, description) = not_for_ai_text(&language);
+                // Another label of the person may carry the name already: it keeps it, this one gets
+                // a number.
+                let mut chosen = name.to_owned();
+                let mut n = 1;
+                while name_taken(tx, account_id, &chosen, 0)? {
+                    n += 1;
+                    chosen = format!("{name} {n}");
+                }
+                tx.execute(
+                    "INSERT INTO assist_labels (account_id, name, description, keyword, color, created_at, base, auto)
+                     VALUES (?1, ?2, ?3, ?4, '#334155', ?5, ?6, 0)
+                     ON CONFLICT (account_id, keyword) DO UPDATE SET base = ?6, auto = 0, description = ?3",
+                    params![account_id, chosen, description, crate::NOT_FOR_AI_KEYWORD, now(), NOT_FOR_AI_BASE],
+                )?;
+                let id: i64 = tx.query_row(
+                    "SELECT id FROM assist_labels WHERE account_id = ?1 AND base = ?2",
+                    params![account_id, NOT_FOR_AI_BASE],
+                    |row| row.get(0),
+                )?;
+                bump_prefs(tx, account_id)?;
+                Ok(Some(label_changed(tx, account_id, id, "created")?))
+            })
+            .await?;
+        if let Some(modseq) = modseq {
+            self.notify_change(account_id, modseq);
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// [`Store::ensure_base_labels`] as if the current set were `version` (for tests of upgrades).

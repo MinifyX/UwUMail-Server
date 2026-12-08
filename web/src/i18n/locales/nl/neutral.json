@@ -96,7 +96,8 @@
       "people": "Accounts",
       "queue": "Wachtrij",
       "codes": "Codes"
-    }
+    },
+    "aiAccess": "AI-toegang"
   },
   "userMenu": {
     "open": "Accountmenu openen",
@@ -698,7 +699,11 @@
       "pairingTooMany": "UwUAuth weigert even meer pogingen. Wacht kort en probeer het opnieuw.",
       "pairingRefused": "UwUAuth weigerde de koppeling: {{detail}}",
       "uwuauthUnreachable": "UwUAuth is niet bereikbaar: {{detail}}",
-      "uwuauthAddress": "Dit adres kan niet worden gebruikt: {{detail}}"
+      "uwuauthAddress": "Dit adres kan niet worden gebruikt: {{detail}}",
+      "aiAccessOff": "AI-toegang staat uit voor dit account.",
+      "aiUnavailable": "AI-assistenten zijn op deze server niet beschikbaar.",
+      "notPending": "Hierover is al beslist of het is verlopen.",
+      "tooManyConnections": "Je hebt al zoveel AI-verbindingen als toegestaan. Verbreek er eerst een."
     }
   },
   "people": {
@@ -1062,7 +1067,10 @@
       "movePauseMailbox": "{{actor}} heeft de verhuizing van {{target}} gepauzeerd",
       "moveRemoveMailbox": "{{actor}} heeft {{target}} uit de verhuizing gehaald",
       "moveUpload": "{{actor}} heeft contacten of agenda's voor {{target}} geüpload",
-      "other": "{{actor}}: {{action}} {{target}}"
+      "other": "{{actor}}: {{action}} {{target}}",
+      "accountMcp": "{{actor}} wijzigde de AI-toegang van {{target}}",
+      "accountMcpDisconnect": "{{actor}} verbrak een AI-assistent van {{target}}",
+      "serverMcp": "{{actor}} wijzigde de instellingen voor AI-assistenten (MCP)"
     },
     "details": {
       "adminOn": "is nu beheerder",
@@ -5285,6 +5293,274 @@
       "parcelsTitle": "Pakketopvraag",
       "parcelsText": "De server kan DHL, UPS, FedEx en anderen direct vragen hoe het met een pakket staat, met alleen het trackingnummer. Hij staat uit tot je hem aanzet.",
       "parcelsOpen": "Naar de instellingen"
+    }
+  },
+  "ai": {
+    "pageTitle": "AI-toegang",
+    "intro": "Laat een AI-assistent naar keuze, zoals Claude of ChatGPT, met je mail, agenda's en contacten werken.",
+    "switch": {
+      "title": "AI-assistenten",
+      "what": "Een verbonden assistent kan je mail doorzoeken en lezen, sorteren, concepten schrijven en in je agenda's en contacten kijken, voor zover je dat hieronder toestaat.",
+      "limits": "Hij ziet nooit meer dan jij in de webmail, en niets in mappen die je verbergt of in mail met „Niet voor AI”.",
+      "yes": "Alles wat je mailbox verlaat of niet terug te draaien is, zoals een mail versturen of definitief verwijderen, wacht hier op jouw ja.",
+      "label": "AI-assistenten toestaan",
+      "hint": "Uit beëindigt elke verbinding meteen; ze komen terug als je het weer aanzet.",
+      "on": "AI-assistenten zijn toegestaan",
+      "off": "AI-assistenten staan uit",
+      "unavailable": "Dit account kan geen AI-assistenten gebruiken: het heeft geen eigen mailbox.",
+      "serverOff": "De beheerders hebben AI-assistenten op deze server nog niet aangezet.",
+      "blocked": "De beheerders hebben AI-assistenten voor je account uitgezet."
+    },
+    "areas": {
+      "mail": "Mail",
+      "calendar": "Agenda's",
+      "contacts": "Contacten",
+      "rules": "Labels, regels en afwezigheidsbericht",
+      "prm": "Notities over mensen"
+    },
+    "scopes": {
+      "mail_read": "Mail lezen",
+      "mail_write": "Mail sorteren en concepten schrijven",
+      "mail_send": "Versturen vragen",
+      "mail_delete": "Definitief verwijderen vragen",
+      "calendar_read": "Agenda's lezen",
+      "calendar_write": "Eigen afspraken wijzigen",
+      "calendar_invite": "Uitnodigen vragen",
+      "contacts_read": "Contacten lezen",
+      "contacts_write": "Contacten wijzigen",
+      "rules_read": "Labels en regels lezen",
+      "rules_write": "Labels en regels wijzigen",
+      "rules_vacation": "Afwezigheidsbericht vragen",
+      "prm_read": "Notities over mensen lezen",
+      "prm_write": "Notities over mensen wijzigen"
+    },
+    "scopeHints": {
+      "mail_read": "Mappen, zoeken, mails, gesprekken en bijlagen.",
+      "mail_write": "Concepten, verplaatsen (ook naar de prullenbak), gelezen en gemarkeerd, labels.",
+      "mail_send": "Een concept versturen. Vraagt altijd jouw ja, tenzij alle ontvangers mensen zijn met wie je mailt.",
+      "mail_delete": "Mail definitief verwijderen en de prullenbak legen. Vraagt altijd jouw ja.",
+      "calendar_read": "Agenda's, afspraken en beschikbaarheid.",
+      "calendar_write": "Je eigen afspraken zonder andere deelnemers.",
+      "calendar_invite": "Uitnodigen, antwoorden en afzeggen. Vraagt jouw ja zoals versturen.",
+      "contacts_read": "Adresboeken en contacten zoeken.",
+      "contacts_write": "Contacten aanmaken, wijzigen en verwijderen.",
+      "rules_read": "Labels, mailregels, het afwezigheidsbericht en gemaskeerde adressen.",
+      "rules_write": "Labels, mailregels zonder doorsturen, gemaskeerde adressen.",
+      "rules_vacation": "Het afwezigheidsbericht instellen of wijzigen. Vraagt altijd jouw ja.",
+      "prm_read": "Wat je hebt genoteerd over mensen die je kent.",
+      "prm_write": "Zulke notities toevoegen en wijzigen. Verwijderen vraagt jouw ja."
+    },
+    "shared": {
+      "same": "Zoals ik",
+      "read": "Alleen lezen",
+      "off": "Uit"
+    },
+    "form": {
+      "name": "Naam",
+      "nameHint": "Zodat je later weet welk programma dit is, bijvoorbeeld n8n of Open WebUI.",
+      "scopes": "Wat het mag",
+      "noScopes": "Je account heeft geen protocol dat een assistent kan gebruiken.",
+      "readImplied": "Nodig voor wat hieronder aan staat.",
+      "askFirst": "Versturen, definitief verwijderen en het afwezigheidsbericht wachten altijd op jouw ja.",
+      "folders": "Mappen die het ziet",
+      "foldersHint": "Spam en prullenbak zijn eerst verborgen.",
+      "shared": "Gedeelde mailboxen"
+    },
+    "connections": {
+      "title": "Verbindingen",
+      "intro_one": "Een verbinding stopt vanzelf na {{days}} dagen zonder gebruik. Je kunt één verbinding hebben.",
+      "intro_other": "Een verbinding stopt vanzelf na {{days}} dagen zonder gebruik. Je kunt tot {{count}} verbindingen hebben.",
+      "none": "Er is geen assistent verbonden.",
+      "new": "Nieuw token",
+      "newTitle": "Nieuw token voor een zelf gehost programma",
+      "editTitle": "{{name}} wijzigen",
+      "create": "Token maken",
+      "createdTitle": "Je nieuwe token",
+      "createdBody": "Dit is het token voor {{name}}. Kopieer het nu: het wordt maar deze ene keer getoond.",
+      "createdHint": "Het programma stuurt het bij elk verzoek mee als Authorization: Bearer. Het werkt alleen voor AI-toegang, nooit voor mailapps.",
+      "token": "Token",
+      "copy": "Token kopiëren",
+      "saved": "Verbinding opgeslagen",
+      "edit": "Bewerken",
+      "disconnect": "Verbreken",
+      "disconnectTitle": "{{name}} verbreken?",
+      "disconnectBody": "De assistent verliest meteen de toegang. Goedkeuringen waarop hij nog wacht, vervallen.",
+      "disconnected": "{{name}} is verbroken",
+      "kind": {
+        "token": "Token",
+        "oauth": "Aangemeld"
+      },
+      "clientName": "Noemt zich „{{name}}” (eigen bewering)",
+      "hiddenFolders": "Verborgen: {{list}}",
+      "allFolders": "Ziet alle mappen",
+      "sharedList": "Gedeelde mailboxen: {{list}}",
+      "created": "Gemaakt op {{date}}",
+      "lastUsed": "laatst gebruikt {{time}}",
+      "neverUsed": "nooit gebruikt",
+      "endsOn": "stopt op {{date}}"
+    },
+    "approvals": {
+      "title": "Wacht op jou",
+      "none": "Niets wacht op jouw ja.",
+      "look": "Bekijken",
+      "details": "Details",
+      "expires": "Vervalt {{time}}.",
+      "showRecent_one": "Laatste 7 dagen tonen ({{count}})",
+      "showRecent_other": "Laatste 7 dagen tonen ({{count}})",
+      "hideRecent": "Laatste 7 dagen verbergen",
+      "status": {
+        "pending": "Wacht",
+        "approved": "Gedaan",
+        "declined": "Afgewezen",
+        "expired": "Vervallen",
+        "changed": "Intussen gewijzigd",
+        "failed": "Mislukt"
+      },
+      "kind": {
+        "send": "{{name}} wil een mail versturen",
+        "delete": "{{name}} wil mail definitief verwijderen",
+        "emptyTrash": "{{name}} wil de prullenbak legen",
+        "vacation": "{{name}} wil het afwezigheidsbericht instellen",
+        "invite": "{{name}} wil een uitnodiging versturen",
+        "respond": "{{name}} wil op een uitnodiging antwoorden",
+        "cancel": "{{name}} wil een afspraak afzeggen",
+        "prmDelete": "{{name}} wil notities over mensen verwijderen"
+      }
+    },
+    "approval": {
+      "pageTitle": "{{name}} vraagt om jouw ja",
+      "intro": "Precies dit gaat er gebeuren. Zonder jou gebeurt er niets.",
+      "asked": "Gevraagd door {{name}} op {{time}}.",
+      "othersWrote": "De tekst hieronder kan door anderen of door de assistent geschreven zijn. Hij wordt als platte tekst getoond.",
+      "send": "Versturen",
+      "approve": "Goedkeuren",
+      "reject": "Afwijzen",
+      "undoWindow": "De mail gaat de deur uit met je gewone terughaaltijd.",
+      "outcome": "Dat is niet gelukt: {{code}}",
+      "from": "Van",
+      "to": "Aan",
+      "cc": "Cc",
+      "bcc": "Bcc",
+      "subject": "Onderwerp",
+      "noSubject": "(geen)",
+      "text": "Tekst",
+      "attachments": "Bijlagen",
+      "unnamed": "(zonder naam)",
+      "known": "bekend",
+      "unknown": "nieuw",
+      "sendAs": {
+        "shared": "als gedeelde mailbox",
+        "alias": "als adres van iemand anders",
+        "masked": "als gemaskeerd adres"
+      },
+      "count": "Mails",
+      "emails": "Wordt verwijderd",
+      "noEmails": "Geen vermeld",
+      "vacationState": "Afwezigheidsbericht",
+      "vacationOn": "Aan",
+      "vacationOff": "Uit",
+      "fromDate": "Vanaf",
+      "toDate": "Tot",
+      "title": "Afspraak",
+      "start": "Begint",
+      "attendees": "Deelnemers",
+      "participation": "Antwoord",
+      "answer": {
+        "accepted": "Accepteren",
+        "declined": "Afslaan",
+        "tentative": "Misschien"
+      },
+      "note": "Notitie",
+      "entries": "Te verwijderen notities",
+      "result": {
+        "approved": "Gedaan",
+        "declined": "Afgewezen",
+        "changed": "Het is sinds de vraag gewijzigd, dus er is niets gebeurd",
+        "failed": "Dat is niet gelukt",
+        "expired": "Het is vervallen",
+        "pending": "Wacht nog"
+      }
+    },
+    "activity": {
+      "title": "Activiteit",
+      "intro": "Elke aanroep van een assistent in de laatste 90 dagen: welk hulpmiddel, welke id's, hoe het afliep. Nooit onderwerpen, tekst of zoekwoorden. Wijzigingen kun je 7 dagen ongedaan maken.",
+      "none": "Nog geen activiteit.",
+      "connection": "Verbinding",
+      "allConnections": "Alle verbindingen",
+      "conversation": "gesprek van {{time}}",
+      "ids_one": "{{count}} item",
+      "ids_other": "{{count}} items",
+      "result": {
+        "ok": "gedaan",
+        "pending": "wacht op jouw ja",
+        "error": "mislukt: {{code}}"
+      },
+      "locked": "vergrendeld",
+      "undone": "ongedaan gemaakt",
+      "undo": "Ongedaan maken",
+      "undoSession": "Dit gesprek ongedaan maken",
+      "undoSessionConfirm": "Alles uit dit gesprek ongedaan maken wat nog kan?",
+      "sessionUndone_one": "{{count}} wijziging ongedaan gemaakt",
+      "sessionUndone_other": "{{count}} wijzigingen ongedaan gemaakt",
+      "sessionPartly_one": "{{count}} wijziging ongedaan gemaakt, {{left}} met rust gelaten",
+      "sessionPartly_other": "{{count}} wijzigingen ongedaan gemaakt, {{left}} met rust gelaten",
+      "undoResult": {
+        "undone": "Ongedaan gemaakt",
+        "changed": "Met rust gelaten: het is intussen gewijzigd",
+        "gone": "Met rust gelaten: het bestaat niet meer",
+        "not_undoable": "Dit kan niet ongedaan worden gemaakt",
+        "expired": "Te oud om ongedaan te maken",
+        "already_undone": "Al ongedaan gemaakt",
+        "other": "Kon niet ongedaan worden gemaakt"
+      }
+    },
+    "connect": {
+      "title": "Zo verbind je",
+      "address": "Adres",
+      "tokenTitle": "Elk programma met een token",
+      "tokenSteps": "Maak onder Verbindingen een token en geef het programma het adres hierboven en deze header:",
+      "claudeCodeTitle": "Claude Code",
+      "claudeCodeSteps": "Maak een token en voer dan in een terminal uit:",
+      "desktopTitle": "Claude Desktop",
+      "desktopSteps": "Maak een token, open Instellingen → Ontwikkelaar → Configuratie bewerken en voeg toe:",
+      "webTitle": "claude.ai en ChatGPT",
+      "webSteps": "Die verbinden met een aanmelding in de browser, die deze server nog niet biedt. Gebruik tot die tijd een programma dat een token aanneemt."
+    },
+    "admin": {
+      "title": "AI-assistenten (MCP)",
+      "intro": "Mensen kunnen een AI-assistent naar keuze met hun mailbox laten werken. Ieder zet het voor zichzelf aan; uit hier beëindigt elke verbinding meteen.",
+      "enabled": "AI-assistenten op deze server toestaan",
+      "enabledHint": "Uit geeft 404 op /mcp. Verbindingen blijven bewaard en werken weer zodra het aan staat.",
+      "range": "{{min}} tot {{max}}",
+      "reset": "Terugzetten",
+      "limits": {
+        "callsPerMinute": "Aanroepen per verbinding en minuut",
+        "maxSearchHits": "Resultaten per zoekopdracht",
+        "maxChars": "Tekens per antwoord",
+        "imagePixels": "Afbeeldingsgrootte (pixels)",
+        "imageBytes": "Afbeeldingsgrootte (KB)",
+        "fileBytes": "Bestandsgrootte (MB)",
+        "maxIdsPerCall": "Mails per wijzigende aanroep",
+        "approvalsPerDay": "Goedkeuringen per persoon en dag",
+        "approvalsWaiting": "Wachtende goedkeuringen per verbinding",
+        "maxConnections": "Verbindingen per persoon",
+        "sessionIdleMinutes": "Sessie stopt na minuten zonder gebruik",
+        "connectionIdleDays": "Verbinding stopt na dagen zonder gebruik"
+      }
+    },
+    "person": {
+      "title": "AI-assistenten",
+      "switch": "Mag AI-assistenten gebruiken",
+      "serverOff": "AI-assistenten staan uit voor de hele server.",
+      "personOn": "Door de persoon aangezet.",
+      "personOff": "De persoon heeft ze niet aangezet.",
+      "allowed": "AI-assistenten weer toegestaan",
+      "blocked": "AI-assistenten uitgezet voor dit account",
+      "calls_one": "{{total}} aanroep in de laatste 30 dagen",
+      "calls_other": "{{total}} aanroepen in de laatste 30 dagen",
+      "callsPerDay": "Aanroepen per dag",
+      "noActivity": "Wat de aanroepen waren, blijft bij de persoon.",
+      "disconnectBody": "De assistent verliest meteen de toegang. De persoon ziet hem uit de lijst verdwijnen."
     }
   }
 }

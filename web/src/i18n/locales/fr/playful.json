@@ -230,5 +230,11 @@
   "leftOut": {
     "show": "Voir ce qui est resté derrière (・・ )?",
     "empty": "Rien sur la liste (◕‿◕) Ce qui est resté derrière avant la version 0.22.2 n'y figure pas."
+  },
+  "ai": {
+    "intro": "Laissez un assistant IA de votre choix ranger vos e-mails, jeter un œil à l'agenda et écrire des brouillons. Le plus important attend toujours votre patte (=^･ω･^=)",
+    "approvals": {
+      "none": "Rien n'attend votre accord. Tout est calme (´ω｀)"
+    }
   }
 }

@@ -228,5 +228,11 @@
   "leftOut": {
     "show": "Laat zien wat achterbleef (・・ )?",
     "empty": "Niets op de lijst (◕‿◕) Wat vóór versie 0.22.2 achterbleef, staat er niet in."
+  },
+  "ai": {
+    "intro": "Laat een AI-hulpje naar keuze je mail opruimen, in je agenda kijken en concepten schrijven. Het belangrijke wacht nog steeds op jouw poot (=^･ω･^=)",
+    "approvals": {
+      "none": "Niets wacht op jouw ja. Alles rustig (´ω｀)"
+    }
   }
 }

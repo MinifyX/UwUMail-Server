@@ -106,6 +106,8 @@ struct Inner {
     egress: std::sync::OnceLock<uwumail_smtp::egress::Egress>,
     /// The AI assistant (docs/llm.md), when the server has one.
     assist: std::sync::OnceLock<uwumail_assist::Assist>,
+    /// The MCP endpoint (docs/mcp.md) and the JMAP it runs on, once the server plugged them in.
+    mcp: std::sync::OnceLock<(uwumail_mcp::Mcp, uwumail_jmap::Jmap)>,
     /// The certificate and key Apple configuration profiles are signed with, once plugged in.
     profile_key: std::sync::OnceLock<profile_signing::ProfileKeySource>,
     /// How calendars and contacts are fetched from other providers, when not over the egress
@@ -171,6 +173,7 @@ impl Web {
                 backups: std::sync::OnceLock::new(),
                 egress: std::sync::OnceLock::new(),
                 assist: std::sync::OnceLock::new(),
+                mcp: std::sync::OnceLock::new(),
                 profile_key: std::sync::OnceLock::new(),
                 dav_transport: std::sync::OnceLock::new(),
                 remote_calls: Mutex::default(),
@@ -291,6 +294,20 @@ impl Web {
 
     pub(crate) fn assist(&self) -> Option<&uwumail_assist::Assist> {
         self.inner.assist.get()
+    }
+
+    /// Lets the portal manage AI assistants over MCP: ending sessions and undoing through `mcp`,
+    /// deciding approvals through `jmap`. Only the first call counts.
+    pub fn set_mcp(&self, mcp: uwumail_mcp::Mcp, jmap: uwumail_jmap::Jmap) {
+        let _ = self.inner.mcp.set((mcp, jmap));
+    }
+
+    pub(crate) fn mcp(&self) -> Option<&uwumail_mcp::Mcp> {
+        self.inner.mcp.get().map(|(mcp, _)| mcp)
+    }
+
+    pub(crate) fn mcp_jmap(&self) -> Option<&uwumail_jmap::Jmap> {
+        self.inner.mcp.get().map(|(_, jmap)| jmap)
     }
 
     pub(crate) fn egress(&self) -> Option<&uwumail_smtp::egress::Egress> {
@@ -569,6 +586,20 @@ impl Web {
             )
             .route("/api/admin/assist/providers/{id}/models", post(routes::assist::admin_models))
             .route("/api/admin/assist/usage", get(routes::assist::admin_usage))
+            .route("/api/account/ai", get(routes::mcp::show).put(routes::mcp::set_enabled))
+            .route("/api/account/ai/connections", get(routes::mcp::connections).post(routes::mcp::create_token))
+            .route(
+                "/api/account/ai/connections/{id}",
+                patch(routes::mcp::update_connection).delete(routes::mcp::delete_connection),
+            )
+            .route("/api/account/ai/approvals", get(routes::mcp::approvals))
+            .route("/api/account/ai/approvals/{id}", get(routes::mcp::approval).post(routes::mcp::decide))
+            .route("/api/account/ai/activity", get(routes::mcp::activity))
+            .route("/api/account/ai/activity/undo-session", post(routes::mcp::undo_session))
+            .route("/api/account/ai/activity/{id}/undo", post(routes::mcp::undo))
+            .route("/api/admin/ai/mcp", get(routes::mcp::admin_policy).put(routes::mcp::admin_set_policy))
+            .route("/api/admin/people/{login}/ai", get(routes::mcp::admin_account))
+            .route("/api/admin/people/{login}/ai/connections/{id}", delete(routes::mcp::admin_disconnect))
             .route("/api/account/fetch", get(routes::fetch::list).post(routes::fetch::create))
             .route("/api/account/fetch/discover", post(routes::fetch::discover))
             .route("/api/account/fetch/provider", post(routes::fetch::detect))

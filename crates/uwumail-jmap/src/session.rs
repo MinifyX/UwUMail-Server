@@ -66,6 +66,8 @@ pub const ASSIST: &str = "urn:uwumail:jmap:assist";
 pub const BACKUPS: &str = "urn:uwumail:jmap:backups";
 /// Our own extension: private notes about people (docs/jmap-prm.md).
 pub const PRM: &str = "urn:uwumail:jmap:prm";
+/// Approvals of AI assistants and their drafts (docs/jmap-mcp.md).
+pub const MCP: &str = "urn:uwumail:jmap:mcp";
 /// Our own extension: signatures per domain and the domains' company signatures
 /// (`SignatureSettings/get`, `SignatureSettings/set`, docs/jmap-signatures.md).
 pub const SIGNATURES: &str = "urn:uwumail:jmap:signatures";
@@ -363,6 +365,14 @@ pub async fn handle(State(jmap): State<Jmap>, client: Option<Extension<ClientInf
             crate::sharing::add_to_session(&mut document, &account, &shared);
             document["accounts"][ids::account(account.id)]["accountCapabilities"][MASKED] =
                 masked_capability(&jmap.inner.store, account.id).await;
+            // Approvals of AI assistants (docs/jmap-mcp.md), for every person with a mailbox.
+            if account.has_mailbox() && account.can_use_portal() {
+                let enabled = jmap.inner.store.mcp_allowed(&account).await.unwrap_or(false);
+                document["capabilities"][MCP] = json!({});
+                document["accounts"][ids::account(account.id)]["accountCapabilities"][MCP] =
+                    json!({ "enabled": enabled, "approvalTtlSecs": uwumail_store::MCP_APPROVAL_TTL_SECS });
+                document["primaryAccounts"][MCP] = json!(ids::account(account.id));
+            }
             let internal = match internal_domains(&jmap.inner.store, &account).await {
                 Ok(domains) => domains,
                 Err(err) => {

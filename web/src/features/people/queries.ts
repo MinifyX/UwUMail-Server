@@ -90,6 +90,8 @@ export interface PersonChanges {
   webmail?: boolean;
   /** May only send to addresses on this server's domains. */
   internalOnly?: boolean;
+  /** Takes AI assistants over MCP away from this account. */
+  mcpBlocked?: boolean;
 }
 
 /**

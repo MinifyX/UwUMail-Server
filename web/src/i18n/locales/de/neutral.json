@@ -96,7 +96,8 @@
       "people": "Konten",
       "queue": "Queue",
       "codes": "Codes"
-    }
+    },
+    "aiAccess": "KI-Zugriff"
   },
   "userMenu": {
     "open": "Kontomenü öffnen",
@@ -698,7 +699,11 @@
       "pairingTooMany": "UwUAuth lehnt weitere Versuche eine Weile ab. Warte kurz und versuche es erneut.",
       "pairingRefused": "UwUAuth hat die Kopplung abgelehnt: {{detail}}",
       "uwuauthUnreachable": "UwUAuth ist nicht erreichbar: {{detail}}",
-      "uwuauthAddress": "Diese Adresse kann nicht verwendet werden: {{detail}}"
+      "uwuauthAddress": "Diese Adresse kann nicht verwendet werden: {{detail}}",
+      "aiAccessOff": "Der KI-Zugriff ist für dieses Konto ausgeschaltet.",
+      "aiUnavailable": "KI-Assistenten gibt es auf diesem Server nicht.",
+      "notPending": "Das wurde schon entschieden oder ist abgelaufen.",
+      "tooManyConnections": "Du hast schon so viele KI-Verbindungen wie erlaubt. Trenn zuerst eine."
     }
   },
   "people": {
@@ -1062,7 +1067,10 @@
       "movePauseMailbox": "{{actor}} hat den Umzug von {{target}} pausiert",
       "moveRemoveMailbox": "{{actor}} hat {{target}} aus dem Umzug genommen",
       "moveUpload": "{{actor}} hat Kontakte oder Kalender für {{target}} hochgeladen",
-      "other": "{{actor}}: {{action}} {{target}}"
+      "other": "{{actor}}: {{action}} {{target}}",
+      "accountMcp": "{{actor}} hat den KI-Zugriff von {{target}} geändert",
+      "accountMcpDisconnect": "{{actor}} hat einen KI-Assistenten von {{target}} getrennt",
+      "serverMcp": "{{actor}} hat die Einstellungen für KI-Assistenten (MCP) geändert"
     },
     "details": {
       "adminOn": "ist jetzt Admin",
@@ -5285,6 +5293,274 @@
       "parcelsTitle": "Paketabfrage",
       "parcelsText": "Der Server kann DHL, UPS, FedEx und andere direkt nach dem Stand eines Pakets fragen, nur mit der Sendungsnummer. Sie ist aus, bis du sie einschaltest.",
       "parcelsOpen": "Zu den Einstellungen"
+    }
+  },
+  "ai": {
+    "pageTitle": "KI-Zugriff",
+    "intro": "Lass einen KI-Assistenten deiner Wahl, etwa Claude oder ChatGPT, mit deinen Mails, Kalendern und Kontakten arbeiten.",
+    "switch": {
+      "title": "KI-Assistenten",
+      "what": "Ein verbundener Assistent kann deine Mails durchsuchen und lesen, sortieren, Entwürfe schreiben und in Kalender und Kontakte schauen, so weit du es unten erlaubst.",
+      "limits": "Er sieht nie mehr als du im Webmail, und nichts in Ordnern, die du ausblendest, oder in Mails mit „Nicht für KI“.",
+      "yes": "Alles, was dein Postfach verlässt oder sich nicht zurücknehmen lässt, etwa eine Mail senden oder endgültig löschen, wartet hier auf dein Ja.",
+      "label": "KI-Assistenten erlauben",
+      "hint": "Aus beendet jede Verbindung sofort; sie kommen zurück, wenn du wieder einschaltest.",
+      "on": "KI-Assistenten sind erlaubt",
+      "off": "KI-Assistenten sind ausgeschaltet",
+      "unavailable": "Dieses Konto kann keine KI-Assistenten nutzen: Es hat kein eigenes Postfach.",
+      "serverOff": "Die Admins haben KI-Assistenten auf diesem Server noch nicht eingeschaltet.",
+      "blocked": "Die Admins haben KI-Assistenten für dein Konto ausgeschaltet."
+    },
+    "areas": {
+      "mail": "Mail",
+      "calendar": "Kalender",
+      "contacts": "Kontakte",
+      "rules": "Labels, Regeln und Abwesenheitsnotiz",
+      "prm": "Notizen zu Personen"
+    },
+    "scopes": {
+      "mail_read": "Mails lesen",
+      "mail_write": "Mails sortieren und Entwürfe schreiben",
+      "mail_send": "Senden anfragen",
+      "mail_delete": "Endgültiges Löschen anfragen",
+      "calendar_read": "Kalender lesen",
+      "calendar_write": "Eigene Termine ändern",
+      "calendar_invite": "Einladen anfragen",
+      "contacts_read": "Kontakte lesen",
+      "contacts_write": "Kontakte ändern",
+      "rules_read": "Labels und Regeln lesen",
+      "rules_write": "Labels und Regeln ändern",
+      "rules_vacation": "Abwesenheitsnotiz anfragen",
+      "prm_read": "Notizen zu Personen lesen",
+      "prm_write": "Notizen zu Personen ändern"
+    },
+    "scopeHints": {
+      "mail_read": "Ordner, Suche, Mails, Verläufe und Anhänge.",
+      "mail_write": "Entwürfe, Verschieben (auch in den Papierkorb), gelesen und markiert, Labels.",
+      "mail_send": "Einen Entwurf senden. Braucht immer dein Ja, außer alle Empfänger sind Leute, mit denen du schreibst.",
+      "mail_delete": "Mails endgültig löschen und den Papierkorb leeren. Braucht immer dein Ja.",
+      "calendar_read": "Kalender, Termine und frei/belegt.",
+      "calendar_write": "Eigene Termine ohne weitere Teilnehmende.",
+      "calendar_invite": "Einladen, antworten und absagen. Braucht dein Ja wie das Senden.",
+      "contacts_read": "Adressbücher und Kontaktsuche.",
+      "contacts_write": "Kontakte anlegen, ändern und löschen.",
+      "rules_read": "Labels, Mailregeln, Abwesenheitsnotiz und maskierte Adressen.",
+      "rules_write": "Labels, Mailregeln ohne Weiterleitung, maskierte Adressen.",
+      "rules_vacation": "Die Abwesenheitsnotiz setzen oder ändern. Braucht immer dein Ja.",
+      "prm_read": "Was du dir zu Leuten notiert hast, die du kennst.",
+      "prm_write": "Solche Notizen anlegen und ändern. Löschen braucht dein Ja."
+    },
+    "shared": {
+      "same": "Wie ich",
+      "read": "Nur lesen",
+      "off": "Aus"
+    },
+    "form": {
+      "name": "Name",
+      "nameHint": "Damit du später weißt, welches Werkzeug das ist, zum Beispiel n8n oder Open WebUI.",
+      "scopes": "Was es darf",
+      "noScopes": "Dein Konto hat kein Protokoll, das ein Assistent nutzen könnte.",
+      "readImplied": "Gebraucht von dem, was unten eingeschaltet ist.",
+      "askFirst": "Senden, endgültiges Löschen und die Abwesenheitsnotiz warten immer auf dein Ja.",
+      "folders": "Ordner, die es sieht",
+      "foldersHint": "Spam und Papierkorb sind anfangs ausgeblendet.",
+      "shared": "Geteilte Postfächer"
+    },
+    "connections": {
+      "title": "Verbindungen",
+      "intro_one": "Eine Verbindung endet von selbst nach {{days}} Tagen ohne Nutzung. Du kannst eine Verbindung haben.",
+      "intro_other": "Eine Verbindung endet von selbst nach {{days}} Tagen ohne Nutzung. Du kannst bis zu {{count}} Verbindungen haben.",
+      "none": "Kein Assistent ist verbunden.",
+      "new": "Neuer Token",
+      "newTitle": "Neuer Token für ein selbst betriebenes Werkzeug",
+      "editTitle": "{{name}} ändern",
+      "create": "Token erstellen",
+      "createdTitle": "Dein neuer Token",
+      "createdBody": "Das ist der Token für {{name}}. Kopier ihn jetzt: Er wird nur dieses eine Mal angezeigt.",
+      "createdHint": "Das Werkzeug schickt ihn bei jeder Anfrage als Authorization: Bearer. Er gilt nur für den KI-Zugriff, nie für Mail-Apps.",
+      "token": "Token",
+      "copy": "Token kopieren",
+      "saved": "Verbindung gespeichert",
+      "edit": "Bearbeiten",
+      "disconnect": "Trennen",
+      "disconnectTitle": "{{name}} trennen?",
+      "disconnectBody": "Der Assistent verliert sofort den Zugriff. Freigaben, auf die er noch wartet, verfallen.",
+      "disconnected": "{{name}} ist getrennt",
+      "kind": {
+        "token": "Token",
+        "oauth": "Angemeldet"
+      },
+      "clientName": "Nennt sich „{{name}}“ (eigene Angabe)",
+      "hiddenFolders": "Ausgeblendet: {{list}}",
+      "allFolders": "Sieht alle Ordner",
+      "sharedList": "Geteilte Postfächer: {{list}}",
+      "created": "Erstellt am {{date}}",
+      "lastUsed": "zuletzt genutzt {{time}}",
+      "neverUsed": "nie genutzt",
+      "endsOn": "endet am {{date}}"
+    },
+    "approvals": {
+      "title": "Wartet auf dich",
+      "none": "Nichts wartet auf dein Ja.",
+      "look": "Ansehen",
+      "details": "Details",
+      "expires": "Verfällt {{time}}.",
+      "showRecent_one": "Letzte 7 Tage zeigen ({{count}})",
+      "showRecent_other": "Letzte 7 Tage zeigen ({{count}})",
+      "hideRecent": "Letzte 7 Tage ausblenden",
+      "status": {
+        "pending": "Wartet",
+        "approved": "Erledigt",
+        "declined": "Abgelehnt",
+        "expired": "Verfallen",
+        "changed": "Inzwischen geändert",
+        "failed": "Fehlgeschlagen"
+      },
+      "kind": {
+        "send": "{{name}} möchte eine Mail senden",
+        "delete": "{{name}} möchte Mails endgültig löschen",
+        "emptyTrash": "{{name}} möchte den Papierkorb leeren",
+        "vacation": "{{name}} möchte die Abwesenheitsnotiz setzen",
+        "invite": "{{name}} möchte eine Einladung senden",
+        "respond": "{{name}} möchte auf eine Einladung antworten",
+        "cancel": "{{name}} möchte einen Termin absagen",
+        "prmDelete": "{{name}} möchte Notizen zu Personen löschen"
+      }
+    },
+    "approval": {
+      "pageTitle": "{{name}} bittet um dein Ja",
+      "intro": "Genau das wird passieren. Ohne dich passiert nichts.",
+      "asked": "Angefragt von {{name}} am {{time}}.",
+      "othersWrote": "Der Text unten kann von anderen oder vom Assistenten stammen. Er wird als reiner Text gezeigt.",
+      "send": "Senden",
+      "approve": "Zustimmen",
+      "reject": "Ablehnen",
+      "undoWindow": "Die Mail geht mit deinem gewohnten Rückholfenster raus.",
+      "outcome": "Das hat nicht geklappt: {{code}}",
+      "from": "Von",
+      "to": "An",
+      "cc": "Cc",
+      "bcc": "Bcc",
+      "subject": "Betreff",
+      "noSubject": "(keiner)",
+      "text": "Text",
+      "attachments": "Anhänge",
+      "unnamed": "(ohne Namen)",
+      "known": "bekannt",
+      "unknown": "neu",
+      "sendAs": {
+        "shared": "als geteiltes Postfach",
+        "alias": "als Adresse von jemand anderem",
+        "masked": "als maskierte Adresse"
+      },
+      "count": "Mails",
+      "emails": "Wird gelöscht",
+      "noEmails": "Keine aufgeführt",
+      "vacationState": "Abwesenheitsnotiz",
+      "vacationOn": "An",
+      "vacationOff": "Aus",
+      "fromDate": "Ab",
+      "toDate": "Bis",
+      "title": "Termin",
+      "start": "Beginnt",
+      "attendees": "Teilnehmende",
+      "participation": "Antwort",
+      "answer": {
+        "accepted": "Zusagen",
+        "declined": "Absagen",
+        "tentative": "Vielleicht"
+      },
+      "note": "Notiz",
+      "entries": "Zu löschende Notizen",
+      "result": {
+        "approved": "Erledigt",
+        "declined": "Abgelehnt",
+        "changed": "Es hat sich seit der Anfrage geändert, also ist nichts passiert",
+        "failed": "Das hat nicht geklappt",
+        "expired": "Es ist verfallen",
+        "pending": "Wartet noch"
+      }
+    },
+    "activity": {
+      "title": "Aktivität",
+      "intro": "Jeder Aufruf eines Assistenten der letzten 90 Tage: welches Werkzeug, welche IDs, wie es ausging. Nie Betreffs, Texte oder Suchwörter. Änderungen lassen sich 7 Tage lang rückgängig machen.",
+      "none": "Noch keine Aktivität.",
+      "connection": "Verbindung",
+      "allConnections": "Alle Verbindungen",
+      "conversation": "Unterhaltung vom {{time}}",
+      "ids_one": "{{count}} Eintrag",
+      "ids_other": "{{count}} Einträge",
+      "result": {
+        "ok": "erledigt",
+        "pending": "wartet auf dein Ja",
+        "error": "fehlgeschlagen: {{code}}"
+      },
+      "locked": "gesperrt",
+      "undone": "rückgängig gemacht",
+      "undo": "Rückgängig",
+      "undoSession": "Diese Unterhaltung rückgängig machen",
+      "undoSessionConfirm": "Alles aus dieser Unterhaltung rückgängig machen, was noch geht?",
+      "sessionUndone_one": "{{count}} Änderung rückgängig gemacht",
+      "sessionUndone_other": "{{count}} Änderungen rückgängig gemacht",
+      "sessionPartly_one": "{{count}} Änderung rückgängig gemacht, {{left}} in Ruhe gelassen",
+      "sessionPartly_other": "{{count}} Änderungen rückgängig gemacht, {{left}} in Ruhe gelassen",
+      "undoResult": {
+        "undone": "Rückgängig gemacht",
+        "changed": "In Ruhe gelassen: Es wurde inzwischen geändert",
+        "gone": "In Ruhe gelassen: Es gibt es nicht mehr",
+        "not_undoable": "Das lässt sich nicht rückgängig machen",
+        "expired": "Zu alt zum Rückgängigmachen",
+        "already_undone": "Schon rückgängig gemacht",
+        "other": "Ließ sich nicht rückgängig machen"
+      }
+    },
+    "connect": {
+      "title": "So verbindest du",
+      "address": "Adresse",
+      "tokenTitle": "Jedes Werkzeug mit Token",
+      "tokenSteps": "Erstell unter Verbindungen einen Token und gib dem Werkzeug die Adresse oben und diesen Header:",
+      "claudeCodeTitle": "Claude Code",
+      "claudeCodeSteps": "Erstell einen Token und führ dann im Terminal aus:",
+      "desktopTitle": "Claude Desktop",
+      "desktopSteps": "Erstell einen Token, öffne Einstellungen → Entwickler → Konfiguration bearbeiten und ergänze:",
+      "webTitle": "claude.ai und ChatGPT",
+      "webSteps": "Diese verbinden sich mit einer Anmeldung im Browser, die dieser Server noch nicht anbietet. Bis dahin nimm ein Werkzeug, das einen Token annimmt."
+    },
+    "admin": {
+      "title": "KI-Assistenten (MCP)",
+      "intro": "Leute können einen KI-Assistenten ihrer Wahl mit ihrem Postfach arbeiten lassen. Jede Person schaltet es für sich selbst ein; aus hier beendet jede Verbindung sofort.",
+      "enabled": "KI-Assistenten auf diesem Server erlauben",
+      "enabledHint": "Aus antwortet unter /mcp mit 404. Verbindungen bleiben erhalten und funktionieren wieder, sobald es an ist.",
+      "range": "{{min}} bis {{max}}",
+      "reset": "Zurücksetzen",
+      "limits": {
+        "callsPerMinute": "Aufrufe pro Verbindung und Minute",
+        "maxSearchHits": "Treffer pro Suche",
+        "maxChars": "Zeichen pro Antwort",
+        "imagePixels": "Bildgröße (Pixel)",
+        "imageBytes": "Bildgröße (KB)",
+        "fileBytes": "Dateigröße (MB)",
+        "maxIdsPerCall": "Mails pro ändernden Aufruf",
+        "approvalsPerDay": "Freigaben pro Person und Tag",
+        "approvalsWaiting": "Wartende Freigaben pro Verbindung",
+        "maxConnections": "Verbindungen pro Person",
+        "sessionIdleMinutes": "Sitzung endet nach Minuten ohne Nutzung",
+        "connectionIdleDays": "Verbindung endet nach Tagen ohne Nutzung"
+      }
+    },
+    "person": {
+      "title": "KI-Assistenten",
+      "switch": "Darf KI-Assistenten nutzen",
+      "serverOff": "KI-Assistenten sind für den ganzen Server aus.",
+      "personOn": "Von der Person eingeschaltet.",
+      "personOff": "Die Person hat sie nicht eingeschaltet.",
+      "allowed": "KI-Assistenten wieder erlaubt",
+      "blocked": "KI-Assistenten für dieses Konto ausgeschaltet",
+      "calls_one": "{{total}} Aufruf in den letzten 30 Tagen",
+      "calls_other": "{{total}} Aufrufe in den letzten 30 Tagen",
+      "callsPerDay": "Aufrufe pro Tag",
+      "noActivity": "Was die Aufrufe waren, bleibt bei der Person.",
+      "disconnectBody": "Der Assistent verliert sofort den Zugriff. Die Person sieht ihn aus ihrer Liste verschwinden."
     }
   }
 }

@@ -96,7 +96,8 @@
       "people": "アカウント",
       "queue": "キュー",
       "codes": "コード"
-    }
+    },
+    "aiAccess": "AI アクセス"
   },
   "userMenu": {
     "open": "アカウントメニューを開く",
@@ -681,7 +682,11 @@
       "pairingTooMany": "UwUAuth がしばらく試行を拒否しています。少し待ってからもう一度お試しください。",
       "pairingRefused": "UwUAuth がペアリングを拒否しました: {{detail}}",
       "uwuauthUnreachable": "UwUAuth に接続できません: {{detail}}",
-      "uwuauthAddress": "このアドレスは使用できません: {{detail}}"
+      "uwuauthAddress": "このアドレスは使用できません: {{detail}}",
+      "aiAccessOff": "このアカウントでは AI アクセスがオフです。",
+      "aiUnavailable": "このサーバーでは AI アシスタントを使えません。",
+      "notPending": "すでに決定済みか、期限切れです。",
+      "tooManyConnections": "AI 接続が上限に達しています。先にどれかを切断してください。"
     }
   },
   "people": {
@@ -1040,7 +1045,10 @@
       "movePauseMailbox": "{{actor}} が {{target}} の移行を一時停止しました",
       "moveRemoveMailbox": "{{actor}} が {{target}} を移行から外しました",
       "moveUpload": "{{actor}} が {{target}} の連絡先またはカレンダーをアップロードしました",
-      "other": "{{actor}}：{{action}} {{target}}"
+      "other": "{{actor}}：{{action}} {{target}}",
+      "accountMcp": "{{actor}} が {{target}} の AI アクセスを変更しました",
+      "accountMcpDisconnect": "{{actor}} が {{target}} の AI アシスタントを切断しました",
+      "serverMcp": "{{actor}} が AI アシスタント (MCP) の設定を変更しました"
     },
     "details": {
       "adminOn": "管理者になりました",
@@ -5174,6 +5182,268 @@
       "parcelsTitle": "荷物の問い合わせ",
       "parcelsText": "サーバーは追跡番号だけで DHL、UPS、FedEx などに荷物の状況を直接問い合わせできます。オンにするまではオフのままです。",
       "parcelsOpen": "設定を開く"
+    }
+  },
+  "ai": {
+    "pageTitle": "AI アクセス",
+    "intro": "Claude や ChatGPT など、好きな AI アシスタントにメール・カレンダー・連絡先を扱わせることができます。",
+    "switch": {
+      "title": "AI アシスタント",
+      "what": "接続したアシスタントは、下で許可した範囲で、メールの検索・閲覧・整理、下書きの作成、カレンダーと連絡先の参照ができます。",
+      "limits": "Web メールであなたが見られる以上のものは見えません。隠したフォルダーや「AI に見せない」が付いたメールも見えません。",
+      "yes": "メールの送信や完全削除など、メールボックスの外に出るものや取り消せないものは、ここであなたの承認を待ちます。",
+      "label": "AI アシスタントを許可",
+      "hint": "オフにするとすべての接続がすぐに止まります。オンに戻すと再び使えます。",
+      "on": "AI アシスタントを許可しました",
+      "off": "AI アシスタントをオフにしました",
+      "unavailable": "このアカウントは自分のメールボックスを持たないため、AI アシスタントを使えません。",
+      "serverOff": "管理者がこのサーバーで AI アシスタントをまだオンにしていません。",
+      "blocked": "管理者があなたのアカウントの AI アシスタントをオフにしました。"
+    },
+    "areas": {
+      "mail": "メール",
+      "calendar": "カレンダー",
+      "contacts": "連絡先",
+      "rules": "ラベル・ルール・不在通知",
+      "prm": "人についてのメモ"
+    },
+    "scopes": {
+      "mail_read": "メールを読む",
+      "mail_write": "メールを整理し下書きを書く",
+      "mail_send": "送信を依頼する",
+      "mail_delete": "完全削除を依頼する",
+      "calendar_read": "カレンダーを読む",
+      "calendar_write": "自分の予定を変更する",
+      "calendar_invite": "招待を依頼する",
+      "contacts_read": "連絡先を読む",
+      "contacts_write": "連絡先を変更する",
+      "rules_read": "ラベルとルールを読む",
+      "rules_write": "ラベルとルールを変更する",
+      "rules_vacation": "不在通知の設定を依頼する",
+      "prm_read": "人についてのメモを読む",
+      "prm_write": "人についてのメモを変更する"
+    },
+    "scopeHints": {
+      "mail_read": "フォルダー、検索、メール、スレッド、添付ファイル。",
+      "mail_write": "下書き、移動 (ゴミ箱へも)、既読とフラグ、ラベル。",
+      "mail_send": "下書きを送信します。宛先が全員やり取りのある相手でない限り、常にあなたの承認が必要です。",
+      "mail_delete": "メールの完全削除とゴミ箱を空にすること。常にあなたの承認が必要です。",
+      "calendar_read": "カレンダー、予定、空き時間。",
+      "calendar_write": "ほかの参加者がいない自分の予定。",
+      "calendar_invite": "招待、返答、キャンセル。送信と同じく承認が必要です。",
+      "contacts_read": "アドレス帳と連絡先の検索。",
+      "contacts_write": "連絡先の作成・変更・削除。",
+      "rules_read": "ラベル、メールルール、不在通知、マスクアドレス。",
+      "rules_write": "ラベル、転送なしのメールルール、マスクアドレス。",
+      "rules_vacation": "不在通知の設定や変更。常にあなたの承認が必要です。",
+      "prm_read": "知り合いについてあなたが書き留めたこと。",
+      "prm_write": "そうしたメモの追加と変更。削除には承認が必要です。"
+    },
+    "shared": {
+      "same": "自分と同じ",
+      "read": "読み取りのみ",
+      "off": "オフ"
+    },
+    "form": {
+      "name": "名前",
+      "nameHint": "あとでどのツールかわかるように。例: n8n、Open WebUI。",
+      "scopes": "できること",
+      "noScopes": "アシスタントが使えるプロトコルがこのアカウントにはありません。",
+      "readImplied": "下でオンにしているものに必要です。",
+      "askFirst": "送信、完全削除、不在通知は常にあなたの承認を待ちます。",
+      "folders": "見えるフォルダー",
+      "foldersHint": "迷惑メールとゴミ箱は最初は隠れています。",
+      "shared": "共有メールボックス"
+    },
+    "connections": {
+      "title": "接続",
+      "intro_other": "接続は {{days}} 日間使われないと自動的に終わります。接続は最大 {{count}} 件まで持てます。",
+      "none": "接続しているアシスタントはありません。",
+      "new": "新しいトークン",
+      "newTitle": "セルフホストのツール用の新しいトークン",
+      "editTitle": "{{name}} を変更",
+      "create": "トークンを作成",
+      "createdTitle": "新しいトークン",
+      "createdBody": "これは {{name}} 用のトークンです。今すぐコピーしてください。表示されるのはこの一度だけです。",
+      "createdHint": "ツールはリクエストごとに Authorization: Bearer として送ります。AI アクセス専用で、メールアプリには使えません。",
+      "token": "トークン",
+      "copy": "トークンをコピー",
+      "saved": "接続を保存しました",
+      "edit": "編集",
+      "disconnect": "切断",
+      "disconnectTitle": "{{name}} を切断しますか？",
+      "disconnectBody": "アシスタントはすぐにアクセスを失います。待っている承認依頼は失効します。",
+      "disconnected": "{{name}} を切断しました",
+      "kind": {
+        "token": "トークン",
+        "oauth": "サインイン"
+      },
+      "clientName": "「{{name}}」と名乗っています (自己申告)",
+      "hiddenFolders": "非表示: {{list}}",
+      "allFolders": "すべてのフォルダーが見えます",
+      "sharedList": "共有メールボックス: {{list}}",
+      "created": "{{date}} に作成",
+      "lastUsed": "最終使用 {{time}}",
+      "neverUsed": "未使用",
+      "endsOn": "{{date}} に終了"
+    },
+    "approvals": {
+      "title": "あなたの承認待ち",
+      "none": "承認を待っているものはありません。",
+      "look": "見る",
+      "details": "詳細",
+      "expires": "{{time}} に失効します。",
+      "showRecent_other": "過去 7 日間を表示 ({{count}})",
+      "hideRecent": "過去 7 日間を隠す",
+      "status": {
+        "pending": "承認待ち",
+        "approved": "完了",
+        "declined": "却下",
+        "expired": "失効",
+        "changed": "その後変更あり",
+        "failed": "失敗"
+      },
+      "kind": {
+        "send": "{{name}} がメールを送信しようとしています",
+        "delete": "{{name}} がメールを完全に削除しようとしています",
+        "emptyTrash": "{{name}} がゴミ箱を空にしようとしています",
+        "vacation": "{{name}} が不在通知を設定しようとしています",
+        "invite": "{{name}} が招待を送ろうとしています",
+        "respond": "{{name}} が招待に返答しようとしています",
+        "cancel": "{{name}} が予定をキャンセルしようとしています",
+        "prmDelete": "{{name}} が人についてのメモを削除しようとしています"
+      }
+    },
+    "approval": {
+      "pageTitle": "{{name}} があなたの承認を求めています",
+      "intro": "実際に起きるのはこの内容です。あなたなしでは何も起きません。",
+      "asked": "{{name}} が {{time}} に依頼しました。",
+      "othersWrote": "以下のテキストはほかの人またはアシスタントが書いたものかもしれません。プレーンテキストとして表示しています。",
+      "send": "送信",
+      "approve": "承認",
+      "reject": "却下",
+      "undoWindow": "メールはいつもの取り消し猶予つきで送られます。",
+      "outcome": "うまくいきませんでした: {{code}}",
+      "from": "差出人",
+      "to": "宛先",
+      "cc": "Cc",
+      "bcc": "Bcc",
+      "subject": "件名",
+      "noSubject": "(なし)",
+      "text": "本文",
+      "attachments": "添付ファイル",
+      "unnamed": "(名前なし)",
+      "known": "既知",
+      "unknown": "新規",
+      "sendAs": {
+        "shared": "共有メールボックスとして",
+        "alias": "ほかの人のアドレスとして",
+        "masked": "マスクアドレスとして"
+      },
+      "count": "メール",
+      "emails": "削除されるもの",
+      "noEmails": "一覧なし",
+      "vacationState": "不在通知",
+      "vacationOn": "オン",
+      "vacationOff": "オフ",
+      "fromDate": "開始",
+      "toDate": "終了",
+      "title": "予定",
+      "start": "開始日時",
+      "attendees": "参加者",
+      "participation": "返答",
+      "answer": {
+        "accepted": "参加",
+        "declined": "不参加",
+        "tentative": "未定"
+      },
+      "note": "メモ",
+      "entries": "削除されるメモ",
+      "result": {
+        "approved": "完了しました",
+        "declined": "却下しました",
+        "changed": "依頼後に変更されたため、何も行いませんでした",
+        "failed": "うまくいきませんでした",
+        "expired": "失効しました",
+        "pending": "まだ承認待ちです"
+      }
+    },
+    "activity": {
+      "title": "アクティビティ",
+      "intro": "過去 90 日間のアシスタントの呼び出しすべて: どのツールか、どの ID か、結果はどうか。件名・本文・検索語は記録しません。変更は 7 日間取り消せます。",
+      "none": "まだアクティビティはありません。",
+      "connection": "接続",
+      "allConnections": "すべての接続",
+      "conversation": "{{time}} の会話",
+      "ids_other": "{{count}} 件",
+      "result": {
+        "ok": "完了",
+        "pending": "承認待ち",
+        "error": "失敗: {{code}}"
+      },
+      "locked": "ロック中",
+      "undone": "取り消し済み",
+      "undo": "取り消す",
+      "undoSession": "この会話を取り消す",
+      "undoSessionConfirm": "この会話でまだ取り消せるものをすべて取り消しますか？",
+      "sessionUndone_other": "{{count}} 件の変更を取り消しました",
+      "sessionPartly_other": "{{count}} 件の変更を取り消し、{{left}} 件はそのままにしました",
+      "undoResult": {
+        "undone": "取り消しました",
+        "changed": "そのままにしました: その後変更されています",
+        "gone": "そのままにしました: もう存在しません",
+        "not_undoable": "これは取り消せません",
+        "expired": "古すぎて取り消せません",
+        "already_undone": "すでに取り消し済みです",
+        "other": "取り消せませんでした"
+      }
+    },
+    "connect": {
+      "title": "接続方法",
+      "address": "アドレス",
+      "tokenTitle": "トークンを使えるツール",
+      "tokenSteps": "「接続」でトークンを作成し、上のアドレスと次のヘッダーをツールに設定します:",
+      "claudeCodeTitle": "Claude Code",
+      "claudeCodeSteps": "トークンを作成し、ターミナルで次を実行します:",
+      "desktopTitle": "Claude Desktop",
+      "desktopSteps": "トークンを作成し、設定 → 開発者 → 構成を編集 を開いて次を追加します:",
+      "webTitle": "claude.ai と ChatGPT",
+      "webSteps": "これらはブラウザーでのサインインで接続しますが、このサーバーはまだ対応していません。それまではトークンを使えるツールをお使いください。"
+    },
+    "admin": {
+      "title": "AI アシスタント (MCP)",
+      "intro": "各ユーザーは好きな AI アシスタントに自分のメールボックスを扱わせることができます。オンにするのは各自です。ここでオフにするとすべての接続がすぐに止まります。",
+      "enabled": "このサーバーで AI アシスタントを許可",
+      "enabledHint": "オフのとき /mcp は 404 を返します。接続は保持され、オンに戻すと再び使えます。",
+      "range": "{{min}}〜{{max}}",
+      "reset": "元に戻す",
+      "limits": {
+        "callsPerMinute": "接続ごと・1 分あたりの呼び出し",
+        "maxSearchHits": "検索 1 回あたりのヒット数",
+        "maxChars": "応答 1 回あたりの文字数",
+        "imagePixels": "画像サイズ (ピクセル)",
+        "imageBytes": "画像サイズ (KB)",
+        "fileBytes": "ファイルサイズ (MB)",
+        "maxIdsPerCall": "変更する呼び出し 1 回あたりのメール数",
+        "approvalsPerDay": "1 人 1 日あたりの承認依頼",
+        "approvalsWaiting": "接続ごとの承認待ちの数",
+        "maxConnections": "1 人あたりの接続数",
+        "sessionIdleMinutes": "未使用で終わるまでの分 (セッション)",
+        "connectionIdleDays": "未使用で終わるまでの日数 (接続)"
+      }
+    },
+    "person": {
+      "title": "AI アシスタント",
+      "switch": "AI アシスタントを使える",
+      "serverOff": "サーバー全体で AI アシスタントがオフです。",
+      "personOn": "本人がオンにしています。",
+      "personOff": "本人はオンにしていません。",
+      "allowed": "AI アシスタントを再び許可しました",
+      "blocked": "このアカウントの AI アシスタントをオフにしました",
+      "calls_other": "過去 30 日間の呼び出し {{total}} 回",
+      "callsPerDay": "1 日ごとの呼び出し",
+      "noActivity": "呼び出しの内容は本人にしか見えません。",
+      "disconnectBody": "アシスタントはすぐにアクセスを失います。本人の一覧からも消えます。"
     }
   }
 }

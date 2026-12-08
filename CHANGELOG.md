@@ -3,6 +3,40 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.42.0
+
+- MCP: AI assistants (Claude, ChatGPT, local agents) can work with a person's mail, calendars,
+  contacts, rules and people's notes over the Model Context Protocol at `/mcp` (Streamable HTTP,
+  2025-11-25; see `docs/mcp.md`). Off until the admin and the person switch it on; sign-in with
+  `uwu_mcp_` tokens made on the new *AI access* page. OAuth sign-in is not built yet.
+- MCP: the assistant only sees the folders chosen per connection (Junk and Trash hidden by
+  default), never mail labelled *Not for AI* or anything in its thread, and shared mailboxes only
+  as set per connection.
+- MCP: mail text reaches the assistant as fenced data with trust facts (known sender,
+  DMARC/SPF/DKIM, spam score); hidden HTML text is removed. Reading mail from a stranger locks
+  writing for the session until the person says yes in the client.
+- MCP: sending to people not written with before, deleting for good, emptying the Trash, the
+  vacation reply, invitations and deleting people's notes wait for the person's yes in the
+  client, the webmail, the app or by push (approvals expire after 24 hours). Drafts the assistant
+  writes carry `$aiDraft`.
+- MCP: activity log without content, undo for 7 days (portal and `undo_action`), resources with
+  subscriptions and prompts in the person's language.
+- JMAP: `McpApproval/get`, `/query`, `/changes` and `/set` and the push type
+  `McpApprovalRequest` (`docs/jmap-mcp.md`).
+- Portal: *My account → AI access* with connections, scopes, folders, shared mailboxes,
+  approvals, activity and undo; admin switch and limits.
+- Webmail 0.37.1: approvals of AI assistants (banner, list, detail, push notifications), with every
+  change of a changed event shown; the "Written by" note on AI drafts, and the *Not for AI* label.
+
+### Security
+
+- A security review of the MCP endpoint before the release found 14 issues (5 medium, 7 low,
+  2 informational); all are fixed except two limits that are written down
+  (`docs/security-audit-0.42.0.md`).
+- serde_json 1.0.157 (from 1.0.151) for RUSTSEC-2026-0649 (a `RawValue` read from a map skipped
+  JSON validation) and RUSTSEC-2026-0650 (parsing untrusted JSON could overflow the stack); this
+  covers every JSON the server parses from outside, `/mcp` included.
+
 ## 0.41.1
 
 First published release of 0.41: the 0.41.0 tag never produced a release, because the image scan stopped it before anything was pushed. Everything listed under 0.41.0 ships here.

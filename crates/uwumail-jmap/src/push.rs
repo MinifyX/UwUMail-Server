@@ -93,6 +93,7 @@ const TYPES: &[&str] = &[
     "AssistLabel",
     "Shipment",
     "ContactEntry",
+    "McpApproval",
 ];
 
 #[derive(Deserialize)]
@@ -169,7 +170,7 @@ pub(crate) fn all_types() -> Vec<String> {
     TYPES
         .iter()
         .map(|t| t.to_string())
-        .chain(["EmailDelivery", "CalendarAlert", "VerificationCode"].map(str::to_owned))
+        .chain(["EmailDelivery", "CalendarAlert", "VerificationCode", "McpApprovalRequest"].map(str::to_owned))
         .collect()
 }
 

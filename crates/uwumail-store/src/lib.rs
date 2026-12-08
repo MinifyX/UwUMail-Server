@@ -53,6 +53,7 @@ mod limiter;
 mod mail;
 mod masked;
 mod masked_domains;
+mod mcp;
 mod microsoft;
 mod migration_jobs;
 pub mod mime_limits;
@@ -185,6 +186,12 @@ pub use mail::{
 pub use masked::{MASKED_PENDING_SECS, MaskedAddress, MaskedDelivery, MaskedState, MaskedUpdate, NewMaskedAddress};
 pub use masked_domains::{
     AccountMaskedPolicy, DomainKind, DomainMaskedPolicy, EffectiveMaskedPolicy, KindBlockers, KindChange, MaskedMode,
+};
+pub use mcp::{
+    AI_DRAFT_KEYWORD, CreatedMcpToken, MCP_ACTIVITY_RETENTION_SECS, MCP_APP_PASSWORD_SCOPE, MCP_APPROVAL_TTL_SECS,
+    MCP_CONNECTION_NAME_CHARS, MCP_TOKEN_PREFIX, MCP_UNDO_SECS, McpAccountSwitches, McpActivity, McpApproval,
+    McpConnection, McpConnectionUpdate, McpDayCount, McpFolders, McpPolicy, NOT_FOR_AI_KEYWORD, NewMcpActivity,
+    NewMcpApproval, NewMcpConnection, SharedAccess, is_mcp_token,
 };
 pub use microsoft::{MICROSOFT_RESOLVE_AFTER_SECS, MicrosoftIssue, MicrosoftRefusal};
 pub use migration_jobs::{

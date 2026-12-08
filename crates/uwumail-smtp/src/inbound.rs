@@ -2339,6 +2339,13 @@ pub(crate) async fn receive(
                 // The person's own labels, put on in the background by the AI assistant when they asked
                 // for it. Never for Junk, and never in the way of the delivery.
                 if !junk && kept {
+                    // Authenticated mail from an address: half of what makes it known to AI
+                    // assistants (docs/mcp.md).
+                    if let Some(address) = verified_from.as_deref()
+                        && let Err(err) = ctx.store.note_authenticated_from(account_id, address).await
+                    {
+                        tracing::warn!(%err, "noting an authenticated sender failed");
+                    }
                     labels::log(&ctx, account_id, &email_ids, &labeled).await;
                     queue_for_labels(&ctx, account_id, &email_ids).await;
                     let allowed = matches!(decision, Decision::Allow(_));

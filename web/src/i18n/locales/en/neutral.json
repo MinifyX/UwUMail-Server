@@ -96,7 +96,8 @@
       "people": "Accounts",
       "queue": "Queue",
       "codes": "Codes"
-    }
+    },
+    "aiAccess": "AI access"
   },
   "userMenu": {
     "open": "Open account menu",
@@ -698,7 +699,11 @@
       "pairingTooMany": "UwUAuth refuses more tries for a while. Wait a moment and try again.",
       "pairingRefused": "UwUAuth refused the pairing: {{detail}}",
       "uwuauthUnreachable": "UwUAuth could not be reached: {{detail}}",
-      "uwuauthAddress": "This address cannot be used: {{detail}}"
+      "uwuauthAddress": "This address cannot be used: {{detail}}",
+      "aiAccessOff": "AI access is switched off for this account.",
+      "aiUnavailable": "AI assistants are not available on this server.",
+      "notPending": "This has been decided already or has lapsed.",
+      "tooManyConnections": "You have as many AI connections as allowed. Disconnect one first."
     }
   },
   "people": {
@@ -1062,7 +1067,10 @@
       "movePauseMailbox": "{{actor}} paused the move of {{target}}",
       "moveRemoveMailbox": "{{actor}} took {{target}} out of its move",
       "moveUpload": "{{actor}} uploaded contacts or calendars for {{target}}",
-      "other": "{{actor}}: {{action}} {{target}}"
+      "other": "{{actor}}: {{action}} {{target}}",
+      "accountMcp": "{{actor}} changed AI access of {{target}}",
+      "accountMcpDisconnect": "{{actor}} disconnected an AI assistant of {{target}}",
+      "serverMcp": "{{actor}} changed the settings for AI assistants (MCP)"
     },
     "details": {
       "adminOn": "is now an admin",
@@ -5285,6 +5293,274 @@
       "parcelsTitle": "Parcel lookup",
       "parcelsText": "The server can ask DHL, UPS, FedEx and others directly how a parcel is doing, with only the tracking number. It stays off until you switch it on.",
       "parcelsOpen": "Open settings"
+    }
+  },
+  "ai": {
+    "pageTitle": "AI access",
+    "intro": "Let an AI assistant of your choice, such as Claude or ChatGPT, work with your mail, calendars and contacts.",
+    "switch": {
+      "title": "AI assistants",
+      "what": "An assistant you connect can search and read your mail, sort it, write drafts and look at your calendars and contacts, as far as you allow it below.",
+      "limits": "It never sees more than you do in the webmail, and nothing in folders you hide or in mail marked Not for AI.",
+      "yes": "Anything that leaves your mailbox or can't be taken back, such as sending a mail or deleting for good, waits for your yes here.",
+      "label": "Allow AI assistants",
+      "hint": "Off ends every connection at once; they come back when you switch it on again.",
+      "on": "AI assistants are allowed",
+      "off": "AI assistants are switched off",
+      "unavailable": "This account can't use AI assistants: it has no mailbox of its own.",
+      "serverOff": "The admins have not switched AI assistants on for this server yet.",
+      "blocked": "The admins have switched AI assistants off for your account."
+    },
+    "areas": {
+      "mail": "Mail",
+      "calendar": "Calendars",
+      "contacts": "Contacts",
+      "rules": "Labels, rules and vacation reply",
+      "prm": "Notes about people"
+    },
+    "scopes": {
+      "mail_read": "Read mail",
+      "mail_write": "Sort mail and write drafts",
+      "mail_send": "Ask to send",
+      "mail_delete": "Ask to delete for good",
+      "calendar_read": "Read calendars",
+      "calendar_write": "Change own events",
+      "calendar_invite": "Ask to invite",
+      "contacts_read": "Read contacts",
+      "contacts_write": "Change contacts",
+      "rules_read": "Read labels and rules",
+      "rules_write": "Change labels and rules",
+      "rules_vacation": "Ask to set the vacation reply",
+      "prm_read": "Read notes about people",
+      "prm_write": "Change notes about people"
+    },
+    "scopeHints": {
+      "mail_read": "Folders, search, mails, threads and attachments.",
+      "mail_write": "Drafts, moving (also to Trash), read and flagged, labels.",
+      "mail_send": "Sending a draft. Always needs your yes, unless every recipient is someone you write with.",
+      "mail_delete": "Deleting mail for good and emptying Trash. Always needs your yes.",
+      "calendar_read": "Calendars, events and free/busy.",
+      "calendar_write": "Your own events without other attendees.",
+      "calendar_invite": "Inviting people, answering and cancelling. Needs your yes like sending.",
+      "contacts_read": "Address books and contact search.",
+      "contacts_write": "Making, changing and deleting contacts.",
+      "rules_read": "Labels, mail rules, the vacation reply and masked addresses.",
+      "rules_write": "Labels, mail rules without forwarding, masked addresses.",
+      "rules_vacation": "Setting or changing the vacation reply. Always needs your yes.",
+      "prm_read": "What you noted about the people you know.",
+      "prm_write": "Adding and changing such notes. Deleting needs your yes."
+    },
+    "shared": {
+      "same": "Same as me",
+      "read": "Read only",
+      "off": "Off"
+    },
+    "form": {
+      "name": "Name",
+      "nameHint": "So you know later which tool this is, for example n8n or Open WebUI.",
+      "scopes": "What it may do",
+      "noScopes": "Your account has no protocol an assistant could use.",
+      "readImplied": "Needed by what is switched on below.",
+      "askFirst": "Sending, deleting for good and the vacation reply always wait for your yes.",
+      "folders": "Folders it sees",
+      "foldersHint": "Junk and Trash are hidden at first.",
+      "shared": "Shared mailboxes"
+    },
+    "connections": {
+      "title": "Connections",
+      "intro_one": "A connection ends by itself after {{days}} days without use. You can have one connection.",
+      "intro_other": "A connection ends by itself after {{days}} days without use. You can have up to {{count}} connections.",
+      "none": "No assistant is connected.",
+      "new": "New token",
+      "newTitle": "New token for a self-hosted tool",
+      "editTitle": "Change {{name}}",
+      "create": "Create token",
+      "createdTitle": "Your new token",
+      "createdBody": "This is the token for {{name}}. Copy it now: it is shown only this once.",
+      "createdHint": "The tool sends it as Authorization: Bearer with every request. It works only for AI access, never for mail apps.",
+      "token": "Token",
+      "copy": "Copy token",
+      "saved": "Connection saved",
+      "edit": "Edit",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect {{name}}?",
+      "disconnectBody": "The assistant loses access at once. Approvals it is still waiting for lapse.",
+      "disconnected": "{{name}} is disconnected",
+      "kind": {
+        "token": "Token",
+        "oauth": "Signed in"
+      },
+      "clientName": "Calls itself “{{name}}” (its own claim)",
+      "hiddenFolders": "Hidden: {{list}}",
+      "allFolders": "Sees every folder",
+      "sharedList": "Shared mailboxes: {{list}}",
+      "created": "Created {{date}}",
+      "lastUsed": "last used {{time}}",
+      "neverUsed": "never used",
+      "endsOn": "ends on {{date}}"
+    },
+    "approvals": {
+      "title": "Waiting for you",
+      "none": "Nothing is waiting for your yes.",
+      "look": "Look",
+      "details": "Details",
+      "expires": "Lapses {{time}}.",
+      "showRecent_one": "Show the last 7 days ({{count}})",
+      "showRecent_other": "Show the last 7 days ({{count}})",
+      "hideRecent": "Hide the last 7 days",
+      "status": {
+        "pending": "Waiting",
+        "approved": "Done",
+        "declined": "Rejected",
+        "expired": "Lapsed",
+        "changed": "Changed since",
+        "failed": "Failed"
+      },
+      "kind": {
+        "send": "{{name}} wants to send a mail",
+        "delete": "{{name}} wants to delete mail for good",
+        "emptyTrash": "{{name}} wants to empty Trash",
+        "vacation": "{{name}} wants to set the vacation reply",
+        "invite": "{{name}} wants to send an invitation",
+        "respond": "{{name}} wants to answer an invitation",
+        "cancel": "{{name}} wants to cancel an event",
+        "prmDelete": "{{name}} wants to delete notes about people"
+      }
+    },
+    "approval": {
+      "pageTitle": "{{name}} asks for your yes",
+      "intro": "This is exactly what will happen. Nothing happens without you.",
+      "asked": "Asked by {{name}} on {{time}}.",
+      "othersWrote": "Text below may have been written by others or by the assistant. It is shown as plain text.",
+      "send": "Send",
+      "approve": "Approve",
+      "reject": "Reject",
+      "undoWindow": "The mail goes out with your usual undo window.",
+      "outcome": "It did not work: {{code}}",
+      "from": "From",
+      "to": "To",
+      "cc": "Cc",
+      "bcc": "Bcc",
+      "subject": "Subject",
+      "noSubject": "(none)",
+      "text": "Text",
+      "attachments": "Attachments",
+      "unnamed": "(no name)",
+      "known": "known",
+      "unknown": "new",
+      "sendAs": {
+        "shared": "as a shared mailbox",
+        "alias": "as someone else's address",
+        "masked": "as a masked address"
+      },
+      "count": "Mails",
+      "emails": "To be deleted",
+      "noEmails": "None listed",
+      "vacationState": "Vacation reply",
+      "vacationOn": "On",
+      "vacationOff": "Off",
+      "fromDate": "From",
+      "toDate": "Until",
+      "title": "Event",
+      "start": "Starts",
+      "attendees": "Attendees",
+      "participation": "Answer",
+      "answer": {
+        "accepted": "Accept",
+        "declined": "Decline",
+        "tentative": "Maybe"
+      },
+      "note": "Note",
+      "entries": "Notes to be deleted",
+      "result": {
+        "approved": "Done",
+        "declined": "Rejected",
+        "changed": "It changed since it was asked for, so nothing happened",
+        "failed": "It did not work",
+        "expired": "It lapsed",
+        "pending": "Still waiting"
+      }
+    },
+    "activity": {
+      "title": "Activity",
+      "intro": "Every call of an assistant over the last 90 days: which tool, which ids, how it went. Never subjects, text or search words. Changes can be undone for 7 days.",
+      "none": "No activity yet.",
+      "connection": "Connection",
+      "allConnections": "All connections",
+      "conversation": "conversation of {{time}}",
+      "ids_one": "{{count}} item",
+      "ids_other": "{{count}} items",
+      "result": {
+        "ok": "done",
+        "pending": "waiting for your yes",
+        "error": "failed: {{code}}"
+      },
+      "locked": "locked",
+      "undone": "undone",
+      "undo": "Undo",
+      "undoSession": "Undo this conversation",
+      "undoSessionConfirm": "Undo everything of this conversation that can still be undone?",
+      "sessionUndone_one": "{{count}} change undone",
+      "sessionUndone_other": "{{count}} changes undone",
+      "sessionPartly_one": "{{count}} change undone, {{left}} left alone",
+      "sessionPartly_other": "{{count}} changes undone, {{left}} left alone",
+      "undoResult": {
+        "undone": "Undone",
+        "changed": "Left alone: it was changed since",
+        "gone": "Left alone: it no longer exists",
+        "not_undoable": "This can't be undone",
+        "expired": "Too old to undo",
+        "already_undone": "Undone already",
+        "other": "Could not be undone"
+      }
+    },
+    "connect": {
+      "title": "How to connect",
+      "address": "Address",
+      "tokenTitle": "Any tool with a token",
+      "tokenSteps": "Create a token under Connections, then give the tool the address above and this header:",
+      "claudeCodeTitle": "Claude Code",
+      "claudeCodeSteps": "Create a token, then run in a terminal:",
+      "desktopTitle": "Claude Desktop",
+      "desktopSteps": "Create a token, open Settings → Developer → Edit config and add:",
+      "webTitle": "claude.ai and ChatGPT",
+      "webSteps": "These connect with a sign-in in the browser, which this server does not offer yet. Until then, use a tool that takes a token."
+    },
+    "admin": {
+      "title": "AI assistants (MCP)",
+      "intro": "People can let an AI assistant of their choice work with their mailbox. Each person switches it on for themselves; off here ends every connection at once.",
+      "enabled": "Allow AI assistants on this server",
+      "enabledHint": "Off answers 404 at /mcp. Connections are kept and work again when it is back on.",
+      "range": "{{min}} to {{max}}",
+      "reset": "Reset",
+      "limits": {
+        "callsPerMinute": "Calls per connection and minute",
+        "maxSearchHits": "Hits per search",
+        "maxChars": "Characters per answer",
+        "imagePixels": "Picture size (pixels)",
+        "imageBytes": "Picture size (KB)",
+        "fileBytes": "File size (MB)",
+        "maxIdsPerCall": "Mails per changing call",
+        "approvalsPerDay": "Approvals per person and day",
+        "approvalsWaiting": "Approvals waiting per connection",
+        "maxConnections": "Connections per person",
+        "sessionIdleMinutes": "Session ends after minutes without use",
+        "connectionIdleDays": "Connection ends after days without use"
+      }
+    },
+    "person": {
+      "title": "AI assistants",
+      "switch": "May use AI assistants",
+      "serverOff": "AI assistants are off for the whole server.",
+      "personOn": "Switched on by the person.",
+      "personOff": "The person has not switched them on.",
+      "allowed": "AI assistants allowed again",
+      "blocked": "AI assistants switched off for this account",
+      "calls_one": "{{total}} call in the last 30 days",
+      "calls_other": "{{total}} calls in the last 30 days",
+      "callsPerDay": "Calls per day",
+      "noActivity": "What the calls were stays with the person.",
+      "disconnectBody": "The assistant loses access at once. The person sees it gone from their list."
     }
   }
 }

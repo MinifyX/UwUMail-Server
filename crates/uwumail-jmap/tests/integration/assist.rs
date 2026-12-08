@@ -430,7 +430,7 @@ async fn base_labels_are_switched_one_by_one_and_overlaps_are_told() {
     let account = server.account_id(login).await;
     let responses = server.api_using(login, &USING, json!([["AssistLabel/get", { "accountId": account }, "g"]])).await;
     let list = args(&responses, 0, "AssistLabel/get")["list"].as_array().unwrap().clone();
-    assert_eq!(list.len(), 8);
+    assert_eq!(list.len(), 9, "eight base labels and Not for AI");
     let find = |base: &str| list.iter().find(|label| label["base"] == base).unwrap().clone();
     let invoice = find("invoice");
     let personal = find("personal")["id"].as_str().unwrap().to_owned();
@@ -579,8 +579,8 @@ async fn labels_work_without_a_provider_and_carry_their_counts() {
     // "Rechnungen" became the base label for invoices, whose detector it then needs no more.
     assert_eq!(label["base"], "invoice");
     let bases: Vec<&str> = got["list"].as_array().unwrap().iter().filter_map(|label| label["base"].as_str()).collect();
-    assert_eq!(bases.len(), 8, "{got}");
-    assert_eq!(got["list"].as_array().unwrap().len(), 8);
+    assert_eq!(bases.len(), 9, "{got}");
+    assert_eq!(got["list"].as_array().unwrap().len(), 9);
     assert_eq!(
         label["rules"],
         json!({ "match": "any", "conditions": [{ "field": "from", "value": "@stadtwerke.example" }] })

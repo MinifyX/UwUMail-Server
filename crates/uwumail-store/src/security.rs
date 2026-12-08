@@ -577,7 +577,7 @@ impl Store {
     pub async fn app_passwords(&self, account_id: i64) -> Result<Vec<AppPassword>> {
         self.read(move |conn| {
             let mut stmt = conn.prepare(&format!(
-                "SELECT {APP_PASSWORD_COLUMNS} FROM app_passwords WHERE account_id = ?1 ORDER BY created_at DESC, id DESC"
+                "SELECT {APP_PASSWORD_COLUMNS} FROM app_passwords WHERE account_id = ?1 AND scopes != 'mcp' ORDER BY created_at DESC, id DESC"
             ))?;
             let rows = stmt.query_map([account_id], app_password_from_row)?.collect::<Result<Vec<_>, _>>()?;
             Ok(rows)
@@ -692,9 +692,12 @@ impl Store {
 
     pub async fn revoke_app_password(&self, account_id: i64, id: i64) -> Result<AppPassword> {
         self.write(move |tx| {
+            // A token of an AI connection is ended with its connection (docs/mcp.md).
             let found = tx
                 .query_row(
-                    &format!("SELECT {APP_PASSWORD_COLUMNS} FROM app_passwords WHERE id = ?1 AND account_id = ?2"),
+                    &format!(
+                        "SELECT {APP_PASSWORD_COLUMNS} FROM app_passwords WHERE id = ?1 AND account_id = ?2 AND scopes != 'mcp'"
+                    ),
                     params![id, account_id],
                     app_password_from_row,
                 )

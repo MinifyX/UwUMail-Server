@@ -13,6 +13,7 @@ uwumail-assist.workspace = true
 uwumail-backup.workspace = true
 uwumail-dav.workspace = true
 uwumail-jmap.workspace = true
+uwumail-mcp.workspace = true
 uwumail-smtp.workspace = true
 uwumail-store.workspace = true
 

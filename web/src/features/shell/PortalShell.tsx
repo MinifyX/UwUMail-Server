@@ -169,6 +169,7 @@ function useNavigation(session: Session) {
       items: [
         { to: "/account/calendars", label: t("nav.calendars"), icon: ICONS.calendar },
         { to: "/account/assist", label: t("nav.assist"), icon: ICONS.ai },
+        { to: "/account/ai", label: t("nav.aiAccess"), icon: ICONS.bot, newSince: "0.42.0" },
       ],
     },
   ].map((group) => ({ ...group, items: group.items.map(withTag) }));

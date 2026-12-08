@@ -126,18 +126,19 @@ UwUMail Server. The public specification follows once it is finished and tested.
 - [ ] UwUMail Server as the first implementation, talking to other servers that speak it
 - [ ] Public documentation, so anyone can build it into their own server
 
-## AI assistants over MCP 🚧 draft
+## AI assistants over MCP
 
 People let an AI assistant of their choice (Claude, ChatGPT, a local model)
 work with their mail, calendars and contacts, with every send and every
-permanent delete waiting for their yes. The plan: [mcp.md](mcp.md).
+permanent delete waiting for their yes ([mcp.md](mcp.md), 0.42.0).
 
-- [ ] `/mcp` endpoint with OAuth (resource indicators) and tokens, off until admin and person switch it on
-- [ ] Visibility: folders per connection, Junk/Trash hidden, *Not for AI* label, shared mailboxes
-- [ ] Mail text as fenced data with trust facts, write lock after mail from strangers
-- [ ] Tools for mail, calendar, contacts, labels and rules; resources and prompts
-- [ ] Approvals in the client, the app, the webmail and by push
-- [ ] *AI access* page: connections, activity, undo
+- [x] `/mcp` endpoint with tokens, off until admin and person switch it on
+- [ ] OAuth sign-in with resource indicators and client-ID metadata
+- [x] Visibility: folders per connection, Junk/Trash hidden, *Not for AI* label, shared mailboxes
+- [x] Mail text as fenced data with trust facts, write lock after mail from strangers
+- [x] Tools for mail, calendar, contacts, labels, rules and people's notes; resources and prompts
+- [x] Approvals in the client, the app, the webmail and by push
+- [x] *AI access* page: connections, activity, undo
 
 ## Later
 

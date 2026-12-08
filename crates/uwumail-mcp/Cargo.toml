@@ -1,0 +1,35 @@
+[package]
+name = "uwumail-mcp"
+description = "The MCP endpoint of the UwUMail server: AI assistants on a person's mail, calendars and contacts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+uwumail-assist.workspace = true
+uwumail-jmap.workspace = true
+uwumail-smtp.workspace = true
+uwumail-store.workspace = true
+
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+# Pictures for the assistant: scaled down and written as JPEG within the limits.
+image.workspace = true
+mail-parser.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tempfile.workspace = true
+tower.workspace = true

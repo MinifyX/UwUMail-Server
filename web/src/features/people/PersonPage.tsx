@@ -50,6 +50,7 @@ import {
   useUpdatePerson,
 } from "./queries";
 import { PictureCard } from "@/features/pictures/PictureCard";
+import { PersonAiCard } from "@/features/ai/PersonAiCard";
 
 function Banner({
   tone,
@@ -994,6 +995,8 @@ export function PersonPage({ login, session }: { login: string; session: Session
         )}
 
         {!deleted && <ProtocolCard person={person} />}
+
+        {!deleted && person.role !== "service" && person.hasMailbox && <PersonAiCard person={person} />}
 
         {!deleted && <PersonMaskedPolicyCard person={person} />}
 
