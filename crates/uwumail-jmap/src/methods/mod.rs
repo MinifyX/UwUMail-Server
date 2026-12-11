@@ -354,6 +354,7 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "NewsSource/changes" => single(changes(ctx, &args, "NewsSource", "ns").await?),
         "NewsSource/set" => single(news::source_set(ctx, &args).await?),
         "NewsSource/discover" => single(news::discover(ctx, &args).await?),
+        "NewsSource/suggest" => single(news::suggest(ctx, &args).await?),
         "NewsCollection/get" => single(news::collection_get(ctx, &args).await?),
         "NewsCollection/changes" => single(changes(ctx, &args, "NewsCollection", "nc").await?),
         "NewsCollection/set" => single(news::collection_set(ctx, &args).await?),

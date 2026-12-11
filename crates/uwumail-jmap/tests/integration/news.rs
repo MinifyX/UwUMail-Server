@@ -220,3 +220,103 @@ async fn sources_items_collections_and_opml() {
     let left = call(&server, "NewsItem/query", json!({ "accountId": account })).await;
     assert_eq!(left["ids"], json!([]));
 }
+
+/// The newsletter bridge (docs/news.md): a source made from a mail, its items read as the mail is
+/// `$seen`, both ways, with both kinds of change pushed, and gone with the mail.
+#[tokio::test(flavor = "multi_thread")]
+async fn newsletters_are_read_as_their_mail() {
+    let server = server().await;
+    switch_on(&server, 500);
+    let account = server.account_id(MINI).await;
+    let mail = |name: &str, arguments: Value| {
+        let calls = json!([[name, arguments, "0"]]);
+        let server = &server;
+        let name = name.to_owned();
+        async move {
+            let using = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", NEWS];
+            let responses = server.api_using(MINI, &using, calls).await;
+            args(&responses, 0, &name).clone()
+        }
+    };
+    let email = server
+        .deliver(
+            MINI,
+            "From: Shop <Letter@news.shop.test>\nTo: mini@example.org\nSubject: Neue Kratzbäume\n\
+             List-Id: Shop news <news.shop.test>\n\nDiese Woche im Angebot.\n",
+        )
+        .await;
+
+    // "Read in News" offers the list, the sender and its domain, narrowest first.
+    let suggested = call(&server, "NewsSource/suggest", json!({ "accountId": account, "emailId": email })).await;
+    assert_eq!(
+        suggested["matchers"],
+        json!([
+            { "type": "listId", "value": "news.shop.test", "sourceId": null },
+            { "type": "sender", "value": "letter@news.shop.test", "sourceId": null },
+            { "type": "domain", "value": "news.shop.test", "sourceId": null },
+        ]),
+        "{suggested}"
+    );
+    let matcher = json!({ "type": "listId", "value": "news.shop.test" });
+    let set = call(
+        &server,
+        "NewsSource/set",
+        json!({ "accountId": account, "create": { "m": { "kind": "mail", "matcher": matcher, "title": "Shop" } } }),
+    )
+    .await;
+    let source = set["created"]["m"]["id"].as_str().unwrap_or_else(|| panic!("{set}")).to_owned();
+    assert_eq!(set["created"]["m"]["kind"], "mail");
+    let again = call(
+        &server,
+        "NewsSource/set",
+        json!({ "accountId": account, "create": { "m": { "kind": "mail", "matcher": matcher } } }),
+    )
+    .await;
+    assert_eq!(again["notCreated"]["m"]["type"], "alreadyExists", "{again}");
+    let suggested = call(&server, "NewsSource/suggest", json!({ "accountId": account, "emailId": email })).await;
+    assert_eq!(suggested["matchers"][0]["sourceId"], json!(source));
+
+    // What delivery does for a matching mail.
+    let (mini, number) = (server.id(MINI).await, email[1..].parse().unwrap());
+    server.store.add_newsletter_item(mini, source[2..].parse().unwrap(), number).await.unwrap();
+    let query = call(&server, "NewsItem/query", json!({ "accountId": account })).await;
+    let item = query["ids"][0].as_str().unwrap_or_else(|| panic!("{query}")).to_owned();
+    let got = call(&server, "NewsItem/get", json!({ "accountId": account, "ids": [item] })).await;
+    assert_eq!(got["list"][0]["emailId"], json!(email));
+    assert_eq!(got["list"][0]["sourceId"], json!(source));
+    assert_eq!(got["list"][0]["isRead"], false);
+
+    // Read in News: the mail is $seen, and both changed.
+    let news_state = got["state"].clone();
+    let email_state = mail("Email/get", json!({ "accountId": account, "ids": [] })).await["state"].clone();
+    call(&server, "NewsItem/set", json!({ "accountId": account, "update": { &item: { "isRead": true } } })).await;
+    let got = mail("Email/get", json!({ "accountId": account, "ids": [email], "properties": ["keywords"] })).await;
+    assert_eq!(got["list"][0]["keywords"]["$seen"], true, "{got}");
+    let changed = mail("Email/changes", json!({ "accountId": account, "sinceState": email_state })).await;
+    assert_eq!(changed["updated"], json!([email]));
+    let changed = call(&server, "NewsItem/changes", json!({ "accountId": account, "sinceState": news_state })).await;
+    assert_eq!(changed["updated"], json!([item]));
+
+    // Unread as mail: unread in News, and the item changed.
+    let news_state = changed["newState"].clone();
+    let patch = json!({ "keywords/$seen": null });
+    mail("Email/set", json!({ "accountId": account, "update": { &email: patch } })).await;
+    let unread = call(&server, "NewsItem/query", json!({ "accountId": account, "filter": { "isUnread": true } })).await;
+    assert_eq!(unread["ids"], json!([item]));
+    let changed = call(&server, "NewsItem/changes", json!({ "accountId": account, "sinceState": news_state })).await;
+    assert_eq!(changed["updated"], json!([item]));
+
+    // Mark all read reaches the mail too.
+    call(&server, "NewsItem/markAllRead", json!({ "accountId": account, "sourceId": source })).await;
+    let got = mail("Email/get", json!({ "accountId": account, "ids": [email], "properties": ["keywords"] })).await;
+    assert_eq!(got["list"][0]["keywords"]["$seen"], true, "{got}");
+
+    // The cleanup leaves mail alone; deleting the mail takes the item.
+    server.store.prune_news().await.unwrap();
+    assert_eq!(call(&server, "NewsItem/query", json!({ "accountId": account })).await["ids"], json!([item]));
+    let news_state = call(&server, "NewsItem/get", json!({ "accountId": account, "ids": [] })).await["state"].clone();
+    mail("Email/set", json!({ "accountId": account, "destroy": [email] })).await;
+    assert_eq!(call(&server, "NewsItem/query", json!({ "accountId": account })).await["ids"], json!([]));
+    let changed = call(&server, "NewsItem/changes", json!({ "accountId": account, "sinceState": news_state })).await;
+    assert_eq!(changed["destroyed"], json!([item]));
+}

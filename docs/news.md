@@ -66,7 +66,32 @@ crates/uwumail-news/
   tests/integration/  one binary; feeds served by a fake server on 127.0.0.1, no internet
 ```
 
-Still to come in a later step: the newsletter bridge.
+## Newsletter bridge
+
+A source of kind `mail` is a rule on mail instead of a feed: the sender's address, its domain (and
+every domain below it: `shop.example.com` takes `news.shop.example.com` too), or the list's `List-Id`
+(the part in angle brackets). Stored in `news_source.mail_rule` as `{"type", "value"}`, lower case.
+
+- **Delivery** (`crates/uwumail-smtp/src/inbound.rs`): after the spam check, a message that is not
+  Junk and that one of the person's mail sources matches (the narrowest wins: list, sender, domain)
+  goes to their Newsletter mailbox instead of the inbox, past their Sieve rules (the source is the
+  rule). Junk stays Junk and never becomes an item: spam is never news. Only SMTP delivery sorts this
+  way; mail fetched from other accounts, imported or moved by hand stays where it lands.
+- **The mailbox**: role `newsletter`, named "Newsletter", made at the first matching mail. A top-level
+  folder named "Newsletter" (any case) without a role is taken over instead (the role set). IMAP shows
+  it as a plain folder without a special-use flag; JMAP shows the role.
+- **Items**: each delivered mail is a `news_item` of that one person with `email_id` and `source_id`
+  (no feed). Title, author, date and summary come from the mail; the content is the mail itself,
+  shown with the mail display (`emailId`), images and unsubscribe included. Collections, search and
+  filters work on subject and preview. No notification of its own: the mail is the news.
+- **Read**: an item's read is its mail's `$seen`, both ways. `NewsItem/set isRead` and
+  `NewsItem/markAllRead` change the mail (as a server change, so labels learn nothing); `$seen`
+  changed over IMAP or JMAP records the item as changed. Both `Email` and `NewsItem` move in push.
+  Starred stays News's own.
+- **Gone**: the item goes when the mail is deleted (and with its source). The News cleanup never
+  touches these items or their mail; the folder's own rules do.
+- **From a mail**: `NewsSource/suggest` lists the rules a mail offers, then `NewsSource/set` creates
+  one. Mail that came before the source stays where it is.
 
 ## Settings
 
@@ -104,7 +129,7 @@ cleanup and the next fetch do not take turns.
 Once a day (whether News is on or not): feeds nobody subscribes to go with their items; an item goes
 once it is older than every subscriber keeps items and nobody starred it. Dated items count from their
 date, undated ones from the last time the feed listed them (else they would come back as new). This
-only ever deletes news items, never mail.
+only ever deletes items of feeds: never mail, and never a newsletter's item, which goes with its mail.
 
 ## Notifications
 
@@ -126,7 +151,10 @@ Assistants connected over [MCP](mcp.md#news) get News with the scopes `mcp:news.
 below in-process, as the person. Everything a feed says is fenced as text of strangers, and reading
 an item's text locks the conversation for changes like mail from a stranger. Removing a source,
 marking all read and deleting a collection land in the activity log with undo, without an extra
-yes. `news_notifications` lists what `news_notified` holds, newest item first. Code:
+yes. `news_notifications` lists what `news_notified` holds, newest item first. A newsletter item
+follows the mail rules: search hits carry the mail's `trust` and `emailId`, items whose mail the
+connection may not see (a hidden folder, "not for AI") are left out, and `news_get_item` reads it as
+`get_email` does, locking only as that mail would. Code:
 `crates/uwumail-mcp/src/tools/news.rs`, tests in `crates/uwumail-mcp/tests/integration/news.rs`.
 
 ## JMAP (`urn:uwumail:jmap:news`)
@@ -160,7 +188,8 @@ Ids: sources `ns…`, collections `nc…`, items `ni…`. Dates are UTCDate stri
 | Property | Type | |
 |---|---|---|
 | `id` | Id | |
-| `kind` | `"feed"` \| `"mail"` | `mail`: the newsletter bridge (later step) |
+| `kind` | `"feed"` \| `"mail"` | `mail`: the newsletter bridge |
+| `matcher` | `{ type: "sender" \| "domain" \| "listId", value }`\|null | `mail` only: what it takes |
 | `url` | String\|null | the feed's address, as found (after redirects) |
 | `title` | String\|null | the person's own name; null shows `feedTitle` |
 | `feedTitle`, `siteUrl` | String\|null | from the feed, null until its first fetch |
@@ -189,6 +218,22 @@ Ids: sources `ns…`, collections `nc…`, items `ni…`. Dates are UTCDate stri
   had it: then its items are there at once.
 - `NewsSource/discover`: `{ accountId, url }` → `{ accountId, feeds: [{ url, title, siteUrl }] }`,
   without subscribing. Fails with `feedNotFound`.
+- A newsletter source: `create` with `kind: "mail"` and `matcher` (no `url`, no `fullText`), plus
+  `title`, `notify`, `position`, `folder`. A bad matcher is `invalidProperties`, the same one twice
+  `alreadyExists`.
+- `NewsSource/suggest`: `{ accountId, emailId }` → `{ accountId, emailId, matchers: [{ type, value,
+  sourceId }] }`, the narrowest first (list, sender, domain); `sourceId` is the person's source with
+  that matcher, else null. An unknown mail is `notFound`.
+
+```json
+["NewsSource/suggest", { "accountId": "a1", "emailId": "e42" }, "0"]
+→ ["NewsSource/suggest", { "accountId": "a1", "emailId": "e42", "matchers": [
+     { "type": "listId", "value": "news.shop.example.com", "sourceId": null },
+     { "type": "sender", "value": "letter@news.shop.example.com", "sourceId": null },
+     { "type": "domain", "value": "news.shop.example.com", "sourceId": null }] }, "0"]
+["NewsSource/set", { "accountId": "a1", "create": { "m": { "kind": "mail",
+     "matcher": { "type": "listId", "value": "news.shop.example.com" }, "title": "Shop" } } }, "1"]
+```
 
 ```json
 ["NewsSource/set", { "accountId": "a1", "create": { "k": { "url": "https://cats.example.com/", "folder": "Tiere" } } }, "0"]
@@ -219,6 +264,7 @@ A saved view over sources: worked out on every query, so changed rules apply at 
 |---|---|---|
 | `id` | Id | |
 | `sourceId` | Id | |
+| `emailId` | Id\|null | a newsletter: the mail to show (Email/get); `isRead` is its `$seen` |
 | `title` | String | |
 | `link` | String\|null | the article |
 | `author` | String\|null | |

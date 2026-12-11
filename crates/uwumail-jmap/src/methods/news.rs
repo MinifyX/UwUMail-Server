@@ -4,7 +4,9 @@
 
 use serde_json::{Map, Value, json};
 use uwumail_news::{Allowlist, Fetcher, discover::Found};
-use uwumail_store::{NewsCollection, NewsItem, NewsItemFilter, NewsSource, NewsSourceSettings, StoreError};
+use uwumail_store::{
+    NewsCollection, NewsItem, NewsItemFilter, NewsMailRule, NewsSource, NewsSourceSettings, StoreError,
+};
 
 use super::{
     Ctx, SetResponse, check_filter_size, check_set_size, check_sort_size, get_ids, if_in_state, pick, properties,
@@ -91,6 +93,7 @@ fn source_json(ctx: &Ctx<'_>, source: &NewsSource) -> Map<String, Value> {
         "id": ids::news_source(source.id),
         "kind": source.kind,
         "url": source.url,
+        "matcher": source.mail_rule,
         "title": source.settings.title,
         "feedTitle": source.feed_title,
         "siteUrl": source.site_url,
@@ -113,6 +116,7 @@ const SOURCE_DEFAULTS: &[&str] = &[
     "id",
     "kind",
     "url",
+    "matcher",
     "title",
     "feedTitle",
     "siteUrl",
@@ -127,7 +131,7 @@ const SOURCE_DEFAULTS: &[&str] = &[
     "created",
 ];
 const SOURCE_UPDATABLE: &[&str] = &["title", "notify", "fullText", "position", "folder"];
-const SOURCE_CREATABLE: &[&str] = &["url", "title", "notify", "fullText", "position", "folder"];
+const SOURCE_CREATABLE: &[&str] = &["kind", "url", "matcher", "title", "notify", "fullText", "position", "folder"];
 
 pub async fn source_get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     let state = ctx.state().await?;
@@ -171,6 +175,11 @@ fn apply_source(object: &Map<String, Value>, mut settings: NewsSourceSettings) -
 async fn create_source(ctx: &Ctx<'_>, object: &Value) -> Result<i64, Value> {
     let object = object.as_object().ok_or_else(|| SetError::new("invalidProperties", "not an object").to_json())?;
     check_known(object, SOURCE_CREATABLE).map_err(|e| e.to_json())?;
+    match text(object, "kind").map_err(|e| e.to_json())?.as_deref() {
+        None | Some("feed") => {}
+        Some("mail") => return create_mail_source(ctx, object).await.map_err(|e| e.to_json()),
+        Some(_) => return Err(SetError::invalid_properties(&["kind"], "kind is feed or mail").to_json()),
+    }
     let url = text(object, "url")
         .and_then(|url| url.ok_or_else(|| SetError::invalid_properties(&["url"], "url is required")))
         .map_err(|e| e.to_json())?;
@@ -188,6 +197,46 @@ async fn create_source(ctx: &Ctx<'_>, object: &Value) -> Result<i64, Value> {
     }
     let found = found.swap_remove(0);
     ctx.jmap.store.create_news_source(ctx.account.id, &found.url, settings).await.map_err(|e| refused(e).to_json())
+}
+
+/// A newsletter source: a `matcher` on the sender, its domain or the List-Id, no address.
+async fn create_mail_source(ctx: &Ctx<'_>, object: &Map<String, Value>) -> Result<i64, SetError> {
+    if object.contains_key("url") || object.contains_key("fullText") {
+        return Err(SetError::invalid_properties(&["url"], "a mail source has no address and no full text"));
+    }
+    let bad = || SetError::invalid_properties(&["matcher"], "matcher is {type: sender | domain | listId, value}");
+    let rule: NewsMailRule =
+        serde_json::from_value(object.get("matcher").cloned().ok_or_else(bad)?).map_err(|_| bad())?;
+    let rule = rule.checked().map_err(|_| bad())?;
+    let settings = apply_source(object, NewsSourceSettings::default())?;
+    check_room(ctx).await?;
+    ctx.jmap.store.create_news_mail_source(ctx.account.id, rule, settings).await.map_err(refused)
+}
+
+/// The matchers a newsletter source could have for one of the person's mails, the narrowest
+/// first, to create one with NewsSource/set ("Read in News").
+pub async fn suggest(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let email = args
+        .get("emailId")
+        .and_then(Value::as_str)
+        .and_then(|id| ids::parse('e', ctx.resolve(id)?))
+        .ok_or_else(|| MethodError::invalid_arguments("emailId is required"))?;
+    let rules = match ctx.jmap.store.news_mail_rules_for(ctx.account.id, email).await {
+        Ok(rules) => rules,
+        Err(StoreError::NotFound(_)) => return Err(MethodError::new("notFound", "no such email")),
+        Err(err) => return Err(err.into()),
+    };
+    let sources = ctx.jmap.store.news_sources(ctx.account.id, None).await?;
+    let matchers: Vec<Value> = rules
+        .into_iter()
+        .map(|rule| {
+            let existing = sources.iter().find(|source| source.mail_rule.as_ref() == Some(&rule));
+            let mut matcher = json!(rule);
+            matcher["sourceId"] = json!(existing.map(|source| ids::news_source(source.id)));
+            matcher
+        })
+        .collect();
+    Ok(json!({ "accountId": ctx.account_id(), "emailId": ids::email(email), "matchers": matchers }))
 }
 
 pub async fn source_set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Value> {
@@ -478,6 +527,7 @@ pub async fn collection_set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Val
 const ITEM_DEFAULTS: &[&str] = &[
     "id",
     "sourceId",
+    "emailId",
     "title",
     "link",
     "author",
@@ -498,6 +548,7 @@ fn item_json(ctx: &Ctx<'_>, item: &NewsItem, properties: &[String]) -> Value {
         let value = match property.as_str() {
             "id" => json!(ids::news_item(item.id)),
             "sourceId" => json!(ids::news_source(item.source_id)),
+            "emailId" => json!(item.email_id.map(ids::email)),
             "title" => json!(item.title),
             "link" => json!(item.link),
             "author" => json!(item.author),
