@@ -178,8 +178,10 @@ pub async fn process(jmap: &Jmap, login: Login, value: Value) -> Result<Value, R
             .as_deref(),
         )
     };
+    // And whether News is on (docs/news.md).
+    let news = if masked_only { String::new() } else { session::news_state(&jmap.inner.store, &ctx.account) };
     let state = format!(
-        "{}{}{internal}{masked}{shipments}",
+        "{}{}{internal}{masked}{shipments}{news}",
         session::session_state(&ctx.account),
         crate::sharing::state_suffix(&shared)
     );

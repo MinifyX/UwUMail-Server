@@ -7,5 +7,6 @@ mod audit_mail;
 mod audit_rules;
 mod common;
 mod mail;
+mod news;
 mod others;
 mod protocol;

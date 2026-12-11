@@ -15,6 +15,7 @@ members = [
     "crates/uwumail-tnef",
     "crates/uwumail-labels",
     "crates/uwumail-mcp",
+    "crates/uwumail-news",
 ]
 
 [workspace.package]
@@ -33,6 +34,7 @@ uwumail-imap = { path = "crates/uwumail-imap" }
 uwumail-jmap = { path = "crates/uwumail-jmap" }
 uwumail-labels = { path = "crates/uwumail-labels" }
 uwumail-mcp = { path = "crates/uwumail-mcp" }
+uwumail-news = { path = "crates/uwumail-news" }
 uwumail-smtp = { path = "crates/uwumail-smtp" }
 uwumail-store = { path = "crates/uwumail-store" }
 uwumail-tnef = { path = "crates/uwumail-tnef" }

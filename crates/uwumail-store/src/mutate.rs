@@ -239,6 +239,9 @@ pub(crate) fn update_one(tx: &Transaction<'_>, batch: &mut Batch, update: &Email
             crate::shipments::forget_junk_mail(tx, account_id, update.id)?;
         }
     }
+    if new_keywords.contains("$junk") || old_mailboxes != new_mailboxes {
+        crate::news::forget_binned_mail(tx, account_id, modseq, update.id, new_keywords.contains("$junk"))?;
+    }
 
     // Counts change in every mailbox the email was or is in.
     let seen_changed = old_keywords.contains("$seen") != new_keywords.contains("$seen");
@@ -249,6 +252,8 @@ pub(crate) fn update_one(tx: &Transaction<'_>, batch: &mut Batch, update: &Email
         for mailbox in &new_mailboxes {
             record_change(tx, account_id, modseq, "Mailbox", *mailbox, "updated")?;
         }
+        // A newsletter's read in News is its mail's `$seen`.
+        crate::news::mail_changed(tx, account_id, modseq, update.id, "updated")?;
     }
     Ok(())
 }
@@ -267,6 +272,8 @@ pub(crate) fn destroy_one(tx: &Transaction<'_>, batch: &mut Batch, email_id: i64
     };
     let modseq = batch.modseq(tx)?;
     let mailboxes = email_mailboxes(tx, email_id)?;
+    // Its newsletter item, if it has one, goes with it.
+    crate::news::mail_changed(tx, account_id, modseq, email_id, "destroyed")?;
     tx.execute("DELETE FROM emails WHERE id = ?1", [email_id])?;
     // What labels keep of the mail's content goes with it; its hashed tokens stay learned.
     tx.execute(

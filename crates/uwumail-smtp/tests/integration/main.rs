@@ -10,5 +10,6 @@ mod gateway;
 mod imip;
 mod microsoft;
 mod mta_sts;
+mod news;
 mod shipments;
 mod verification;

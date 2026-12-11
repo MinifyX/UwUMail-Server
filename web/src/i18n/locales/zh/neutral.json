@@ -1907,6 +1907,18 @@
       "enabled": "识别包裹",
       "enabledHint": "关闭后将为所有人停用包裹识别，并在门户、网页邮箱和应用中隐藏包裹。已保存的包裹会保留，重新开启后会再次出现。每个账户另有自己的开关。"
     },
+    "news": {
+      "title": "资讯",
+      "intro": "服务器为所有订阅者抓取的订阅源（RSS、Atom、JSON），每个地址只抓取一次。",
+      "enabled": "资讯",
+      "enabledHint": "默认关闭。关闭时网页邮箱和应用中没有资讯，也不会抓取订阅源。订阅会保留。",
+      "minInterval": "最短间隔（分钟）",
+      "minIntervalHint": "无论订阅源自身如何声明，都不会比这更频繁地抓取。",
+      "maxSources": "每人来源数",
+      "maxSourcesHint": "一个账户最多可以订阅的订阅源数量。",
+      "allowlist": "内网订阅源",
+      "allowlistHint": "允许抓取订阅源的内部主机或网络（每行一个，例如 intranet.example.com 或 10.0.0.0/8）。其他私有地址一律拒绝。"
+    },
     "egress": {
       "fallback": "VPN 或代理不可用时",
       "fallbackOptions": {
@@ -5205,7 +5217,8 @@
       "calendar": "日历",
       "contacts": "联系人",
       "rules": "标签、规则和自动回复",
-      "prm": "关于他人的笔记"
+      "prm": "关于他人的笔记",
+      "news": "新闻"
     },
     "scopes": {
       "mail_read": "阅读邮件",
@@ -5221,7 +5234,9 @@
       "rules_write": "更改标签和规则",
       "rules_vacation": "请求设置自动回复",
       "prm_read": "阅读关于他人的笔记",
-      "prm_write": "更改关于他人的笔记"
+      "prm_write": "更改关于他人的笔记",
+      "news_read": "阅读新闻",
+      "news_write": "更改新闻"
     },
     "scopeHints": {
       "mail_read": "文件夹、搜索、邮件、会话和附件。",
@@ -5237,7 +5252,9 @@
       "rules_write": "标签、不含转发的邮件规则、隐藏地址。",
       "rules_vacation": "设置或更改自动回复。总是需要你的同意。",
       "prm_read": "你为认识的人记下的内容。",
-      "prm_write": "添加和更改这类笔记。删除需要你的同意。"
+      "prm_write": "添加和更改这类笔记。删除需要你的同意。",
+      "news_read": "订阅源、文章、合集和搜索。",
+      "news_write": "标记已读和收藏、添加和移除订阅源、合集。"
     },
     "shared": {
       "same": "与我相同",

@@ -155,14 +155,19 @@ once, is sent as the Bearer token, works only for `/mcp` and follows the same
 | `mcp:rules.read` | Labels, mail rules, the vacation reply, masked addresses | – |
 | `mcp:rules.write` | Making labels, mail rules without forwarding, masked addresses | – |
 | `mcp:rules.vacation` | Setting the vacation reply | always, in the app or by push |
+| `mcp:news.read` | [News](news.md): sources, collections, items, search, notifications, OPML export | – |
+| `mcp:news.write` | Marking items, adding, changing and removing sources, collections | – |
 
 - `mcp:mail` is short for `mcp:mail.read mcp:mail.write`, likewise
-  `mcp:calendar`, `mcp:contacts` and `mcp:rules`. `mcp` alone means every
+  `mcp:calendar`, `mcp:contacts`, `mcp:rules`, `mcp:prm` and `mcp:news`. `mcp` alone means every
   `.read` scope.
 - Write scopes need their read scope; asking for `mcp:mail.write` alone grants
   `mcp:mail.read` with it, and the consent page shows both.
 - A switched-off protocol takes its scopes away: no JMAP for the account means
   no `mcp:mail.*`, no DAV means no `mcp:calendar.*` and `mcp:contacts.*`.
+  `mcp:news.*` need JMAP and News switched on by the admin (`[news] enabled`);
+  switched off, the News tools and `uwumail://news/unread` are not listed and
+  the portal does not offer the scopes.
 - `tools/list` only lists the tools the token's scopes open. When the scopes
   change, the server sends `notifications/tools/list_changed`.
 
@@ -477,6 +482,39 @@ Each assistant rule is wrapped in `if not hasflag "$notforai"`, so it never
 touches mail the person's own rules kept from assistants. A rule is checked by
 the existing Sieve parser before it is saved.
 
+### News
+
+Only while the admin has [News](news.md) on. Ids are the JMAP ids (`ns…`
+sources, `nc…` collections, `ni…` items).
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `news_search` | news.read | Items newest first, by `sourceId`, `collectionId`, `unread`, `starred`, `query` (full text), `before`; title, link, author and a 200-character summary |
+| `news_get_item` | news.read | One item's text (the article's full text when the source fetches it, else the feed's content) as plain text, with `offset`/`maxChars` like `get_email` |
+| `news_notifications` | news.read | The items last announced by a notification (`news_notified`), newest first |
+| `news_list_sources` | news.read | Sources: name, address, folder, notifications, full text, last fetch, errors |
+| `news_list_collections` | news.read | Collections with their sources and word rules |
+| `news_export_opml` | news.read | The feeds with their folders as OPML text |
+| `news_mark` | news.write | Read/unread, starred or not, up to 100 items |
+| `news_mark_all_read` | news.write | Everything unread of a source, a collection or all, optionally before a date |
+| `news_add_source` | news.write | Subscribe by URL (feed, page or host); several feeds on the page answer `multiple_feeds` with `feeds` to choose from |
+| `news_update_source` | news.write | Name, folder, notifications, full text |
+| `news_remove_source` | news.write | Unsubscribe; the items go with their marks |
+| `news_set_collection` | news.write | Without `id` make one; with `id` change it, or delete it with `delete: true` |
+
+- Feed names, titles, summaries, article text, authors, links, folder names
+  and fetch errors are fenced (`source="news"`): anyone can publish a feed.
+- Reading an item's text (`news_get_item`) [locks](#the-write-lock) the
+  session like mail from a stranger. Lists, search, notifications and the
+  OPML export don't, as search hits of mail don't.
+- Every changing News tool can be undone, nothing needs an approval:
+  `news_mark`, `news_mark_all_read` (the marked items become unread again,
+  unless the person marked them since), `news_add_source`,
+  `news_update_source`, `news_remove_source` (subscribes again without a new
+  feed search and puts back the read and starred marks, up to 5,000 each,
+  while the server still has the feed's items) and `news_set_collection`
+  (deleting makes the collection again with a new id).
+
 ### Approvals
 
 | Tool | Scope | What it does |
@@ -501,6 +539,7 @@ the existing Sieve parser before it is saved.
 | `uwumail://identities` | The addresses the person may send from |
 | `uwumail://signatures` | The person's signatures |
 | `uwumail://approvals` | This connection's waiting approvals |
+| `uwumail://news/unread` | The newest 50 unread news items (`mcp:news.read`, only while News is on) |
 | `uwumail://email/{id}/part/{partId}` | An attachment as a file (only through [`get_attachment`](#mail) links and templates) |
 
 **Subscriptions:** a client may `resources/subscribe` to any of these. The
@@ -508,7 +547,10 @@ server sends `notifications/resources/updated` when the JMAP state behind it
 changes (the same changes that drive [push](jmap-push.md)), at most once every
 10 seconds per resource, never with content. New mail in a hidden folder or
 with *Not for AI* sends nothing. `notifications/resources/list_changed` goes
-out when folders or shared mailboxes come or go.
+out when folders or shared mailboxes come or go, and when the connection's
+scopes change (News switched on or off), together with
+`notifications/tools/list_changed`. `uwumail://news/unread` is updated when
+items or sources of the person change.
 
 ## Prompts
 
@@ -605,6 +647,9 @@ else is a tool result with `isError: true`, a short sentence for the model and
 | `draft_in_use` | The person is editing the draft |
 | `rule_not_allowed` | A mail rule with a forbidden action; names it |
 | `quota` | The mailbox is full |
+| `multiple_feeds` | `news_add_source`: the page offers several feeds; `feeds` lists them |
+| `feed_not_found` | `news_add_source`: no feed there, or it could not be reached |
+| `already_exists` | `news_add_source`: the person already subscribes to that feed |
 
 ## What differs from this plan
 
@@ -620,6 +665,9 @@ else is a tool result with `isError: true`, a short sentence for the model and
   `list_reminders`, `create_person_note`, `update_person_note`,
   `set_person_details` and `delete_person_notes`. Deleting entries waits for
   the person's yes (approval kind `prmDelete`).
+- **News.** Two more scopes, `mcp:news.read` and `mcp:news.write`, for
+  [News](#news) (named like the others, `mcp:<area>.<right>`), with the
+  resource `uwumail://news/unread`.
 - **Search hits don't lock.** Subjects and previews of mail from strangers in
   search results don't set the write lock; reading a mail, its thread or a
   part does. There is no per-connection switch for more or less trust.

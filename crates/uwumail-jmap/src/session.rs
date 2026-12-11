@@ -40,6 +40,8 @@ pub const IMAGETEXT: &str = "urn:uwumail:jmap:imagetext";
 /// OMXP draft capability `urn:omxp:params:jmap:verification` under our own name until that is final.
 pub const VERIFICATION: &str = "urn:uwumail:jmap:verification";
 pub const SHIPMENTS: &str = "urn:uwumail:jmap:shipments";
+/// Our own extension: feeds the server fetches, with what one read and starred (docs/news.md).
+pub const NEWS: &str = "urn:uwumail:jmap:news";
 /// JMAP Calendars (draft-ietf-jmap-calendars) on the CalDAV calendars; see docs/jmap-calendars.md.
 pub const CALENDARS: &str = "urn:ietf:params:jmap:calendars";
 /// When people are busy, `Principal/getAvailability` (draft-ietf-jmap-calendars, section 2.2).
@@ -418,8 +420,9 @@ pub async fn handle(State(jmap): State<Jmap>, client: Option<Extension<ClientInf
             let all: Vec<i64> = std::iter::once(account.id).chain(shared.iter().map(|(owner, _, _)| *owner)).collect();
             keep_shipments(&mut document, account.id, &all, switches.as_deref(), &carriers);
             let shipments_state = shipments_state(switches.as_deref());
+            let news_state = add_news(&jmap.inner.store, &mut document, &account);
             document["state"] = json!(format!(
-                "{}{}{internal_state}{masked_state}{shipments_state}{picture_state}{assist_state}{backups_state}",
+                "{}{}{internal_state}{masked_state}{shipments_state}{picture_state}{assist_state}{backups_state}{news_state}",
                 session_state(&account),
                 crate::sharing::state_suffix(&shared)
             ));
@@ -542,6 +545,40 @@ fn keep_shipments(
     {
         primary.remove(SHIPMENTS);
     }
+}
+
+/// Whether News is there for the account: switched on by the admin, for people with a mailbox.
+pub fn news_on(store: &uwumail_store::Store, account: &Account) -> bool {
+    account.has_mailbox() && store.news_allowed()
+}
+
+/// The part of the session state that moves with News: on or off, and its limits.
+pub fn news_state(store: &uwumail_store::Store, account: &Account) -> String {
+    if !news_on(store, account) {
+        return String::new();
+    }
+    let config = store.news_config();
+    format!("-n{}.{}", config.max_sources, config.min_interval_minutes)
+}
+
+/// News, for the person's own account only, while the admin has it on (docs/news.md). Answers
+/// the part of the session state that moves with it.
+fn add_news(store: &uwumail_store::Store, document: &mut Value, account: &Account) -> String {
+    if !news_on(store, account) {
+        return String::new();
+    }
+    let config = store.news_config();
+    let account_id = ids::account(account.id);
+    document["capabilities"][NEWS] = json!({});
+    document["accounts"][&account_id]["accountCapabilities"][NEWS] = json!({
+        "maxSources": config.max_sources,
+        "maxCollections": uwumail_store::NEWS_COLLECTIONS_MAX,
+        "minIntervalMinutes": config.min_interval_minutes,
+        "retentionDays": uwumail_store::NEWS_RETENTION_CHOICES,
+        "defaultRetentionDays": uwumail_store::NEWS_RETENTION_DEFAULT_DAYS,
+    });
+    document["primaryAccounts"][NEWS] = json!(account_id);
+    news_state(store, account)
 }
 
 /// Searching one's own mail in the backups, for the person's own account only, while the admin

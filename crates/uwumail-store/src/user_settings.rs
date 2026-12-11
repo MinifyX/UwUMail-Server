@@ -64,6 +64,8 @@ const MIRRORED: &[(&str, &str, Mirror)] = &[
     ("shipments", "shipments", Mirror::OnOff),
     // Asking carriers about them by number.
     ("shipmentLookup", "shipmentLookup", Mirror::OnOff),
+    // Days News keeps an item nobody starred (docs/news.md).
+    ("newsRetentionDays", "newsRetentionDays", Mirror::Number),
 ];
 
 /// How long a message waits before it goes, when the person has not chosen: long enough to
@@ -403,6 +405,12 @@ pub fn validate_setting(key: &str, value: &Value) -> Result<(), SettingProblem> 
             return match value.as_u64() {
                 Some(0 | 5 | 10 | 20 | 30) => Ok(()),
                 _ => Err(invalid("undoSendSeconds must be one of 0, 5, 10, 20, 30")),
+            };
+        }
+        "newsRetentionDays" => {
+            return match value.as_i64() {
+                Some(days) if crate::NEWS_RETENTION_CHOICES.contains(&days) => Ok(()),
+                _ => Err(invalid(format!("newsRetentionDays must be one of {:?}", crate::NEWS_RETENTION_CHOICES))),
             };
         }
         "accounts.order" => return accounts_order(key, value),

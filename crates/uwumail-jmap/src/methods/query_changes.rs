@@ -1,5 +1,5 @@
 //! /queryChanges (RFC 8620, section 5.6) for Email, Mailbox, EmailSubmission, SieveScript,
-//! ContactCard and CalendarEvent.
+//! ContactCard, CalendarEvent and NewsItem.
 //!
 //! The query state is the account's state, and the change log says which objects changed since.
 //! Every changed object is reported as `removed`, and those of them that are in the results now
@@ -21,7 +21,8 @@ use serde_json::{Map, Value, json};
 use uwumail_store::{EmailFilter, EmailSortProperty, StoreError};
 
 use super::{
-    Ctx, address_book, calendar, calendar_event, calendar_notification, contact_card, email, mailbox, sieve, submission,
+    Ctx, address_book, calendar, calendar_event, calendar_notification, contact_card, email, mailbox, news, sieve,
+    submission,
 };
 use crate::error::{MethodError, MethodResult};
 use crate::ids;
@@ -38,19 +39,21 @@ pub fn can_calculate(method: &str) -> bool {
             | "ContactCard/query"
             | "CalendarEvent/query"
             | "CalendarEventNotification/query"
+            | "NewsItem/query"
     )
 }
 
 /// The type a queryChanges method is for, with its change log kind and id prefix.
-fn kind_of(method: &str) -> Option<(&'static str, char)> {
+fn kind_of(method: &str) -> Option<(&'static str, &'static str)> {
     Some(match method {
-        "Email/queryChanges" => ("Email", 'e'),
-        "Mailbox/queryChanges" => ("Mailbox", 'm'),
-        "EmailSubmission/queryChanges" => ("EmailSubmission", 's'),
-        "SieveScript/queryChanges" => ("SieveScript", 'r'),
-        "ContactCard/queryChanges" => ("ContactCard", 'k'),
-        "CalendarEvent/queryChanges" => ("CalendarEvent", 'v'),
-        "CalendarEventNotification/queryChanges" => ("CalendarEventNotification", 'n'),
+        "Email/queryChanges" => ("Email", "e"),
+        "Mailbox/queryChanges" => ("Mailbox", "m"),
+        "EmailSubmission/queryChanges" => ("EmailSubmission", "s"),
+        "SieveScript/queryChanges" => ("SieveScript", "r"),
+        "ContactCard/queryChanges" => ("ContactCard", "k"),
+        "CalendarEvent/queryChanges" => ("CalendarEvent", "v"),
+        "CalendarEventNotification/queryChanges" => ("CalendarEventNotification", "n"),
+        "NewsItem/queryChanges" => ("NewsItem", "ni"),
         _ => return None,
     })
 }
@@ -146,6 +149,7 @@ async fn current_results(
                     calendar_event::query(ctx, &query).await?
                 }
                 "CalendarEventNotification/queryChanges" => calendar_notification::query(ctx, &query).await?,
+                "NewsItem/queryChanges" => news::item_query(ctx, &query).await?,
                 _ => return Err(MethodError::kind("unknownMethod")),
             };
             let ids: Vec<String> = response["ids"]

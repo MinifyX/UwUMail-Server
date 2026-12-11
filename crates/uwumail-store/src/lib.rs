@@ -60,6 +60,7 @@ pub mod mime_limits;
 mod move_skipped;
 mod moves;
 mod mutate;
+mod news;
 mod oauth;
 mod objects;
 mod own;
@@ -204,6 +205,11 @@ pub use moves::{
     MoveSettings, MoveState, MoveSummary, MoveTurn, NewMove, NewMoveMailbox, check_server_name, check_server_url,
 };
 pub use mutate::{EmailUpdate, KeywordsChange, MailboxUpdate, MailboxesChange, valid_keyword};
+pub use news::{
+    NEWS_COLLECTIONS_MAX, NEWS_RETENTION_CHOICES, NEWS_RETENTION_DEFAULT_DAYS, NewNewsItem, NewsCollection, NewsConfig,
+    NewsFeedDue, NewsFetched, NewsItem, NewsItemFilter, NewsMailRule, NewsNotification, NewsRecorded, NewsSource,
+    NewsSourceSettings, filter as news_filter,
+};
 pub use oauth::{
     APP_PASSWORD_SCOPE, AppPasswordRefusal, MASKED_EMAIL_SCOPE, NewOAuthCode, OAUTH_ACCESS_TOKEN_SECS, OAUTH_CODE_SECS,
     OAUTH_REFRESH_TOKEN_SECS, OAUTH_SCOPES, OAuthAppPassword, OAuthClient, OAuthGrant, OAuthRefusal, OAuthTokens,
@@ -364,6 +370,10 @@ struct Inner {
     sharing_generation: std::sync::atomic::AtomicU64,
     /// The admin's switch for parcels on the whole server (`shipments.enabled`, docs/jmap-shipments.md).
     shipments_allowed: std::sync::atomic::AtomicBool,
+    /// The admin's settings for News (`[news]`, docs/news.md).
+    news: std::sync::RwLock<news::NewsConfig>,
+    /// New items announced, for push (news.rs).
+    news_notifications: broadcast::Sender<news::NewsNotification>,
     /// Decoys, baits and blocks of the login honeypot (honeypot/mod.rs).
     honeypot: honeypot::State,
 }
@@ -387,6 +397,7 @@ impl Store {
         let (changes, _) = broadcast::channel(1024);
         let (calendar_alerts, _) = broadcast::channel(256);
         let (verifications, _) = broadcast::channel(256);
+        let (news_notifications, _) = broadcast::channel(256);
         let store = Store {
             inner: Arc::new(Inner {
                 db,
@@ -407,6 +418,8 @@ impl Store {
                 hashing: password::Gate::new(),
                 sharing_generation: Default::default(),
                 shipments_allowed: std::sync::atomic::AtomicBool::new(true),
+                news: Default::default(),
+                news_notifications,
                 honeypot,
             }),
         };

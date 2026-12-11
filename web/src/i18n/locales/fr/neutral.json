@@ -1983,6 +1983,18 @@
       "enabled": "Détecter les colis",
       "enabledHint": "Désactivé, la détection des colis est coupée pour tout le monde et les colis sont masqués dans le portail, le webmail et l’app. Les colis enregistrés sont conservés et reviennent à la réactivation. Chaque compte a aussi son propre interrupteur."
     },
+    "news": {
+      "title": "Actualités",
+      "intro": "Flux (RSS, Atom, JSON) que le serveur récupère pour toutes les personnes abonnées, une fois par adresse.",
+      "enabled": "Actualités",
+      "enabledHint": "Désactivé par défaut. Désactivé : pas d'actualités dans le webmail ni les apps, et aucun flux n'est récupéré. Les abonnements sont conservés.",
+      "minInterval": "Intervalle minimal (minutes)",
+      "minIntervalHint": "Un flux n'est jamais demandé plus souvent, quoi qu'il indique.",
+      "maxSources": "Sources par personne",
+      "maxSourcesHint": "Nombre de flux qu'un compte peut suivre.",
+      "allowlist": "Flux du réseau interne",
+      "allowlistHint": "Hôtes ou réseaux internes (un par ligne, par ex. intranet.example.com ou 10.0.0.0/8) autorisés. Toute autre adresse privée est refusée."
+    },
     "egress": {
       "fallback": "Tant que le VPN ou le proxy est absent",
       "fallbackOptions": {
@@ -5411,7 +5423,8 @@
       "calendar": "Agendas",
       "contacts": "Contacts",
       "rules": "Étiquettes, règles et réponse d'absence",
-      "prm": "Notes sur des personnes"
+      "prm": "Notes sur des personnes",
+      "news": "Actualités"
     },
     "scopes": {
       "mail_read": "Lire les e-mails",
@@ -5427,7 +5440,9 @@
       "rules_write": "Modifier étiquettes et règles",
       "rules_vacation": "Demander la réponse d'absence",
       "prm_read": "Lire les notes sur des personnes",
-      "prm_write": "Modifier les notes sur des personnes"
+      "prm_write": "Modifier les notes sur des personnes",
+      "news_read": "Lire les actualités",
+      "news_write": "Modifier les actualités"
     },
     "scopeHints": {
       "mail_read": "Dossiers, recherche, e-mails, conversations et pièces jointes.",
@@ -5443,7 +5458,9 @@
       "rules_write": "Étiquettes, règles sans transfert, adresses masquées.",
       "rules_vacation": "Définir ou modifier la réponse d'absence. Demande toujours votre accord.",
       "prm_read": "Ce que vous avez noté sur les personnes que vous connaissez.",
-      "prm_write": "Ajouter et modifier ces notes. La suppression demande votre accord."
+      "prm_write": "Ajouter et modifier ces notes. La suppression demande votre accord.",
+      "news_read": "Flux, articles, collections et recherche.",
+      "news_write": "Marquer comme lu et favori, ajouter et retirer des flux, collections."
     },
     "shared": {
       "same": "Comme moi",

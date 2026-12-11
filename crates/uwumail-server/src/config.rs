@@ -44,6 +44,8 @@ pub struct Config {
     pub fetch: FetchConfig,
     /// Parcels found in mail, for the whole server (docs/jmap-shipments.md).
     pub shipments: ShipmentsConfig,
+    /// News: feeds fetched by the server, off unless an admin turns it on (docs/news.md).
+    pub news: uwumail_store::NewsConfig,
 }
 
 /// `[shipments]` in the configuration.
@@ -91,6 +93,7 @@ impl Default for Config {
             auth: uwumail_web::AuthConfig::default(),
             fetch: FetchConfig::default(),
             shipments: ShipmentsConfig::default(),
+            news: uwumail_store::NewsConfig::default(),
         }
     }
 }
@@ -296,6 +299,11 @@ impl Config {
         uwumail_smtp::egress::Egress::check(&self.egress).map_err(|err| anyhow::anyhow!(err))?;
         self.metrics.check().map_err(|err| anyhow::anyhow!(err))?;
         self.auth.validate().map_err(|err| anyhow::anyhow!(err))?;
+        uwumail_news::Allowlist::parse(&self.news.allowlist)
+            .map_err(|err| anyhow::anyhow!("`news.allowlist`: {err}"))?;
+        if !(5..=1440).contains(&self.news.min_interval_minutes) || self.news.max_sources == 0 {
+            bail!("`news.min_interval_minutes` has to be 5 to 1440 and `news.max_sources` at least 1");
+        }
         // Behind a reverse proxy the challenge arrives through the proxy listener instead of port 80.
         if self.tls.mode == TlsMode::Acme && self.listen.http.is_empty() && self.listen.proxy.is_empty() {
             bail!(

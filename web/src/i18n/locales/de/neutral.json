@@ -1951,6 +1951,18 @@
       "enabled": "Pakete erkennen",
       "enabledHint": "Aus schaltet die Paketerkennung für alle ab und blendet Pakete im Portal, im Webmail und in der App aus. Gespeicherte Pakete bleiben erhalten und sind nach dem Einschalten wieder da. Jedes Konto hat zusätzlich einen eigenen Schalter."
     },
+    "news": {
+      "title": "News",
+      "intro": "Feeds (RSS, Atom, JSON), die der Server für alle abruft, die sie abonnieren – einmal pro Adresse.",
+      "enabled": "News",
+      "enabledHint": "Standardmäßig aus. Aus heißt: keine News in Webmail und Apps, und es werden keine Feeds abgerufen. Abos bleiben erhalten und sind beim Einschalten wieder da.",
+      "minInterval": "Kürzester Abstand (Minuten)",
+      "minIntervalHint": "Ein Feed wird nie öfter abgerufen, egal was er selbst angibt.",
+      "maxSources": "Quellen pro Person",
+      "maxSourcesHint": "Wie viele Feeds ein Konto abonnieren darf.",
+      "allowlist": "Feeds aus dem eigenen Netz",
+      "allowlistHint": "Hosts oder Netze intern (einer pro Zeile, z. B. intranet.example.com oder 10.0.0.0/8), von denen Feeds kommen dürfen. Alles andere Private wird abgelehnt."
+    },
     "egress": {
       "fallback": "Wenn VPN oder Proxy fehlt",
       "fallbackOptions": {
@@ -5316,7 +5328,8 @@
       "calendar": "Kalender",
       "contacts": "Kontakte",
       "rules": "Labels, Regeln und Abwesenheitsnotiz",
-      "prm": "Notizen zu Personen"
+      "prm": "Notizen zu Personen",
+      "news": "News"
     },
     "scopes": {
       "mail_read": "Mails lesen",
@@ -5332,7 +5345,9 @@
       "rules_write": "Labels und Regeln ändern",
       "rules_vacation": "Abwesenheitsnotiz anfragen",
       "prm_read": "Notizen zu Personen lesen",
-      "prm_write": "Notizen zu Personen ändern"
+      "prm_write": "Notizen zu Personen ändern",
+      "news_read": "News lesen",
+      "news_write": "News ändern"
     },
     "scopeHints": {
       "mail_read": "Ordner, Suche, Mails, Verläufe und Anhänge.",
@@ -5348,7 +5363,9 @@
       "rules_write": "Labels, Mailregeln ohne Weiterleitung, maskierte Adressen.",
       "rules_vacation": "Die Abwesenheitsnotiz setzen oder ändern. Braucht immer dein Ja.",
       "prm_read": "Was du dir zu Leuten notiert hast, die du kennst.",
-      "prm_write": "Solche Notizen anlegen und ändern. Löschen braucht dein Ja."
+      "prm_write": "Solche Notizen anlegen und ändern. Löschen braucht dein Ja.",
+      "news_read": "Quellen, Artikel, Sammlungen und Suche.",
+      "news_write": "Gelesen und gemerkt markieren, Quellen hinzufügen und entfernen, Sammlungen."
     },
     "shared": {
       "same": "Wie ich",

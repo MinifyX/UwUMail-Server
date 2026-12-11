@@ -1951,6 +1951,18 @@
       "enabled": "Pakketten herkennen",
       "enabledHint": "Uit zet pakketherkenning voor iedereen uit en verbergt pakketten in het portaal, de webmail en de app. Opgeslagen pakketten blijven bewaard en komen terug als het weer aan gaat. Elk account heeft daarnaast een eigen schakelaar."
     },
+    "news": {
+      "title": "Nieuws",
+      "intro": "Feeds (RSS, Atom, JSON) die de server ophaalt voor iedereen die erop geabonneerd is, één keer per adres.",
+      "enabled": "Nieuws",
+      "enabledHint": "Standaard uit. Uit betekent: geen nieuws in webmail en apps, en er worden geen feeds opgehaald. Abonnementen blijven bewaard.",
+      "minInterval": "Kortste interval (minuten)",
+      "minIntervalHint": "Een feed wordt nooit vaker opgevraagd, wat hij zelf ook zegt.",
+      "maxSources": "Bronnen per persoon",
+      "maxSourcesHint": "Hoeveel feeds één account mag volgen.",
+      "allowlist": "Feeds uit het eigen netwerk",
+      "allowlistHint": "Interne hosts of netwerken (één per regel, bijv. intranet.example.com of 10.0.0.0/8) waar feeds vandaan mogen komen. Andere privéadressen worden geweigerd."
+    },
     "egress": {
       "fallback": "Terwijl de VPN of proxy weg is",
       "fallbackOptions": {
@@ -5316,7 +5328,8 @@
       "calendar": "Agenda's",
       "contacts": "Contacten",
       "rules": "Labels, regels en afwezigheidsbericht",
-      "prm": "Notities over mensen"
+      "prm": "Notities over mensen",
+      "news": "Nieuws"
     },
     "scopes": {
       "mail_read": "Mail lezen",
@@ -5332,7 +5345,9 @@
       "rules_write": "Labels en regels wijzigen",
       "rules_vacation": "Afwezigheidsbericht vragen",
       "prm_read": "Notities over mensen lezen",
-      "prm_write": "Notities over mensen wijzigen"
+      "prm_write": "Notities over mensen wijzigen",
+      "news_read": "Nieuws lezen",
+      "news_write": "Nieuws wijzigen"
     },
     "scopeHints": {
       "mail_read": "Mappen, zoeken, mails, gesprekken en bijlagen.",
@@ -5348,7 +5363,9 @@
       "rules_write": "Labels, mailregels zonder doorsturen, gemaskeerde adressen.",
       "rules_vacation": "Het afwezigheidsbericht instellen of wijzigen. Vraagt altijd jouw ja.",
       "prm_read": "Wat je hebt genoteerd over mensen die je kent.",
-      "prm_write": "Zulke notities toevoegen en wijzigen. Verwijderen vraagt jouw ja."
+      "prm_write": "Zulke notities toevoegen en wijzigen. Verwijderen vraagt jouw ja.",
+      "news_read": "Feeds, artikelen, collecties en zoeken.",
+      "news_write": "Gelezen en bewaard markeren, feeds toevoegen en verwijderen, collecties."
     },
     "shared": {
       "same": "Zoals ik",

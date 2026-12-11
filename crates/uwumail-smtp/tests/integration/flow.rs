@@ -1033,7 +1033,7 @@ async fn reports_are_read_by_the_server_instead_of_landing_in_a_mailbox() {
 
 /// Hands in mail claiming to be from bank.test, straight from 127.0.0.1, which bank.test's SPF
 /// record does not allow, without a DKIM signature: what a plain forgery looks like.
-async fn forged_bank_mail(server: &TestServer, dmarc: &str) -> String {
+pub(crate) async fn forged_bank_mail(server: &TestServer, dmarc: &str) -> String {
     server.smtp.dns_cache().pin_txt("bank.test", "v=spf1 ip4:198.51.100.1 -all").unwrap();
     server.smtp.dns_cache().pin_txt("_dmarc.bank.test", dmarc).unwrap();
     server.smtp.dns_cache().pin_no_txt("mail.bank.test");

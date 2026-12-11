@@ -359,6 +359,9 @@ pub(crate) fn check_keys(p256dh: &str, auth: &str) -> bool {
     }
 }
 
+/// Item ids at most in one news push; push messages are small (4 KB).
+const MAX_NEWS_ITEM_IDS: usize = 20;
+
 /// A change waiting to be pushed: the account it happened in, from which state on.
 #[derive(Default)]
 struct Pending {
@@ -384,6 +387,7 @@ impl Jmap {
         let mut changes = store.subscribe_changes();
         let mut alerts = store.subscribe_calendar_alerts();
         let mut codes = store.subscribe_verifications();
+        let mut news = store.subscribe_news_notifications();
         let mut pending = Pending::default();
         let mut held: HashMap<i64, Held> = HashMap::new();
         let mut last_sent: HashMap<i64, Instant> = HashMap::new();
@@ -420,6 +424,11 @@ impl Jmap {
                 // Not bundled with the changes: a code is wanted now, the StateChange follows anyway.
                 found = codes.recv() => match found {
                     Ok(found) => push.code(&store, &found).await,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return,
+                },
+                announced = news.recv() => match announced {
+                    Ok(announced) => push.news(&store, &announced).await,
                     Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => return,
                 },
@@ -602,6 +611,31 @@ impl WebPush {
         }
     }
 
+    /// Pushes new news items (docs/news.md) to the account's subscriptions that asked for
+    /// `NewsNotification` (or for every type), while the admin has News on. The title names a
+    /// source the person chose, so it only goes along where the push is encrypted. One item opens
+    /// that item, more the source's or collection's list.
+    async fn news(&self, store: &Store, announced: &uwumail_store::NewsNotification) {
+        if !store.news_allowed() {
+            return;
+        }
+        let Ok(targets) = store.push_targets(vec![announced.account_id]).await else { return };
+        let body = news_json(announced);
+        for target in targets {
+            if target.types.as_ref().is_some_and(|types| !types.iter().any(|t| t == "NewsNotification")) {
+                continue;
+            }
+            let mut body = body.clone();
+            if target.keys.is_none()
+                && let Some(object) = body.as_object_mut()
+            {
+                object.remove("title");
+            }
+            let push = self.clone();
+            tokio::spawn(async move { push.deliver_alert(&target, &body).await });
+        }
+    }
+
     /// Pushes what was held back and is due now, to the subscriptions that are still there.
     async fn release(&self, store: &Store, held: &mut HashMap<i64, Held>, last_sent: &mut HashMap<i64, Instant>) {
         let now = Instant::now();
@@ -664,6 +698,19 @@ fn code_json(found: &uwumail_store::VerificationFound) -> Value {
         "accountId": ids::account(found.account_id),
         "emailId": ids::email(found.email_id),
         "verification": found.detected.to_json(),
+    })
+}
+
+/// The push for new news items: where they are, how many, and which (newest first).
+fn news_json(announced: &uwumail_store::NewsNotification) -> Value {
+    json!({
+        "@type": "NewsNotification",
+        "accountId": ids::account(announced.account_id),
+        "sourceId": announced.source_id.map(ids::news_source),
+        "collectionId": announced.collection_id.map(ids::news_collection),
+        "title": announced.title,
+        "count": announced.item_ids.len(),
+        "itemIds": announced.item_ids.iter().take(MAX_NEWS_ITEM_IDS).map(|id| ids::news_item(*id)).collect::<Vec<_>>(),
     })
 }
 

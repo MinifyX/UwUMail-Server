@@ -94,6 +94,9 @@ const TYPES: &[&str] = &[
     "Shipment",
     "ContactEntry",
     "McpApproval",
+    "NewsSource",
+    "NewsCollection",
+    "NewsItem",
 ];
 
 #[derive(Deserialize)]
@@ -164,13 +167,16 @@ pub(crate) enum Pushed {
 }
 
 /// All push types, for a client that asks for everything: the data types, `EmailDelivery` and the
-/// pseudo-types `CalendarAlert` and `VerificationCode`. The last only reaches Web Push
+/// pseudo-types `CalendarAlert`, `VerificationCode` and `NewsNotification` (Web Push only). `VerificationCode` only reaches Web Push
 /// subscriptions that name it (docs/jmap-verification.md).
 pub(crate) fn all_types() -> Vec<String> {
     TYPES
         .iter()
         .map(|t| t.to_string())
-        .chain(["EmailDelivery", "CalendarAlert", "VerificationCode", "McpApprovalRequest"].map(str::to_owned))
+        .chain(
+            ["EmailDelivery", "CalendarAlert", "VerificationCode", "McpApprovalRequest", "NewsNotification"]
+                .map(str::to_owned),
+        )
         .collect()
 }
 
@@ -342,6 +348,9 @@ pub(crate) async fn type_states(
             continue;
         }
         if kind == "Shipment" && !store.shipments_enabled(account_id).await.unwrap_or(false) {
+            continue;
+        }
+        if kind.starts_with("News") && !store.news_allowed() {
             continue;
         }
         // UserSettings and ProfilePicture have a state of their own (they do not move with mail),
