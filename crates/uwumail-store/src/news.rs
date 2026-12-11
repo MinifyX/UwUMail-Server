@@ -1143,6 +1143,22 @@ impl Store {
         Ok(notifications)
     }
 
+    /// The items last announced to the person, newest first (for MCP's `news_notifications`). Items
+    /// of feeds they no longer subscribe to are left out.
+    pub async fn news_notified_items(&self, account_id: i64, limit: usize) -> Result<Vec<i64>> {
+        self.read(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT n.item_id FROM news_notified n
+                 JOIN news_item i ON i.id = n.item_id
+                 JOIN news_source s ON s.feed_id = i.feed_id AND s.account_id = n.account_id
+                 WHERE n.account_id = ?1 ORDER BY i.created_at DESC, i.id DESC LIMIT ?2",
+            )?;
+            let ids = stmt.query_map(params![account_id, limit as i64], |row| row.get(0))?;
+            Ok(ids.collect::<rusqlite::Result<_>>()?)
+        })
+        .await
+    }
+
     /// The daily cleanup: feeds nobody subscribes to go with their items; items go once they are
     /// older than every subscriber keeps them and nobody starred them. Never touches mail.
     /// Returns how many items went.

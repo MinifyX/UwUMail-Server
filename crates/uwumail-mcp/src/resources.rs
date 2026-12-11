@@ -38,6 +38,7 @@ fn fixed() -> Vec<(&'static str, &'static str, &'static str, Option<&'static str
         ("uwumail://identities", "Identities", "The addresses the person may send from", Some("mcp:mail.read")),
         ("uwumail://signatures", "Signatures", "The person's signatures", Some("mcp:mail.read")),
         ("uwumail://approvals", "Approvals", "This connection's waiting approvals", None),
+        ("uwumail://news/unread", "Unread news", "The newest 50 unread news items", Some("mcp:news.read")),
     ]
 }
 
@@ -49,8 +50,8 @@ fn allowed(scopes: &scopes::Scopes, need: Option<&str>) -> bool {
 }
 
 /// `resources/list`.
-pub async fn list(_inner: &Inner, auth: &Authorized, _session: &Session) -> RpcResult {
-    let scopes = scopes::effective(&auth.account, &auth.connection.scopes);
+pub async fn list(inner: &Inner, auth: &Authorized, _session: &Session) -> RpcResult {
+    let scopes = scopes::effective(&inner.store, &auth.account, &auth.connection.scopes);
     let resources: Vec<Value> = fixed()
         .into_iter()
         .filter(|(_, _, _, need)| allowed(&scopes, *need))
@@ -195,6 +196,13 @@ async fn contents(inner: &Inner, auth: &Authorized, session: &Arc<Session>, para
             }
             Ok(text_contents(&uri, parts.join("\n\n")))
         }
+        "uwumail://news/unread" => {
+            need(&scopes, "mcp:news.read", &uri)?;
+            let output = tools::run_tool(&mut call, "news_search", &json!({ "unread": true, "limit": 50 }))
+                .await
+                .map_err(fail)?;
+            Ok(text_contents(&uri, output.text))
+        }
         "uwumail://calendar/week" => {
             need(&scopes, "mcp:calendar.read", &uri)?;
             let (text, _) = events(&mut call, 0, 7).await.map_err(fail)?;
@@ -326,6 +334,7 @@ pub async fn changed(inner: &Arc<Inner>, change: StateChange) {
                 "uwumail://calendar/week" => kinds.iter().any(|k| k == "CalendarEvent"),
                 "uwumail://identities" | "uwumail://signatures" => kinds.iter().any(|k| k == "Identity"),
                 "uwumail://approvals" => kinds.iter().any(|k| k == "McpApproval"),
+                "uwumail://news/unread" => kinds.iter().any(|k| k == "NewsItem" || k == "NewsSource"),
                 other => other.starts_with("uwumail://mailbox/") && mail_seen,
             };
             if hit {

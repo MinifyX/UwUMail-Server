@@ -118,6 +118,17 @@ the tap handled in `ios_notifications.rs` of the client.
 - The push carries `sourceId` or `collectionId`, `count` and `itemIds` (newest first): one item opens
   it, more open the list.
 
+## AI assistants (MCP)
+
+Assistants connected over [MCP](mcp.md#news) get News with the scopes `mcp:news.read` and
+`mcp:news.write`, only while the admin has News on (off, the tools, the resource
+`uwumail://news/unread` and the scopes in the portal are gone). The tools run the JMAP methods
+below in-process, as the person. Everything a feed says is fenced as text of strangers, and reading
+an item's text locks the conversation for changes like mail from a stranger. Removing a source,
+marking all read and deleting a collection land in the activity log with undo, without an extra
+yes. `news_notifications` lists what `news_notified` holds, newest item first. Code:
+`crates/uwumail-mcp/src/tools/news.rs`, tests in `crates/uwumail-mcp/tests/integration/news.rs`.
+
 ## JMAP (`urn:uwumail:jmap:news`)
 
 The template for the webmail, the apps and UwUNews for iOS. Code: `crates/uwumail-jmap/src/methods/news.rs`,

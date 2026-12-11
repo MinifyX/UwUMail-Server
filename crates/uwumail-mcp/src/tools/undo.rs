@@ -85,6 +85,7 @@ async fn undo_entry(call: &mut Call<'_>, entry: &McpActivity) -> Result<Undone, 
         "contacts" => super::contacts::undo(call, &kind, &undo).await,
         "rules" => super::rules::undo(call, &kind, &undo).await,
         "prm" => super::prm::undo(call, &kind, &undo).await,
+        "news" => super::news::undo(call, &kind, &undo).await,
         _ => None,
     };
     let outcome = outcome.unwrap_or_else(|| Err(ToolError::new("not_undoable", "This action can't be undone.")))?;

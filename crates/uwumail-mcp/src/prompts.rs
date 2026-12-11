@@ -55,8 +55,8 @@ async fn voice(inner: &Inner, auth: &Authorized) -> (&'static str, bool) {
     (language, playful)
 }
 
-pub async fn list(_inner: &Inner, auth: &Authorized) -> Value {
-    let scopes = scopes::effective(&auth.account, &auth.connection.scopes);
+pub async fn list(inner: &Inner, auth: &Authorized) -> Value {
+    let scopes = scopes::effective(&inner.store, &auth.account, &auth.connection.scopes);
     let prompts: Vec<Value> = PROMPTS
         .iter()
         .filter(|p| scopes.has(p.scope))
@@ -93,7 +93,7 @@ fn language_name(code: &str) -> &'static str {
 
 pub async fn get(inner: &Inner, auth: &Authorized, params: &Value) -> Result<Value, (i64, String)> {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-    let scopes = scopes::effective(&auth.account, &auth.connection.scopes);
+    let scopes = scopes::effective(&inner.store, &auth.account, &auth.connection.scopes);
     let prompt = PROMPTS
         .iter()
         .find(|p| p.name == name && scopes.has(p.scope))

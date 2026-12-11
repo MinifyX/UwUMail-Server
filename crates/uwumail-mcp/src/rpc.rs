@@ -120,7 +120,7 @@ pub async fn post(State(inner): State<Arc<Inner>>, headers: HeaderMap, body: Byt
                 }
                 return json_response(rpc_error(id, -32000, "rate_limited", Some(json!({ "retryAfter": wait }))));
             }
-            check_scopes(&session, &auth);
+            check_scopes(&inner, &session, &auth);
             let streams = headers
                 .get(header::ACCEPT)
                 .and_then(|v| v.to_str().ok())
@@ -182,11 +182,13 @@ async fn touch(inner: &Inner, auth: &Authorized) {
 }
 
 /// Tells the client when the tools it may use changed since it last listed them.
-fn check_scopes(session: &Session, auth: &Authorized) {
-    let now = scopes::effective(&auth.account, &auth.connection.scopes).0;
+fn check_scopes(inner: &Inner, session: &Session, auth: &Authorized) {
+    let now = scopes::effective(&inner.store, &auth.account, &auth.connection.scopes).0;
     let mut known = session.scopes.lock().expect("scopes");
     if !known.is_empty() && *known != now {
         session.notify(&json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }));
+        // Resources follow the scopes too (News switched on or off).
+        session.notify(&json!({ "jsonrpc": "2.0", "method": "notifications/resources/list_changed" }));
     }
     *known = now;
 }
@@ -208,7 +210,7 @@ async fn initialize(inner: &Arc<Inner>, auth: &Authorized, id: Value, message: &
         params.get("capabilities").unwrap_or(&Value::Null),
         client_name.clone(),
     ));
-    *session.scopes.lock().expect("scopes") = scopes::effective(&auth.account, &auth.connection.scopes).0;
+    *session.scopes.lock().expect("scopes") = scopes::effective(&inner.store, &auth.account, &auth.connection.scopes).0;
     {
         let mut sessions = inner.sessions.lock().expect("sessions");
         // At most 20 sessions per connection: the oldest go.
