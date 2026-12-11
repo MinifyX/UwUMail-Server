@@ -367,7 +367,12 @@ fn labels_of(record: &EmailRecord, names: &HashMap<String, String>) -> Vec<Strin
 }
 
 /// The trust facts of a mail, from its raw message.
-async fn trust_of(call: &mut Call<'_>, record: &EmailRecord, raw: &[u8], mismatched: &[(String, String)]) -> Trust {
+pub(crate) async fn trust_of(
+    call: &mut Call<'_>,
+    record: &EmailRecord,
+    raw: &[u8],
+    mismatched: &[(String, String)],
+) -> Trust {
     let in_junk = call.view().await.in_junk(record);
     trust::assess(call.store(), call.inner.jmap.hostname(), call.account.id, record, raw, in_junk, mismatched).await
 }
@@ -662,7 +667,7 @@ fn header(headers: &[(String, String)], name: &str) -> Option<String> {
     headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.chars().take(500).collect())
 }
 
-async fn get_email(call: &mut Call<'_>, args: &Value) -> ToolResult {
+pub(crate) async fn get_email(call: &mut Call<'_>, args: &Value) -> ToolResult {
     let id = parse_id('e', &required(args, "id")?).ok_or_else(|| ToolError::not_found("The mail"))?;
     let view = call.view().await.clone();
     let (account, record) = view.email(call.store(), id).await.ok_or_else(|| ToolError::not_found("The mail"))?;

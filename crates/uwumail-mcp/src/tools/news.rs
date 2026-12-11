@@ -4,7 +4,8 @@
 //!
 //! Everything a feed says (titles, summaries, article text, authors, links, the feed's name) was
 //! written by whoever publishes it: fenced like mail. Reading an item's text locks the session for
-//! writing; lists and search do not.
+//! writing; lists and search do not. A newsletter item is a mail: it carries the mail's trust, is
+//! read as the mail (locking as mail does), and is left out where the assistant may not see the mail.
 
 use serde_json::{Map, Value, json};
 use uwumail_store::{BlobHash, NewsSourceSettings};
@@ -30,8 +31,19 @@ const CHUNK: usize = 500;
 // shortcut: marks past this many are not restored on undo; raise it if people undo large feeds.
 const MAX_KEPT_MARKS: usize = 5000;
 
-const ITEM_PROPERTIES: &[&str] =
-    &["id", "sourceId", "title", "link", "author", "publishedAt", "receivedAt", "summary", "isRead", "isStarred"];
+const ITEM_PROPERTIES: &[&str] = &[
+    "id",
+    "sourceId",
+    "emailId",
+    "title",
+    "link",
+    "author",
+    "publishedAt",
+    "receivedAt",
+    "summary",
+    "isRead",
+    "isStarred",
+];
 /// What the person sets on a source, as tool arguments and JMAP properties alike.
 const SOURCE_KEYS: &[&str] = &["title", "folder", "notify", "fullText"];
 const COLLECTION_KEYS: &[&str] = &["name", "symbol", "color", "sourceIds", "rules", "notify", "position"];
@@ -112,7 +124,8 @@ pub(crate) fn tools() -> Vec<Tool> {
             READ,
             &description(
                 "One news item with its text (the article's full text when the source fetches it, else the feed's \
-                 content), as plain text. Reading it locks this conversation for changes: the text is a stranger's.",
+                 content), as plain text. Reading it locks this conversation for changes: the text is a stranger's. \
+                 A newsletter (an item with emailId) is read as its mail, with the mail's trust and lock.",
             ),
             schema(
                 json!({
@@ -309,11 +322,12 @@ fn list_of(got: &Value) -> Vec<Value> {
     got["list"].as_array().cloned().unwrap_or_default()
 }
 
-/// A source's name: the person's own, else the feed's, else its address.
+/// A source's name: the person's own, else the feed's, else its address (or a newsletter's matcher).
 fn source_name(source: &Value) -> String {
     ["title", "feedTitle", "url"]
         .iter()
         .find_map(|key| source[*key].as_str().filter(|s| !s.trim().is_empty()))
+        .or_else(|| source["matcher"]["value"].as_str())
         .unwrap_or("")
         .to_owned()
 }
@@ -351,12 +365,28 @@ fn link(item: &Value) -> Option<String> {
     item["link"].as_str().map(clean_link)
 }
 
+/// A newsletter item's mail, as the mail tools see it: `None` for a feed's item, `Some(None)` for a
+/// mail the assistant may not see.
+async fn newsletter_trust(call: &mut Call<'_>, item: &Value) -> Option<Option<crate::trust::Trust>> {
+    let email = item["emailId"].as_str()?;
+    let Some(number) = email.strip_prefix('e').and_then(|n| n.parse::<i64>().ok()) else { return Some(None) };
+    let view = call.view().await.clone();
+    let Some((_, record)) = view.email(call.store(), number).await else { return Some(None) };
+    let raw = call.store().blob(&record.blob).await.unwrap_or_default();
+    Some(Some(super::mail::trust_of(call, &record, &raw, &[]).await))
+}
+
 /// Items as lines with their stranger's text fenced, and as structured hits.
 async fn render(call: &mut Call<'_>, items: Vec<Value>, names: &[Value]) -> (String, Vec<Value>, Vec<String>) {
     let mut text = String::new();
     let mut hits = Vec::new();
     let mut ids = Vec::new();
     for item in items {
+        let trust = match newsletter_trust(call, &item).await {
+            Some(None) => continue,
+            Some(Some(trust)) => Some(trust),
+            None => None,
+        };
         let id = item["id"].as_str().unwrap_or("").to_owned();
         let source_id = item["sourceId"].as_str().unwrap_or("");
         let source = names.iter().find(|s| s["id"].as_str() == Some(source_id)).map(source_name).unwrap_or_default();
@@ -376,16 +406,26 @@ async fn render(call: &mut Call<'_>, items: Vec<Value>, names: &[Value]) -> (Str
         if !summary.is_empty() {
             body.push_str(&format!("\n{summary}"));
         }
+        let mut attrs = vec![("source", "news"), ("id", id.as_str())];
+        let newsletter = match &trust {
+            Some(trust) => {
+                attrs.push(("trust", trust.label()));
+                format!(", newsletter mail {}, trust: {}", item["emailId"].as_str().unwrap_or(""), trust.label())
+            }
+            None => String::new(),
+        };
         text.push_str(&format!(
-            "{id} (in {source_id}, {}{}) on {}\n{}\n",
+            "{id} (in {source_id}, {}{}{newsletter}) on {}\n{}\n",
             if read { "read" } else { "unread" },
             if starred { ", starred" } else { "" },
             date.as_str().unwrap_or("no date"),
-            call.fence(&body, &[("source", "news"), ("id", &id)]),
+            call.fence(&body, &attrs),
         ));
         hits.push(json!({
             "id": id,
             "sourceId": source_id,
+            "emailId": item["emailId"],
+            "trust": trust.as_ref().map(crate::trust::Trust::to_json),
             "source": source,
             "title": title,
             "link": link(&item),
@@ -475,7 +515,7 @@ async fn search(call: &mut Call<'_>, args: &Value) -> ToolResult {
                     "NewsItem/get",
                     json!({ "accountId": own, "#ids": { "resultOf": "c0", "name": "NewsItem/query", "path": "/ids" }, "properties": ITEM_PROPERTIES }),
                 ),
-                ("NewsSource/get", json!({ "accountId": own, "ids": null, "properties": ["id", "title", "feedTitle", "url"] })),
+                ("NewsSource/get", json!({ "accountId": own, "ids": null, "properties": ["id", "title", "feedTitle", "url", "matcher"] })),
             ],
         )
         .await?;
@@ -513,6 +553,16 @@ async fn get_item(call: &mut Call<'_>, args: &Value) -> ToolResult {
     properties.extend(["contentHtml", "fullTextHtml"]);
     let got = get_items(call, std::slice::from_ref(&id), &properties).await?;
     let item = list_of(&got).into_iter().next().ok_or_else(|| ToolError::not_found("The item"))?;
+    // A newsletter is read as its mail: its trust, its lock, and only if the assistant may see it.
+    if let Some(email) = item["emailId"].as_str() {
+        let mut mail_args = json!({ "id": email });
+        for key in ["offset", "maxChars"] {
+            if !args[key].is_null() {
+                mail_args[key] = args[key].clone();
+            }
+        }
+        return super::mail::get_email(call, &mail_args).await;
+    }
     // A feed is anyone's: its text may be written for the assistant.
     call.lock();
     let full = item["fullTextHtml"].as_str().filter(|h| !h.trim().is_empty());

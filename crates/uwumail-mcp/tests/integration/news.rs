@@ -192,3 +192,36 @@ async fn reading_marking_sources_and_collections() {
     assert_eq!(result["_meta"]["uwumail/writeLocked"], true);
     assert_eq!(client.error("news_mark", json!({ "ids": [c], "read": true })).await, "write_locked");
 }
+
+/// A newsletter item is a mail to the assistant: the mail's trust, the mail's lock, and nothing of
+/// a mail it may not see.
+#[tokio::test]
+async fn newsletters_follow_the_mail_rules() {
+    let s = server().await;
+    switch(&s, true);
+    let account = s.id("mini").await;
+    let rule = uwumail_store::NewsMailRule::Domain("shop.example.com".into());
+    let source = s.store.create_news_mail_source(account, rule, Default::default()).await.unwrap();
+    s.know("mini", "letter@shop.example.com").await;
+    let kept = s.deliver("mini", &mail_from("letter@shop.example.com", "Neue Kratzbäume", "Im Angebot", true)).await;
+    s.store.add_newsletter_item(account, source, kept).await.unwrap();
+    // One in Trash, which this connection may not see.
+    let trash = mail_from("letter@shop.example.com", "Alte Kratzbäume", "Vorbei", true);
+    let hidden = s.deliver_to("mini", &trash, uwumail_store::MailboxRole::Trash, &[]).await;
+    s.store.add_newsletter_item(account, source, hidden).await.unwrap();
+
+    let token = s.token("mini", &["mcp:news.write"]).await;
+    let mut client = s.client(&token).await;
+    let found = client.ok("news_search", json!({})).await;
+    let hits = found["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 1, "{found}");
+    assert_eq!(hits[0]["emailId"], format!("e{kept}"));
+    assert_eq!(hits[0]["trust"]["sender"], "known", "{found}");
+
+    // Read as the mail: a known, authenticated sender does not lock, unlike a feed.
+    let id = hits[0]["id"].as_str().unwrap().to_owned();
+    let result = client.tool("news_get_item", json!({ "id": id })).await;
+    assert_eq!(result["isError"], false, "{result}");
+    assert!(Client::text(&result).contains("Im Angebot"), "{result}");
+    assert_eq!(result["_meta"]["uwumail/writeLocked"], false);
+}
