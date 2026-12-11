@@ -41,8 +41,8 @@ pub fn read(bytes: &[u8]) -> Result<Opml> {
     let mut reader = Reader::from_reader(bytes);
     reader.config_mut().trim_text(true);
     let mut opml = Opml::default();
-    // The stack of open outlines: Some(folder index) for a folder, None for a
-    // feed or something we skip.
+    // The stack of open outlines, each with the folder it is in (Some(folder
+    // index)) or None outside any: the lookup stays O(1) however deep it nests.
     let mut stack: Vec<Option<usize>> = Vec::new();
     let mut saw_root = false;
     let mut buf = Vec::new();
@@ -67,7 +67,7 @@ pub fn read(bytes: &[u8]) -> Result<Opml> {
                         .filter(|v| !v.is_empty())
                 };
                 let title = attr("title").or_else(|| attr("text"));
-                let folder = stack.iter().flatten().next().copied();
+                let folder = stack.last().copied().flatten();
                 let opened = if let Some(xml_url) = attr("xmlUrl") {
                     let outline =
                         Outline { title: title.unwrap_or_else(|| xml_url.clone()), xml_url, html_url: attr("htmlUrl") };
@@ -83,7 +83,7 @@ pub fn read(bytes: &[u8]) -> Result<Opml> {
                     None
                 };
                 if !empty {
-                    stack.push(opened);
+                    stack.push(opened.or(folder));
                 }
             }
             Event::End(ref e) if e.local_name().as_ref() == "outline" => {

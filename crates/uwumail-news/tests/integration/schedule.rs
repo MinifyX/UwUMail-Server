@@ -203,3 +203,62 @@ async fn a_redirected_feed_moves_to_its_address_once_for_everyone() {
     assert_eq!(store.query_news_items(mini, of_moved).await.unwrap(), all(maxi).await.unwrap());
     assert_eq!(all(maxi).await.unwrap().len(), 1, "the items once");
 }
+
+fn fetched(range: std::ops::Range<usize>, published_at: i64) -> uwumail_store::NewsFetched {
+    uwumail_store::NewsFetched {
+        url: None,
+        title: "Example".into(),
+        site_url: None,
+        ttl_minutes: None,
+        etag: None,
+        last_modified: None,
+        items: range
+            .map(|i| uwumail_store::NewNewsItem {
+                guid: format!("g{i}"),
+                title: format!("Item {i}"),
+                link: None,
+                // Oversized on the newest one only: the test stays small.
+                author: Some(if i == 1199 { "x".repeat(10_000) } else { "x".into() }),
+                published_at: Some(published_at + i as i64),
+                summary: String::new(),
+                content: if i == 1199 { "y".repeat(300 * 1024) } else { String::new() },
+                text: String::new(),
+                image_url: None,
+            })
+            .collect(),
+    }
+}
+
+#[tokio::test]
+async fn a_feed_keeps_a_bounded_number_of_items_with_dates_never_ahead() {
+    let (store, _dir) = store().await;
+    let mini = account(&store, "mini").await;
+    store.create_news_source(mini, "https://news.example.org/feed", Default::default()).await.unwrap();
+    let feed = store.news_feeds_due(10).await.unwrap()[0].id;
+    let now = chrono::Utc::now().timestamp();
+    // Endless new items, all dated a year ahead.
+    store.record_news_fetch(feed, Some(fetched(0..600, now + 365 * 86_400)), 0).await.unwrap();
+    store.record_news_fetch(feed, Some(fetched(600..1200, now + 365 * 86_400)), 0).await.unwrap();
+    let ids = store.query_news_items(mini, NewsItemFilter::default()).await.unwrap();
+    assert_eq!(ids.len(), 1000, "the newest 1000 stay");
+    let item = &store.news_items(mini, vec![ids[0]]).await.unwrap()[0];
+    assert!(item.published_at.unwrap() <= chrono::Utc::now().timestamp(), "no date in the future");
+    assert_eq!(item.content.len(), 256 * 1024);
+    assert_eq!(item.author.as_deref().map(str::len), Some(1024));
+}
+
+#[tokio::test]
+async fn one_account_or_host_cannot_take_a_whole_round() {
+    let (store, _dir) = store().await;
+    let (mini, maxi) = (account(&store, "mini").await, account(&store, "maxi").await);
+    for i in 0..30 {
+        store.create_news_source(mini, &format!("https://h{i}.example.org/feed"), Default::default()).await.unwrap();
+    }
+    for i in 0..12 {
+        store.create_news_source(maxi, &format!("https://one.example.net/feed{i}"), Default::default()).await.unwrap();
+    }
+    let due = store.news_feeds_due(200).await.unwrap();
+    let on = |host: &str| due.iter().filter(|f| f.url.contains(host)).count();
+    assert_eq!(on(".example.org/"), 25, "per account");
+    assert_eq!(on("one.example.net/"), 10, "per host");
+}

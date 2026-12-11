@@ -41,6 +41,16 @@ const WORDS_MAX: usize = 50;
 const WORD_MAX_CHARS: usize = 100;
 /// Plain text kept per item for rules and search.
 const TEXT_MAX_CHARS: usize = 50_000;
+/// What one feed item may keep: a hostile feed must not grow the shared database without end.
+const CONTENT_MAX_BYTES: usize = 256 * 1024;
+const SUMMARY_MAX_BYTES: usize = 64 * 1024;
+const GUID_MAX_BYTES: usize = 2048;
+const AUTHOR_MAX_BYTES: usize = 1024;
+/// Feeds of one account, and of one host, fetched per round of the scheduler.
+const FEEDS_DUE_PER_ACCOUNT: i64 = 25;
+const FEEDS_DUE_PER_HOST: i64 = 10;
+/// Items a feed keeps beyond the starred ones, newest first; the rest go with the fetch.
+const FEED_ITEMS_MAX: i64 = 1000;
 
 /// `[news]` in the configuration: the admin's side (docs/news.md).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -268,6 +278,15 @@ pub struct NewsNotification {
     pub item_ids: Vec<i64>,
 }
 
+/// Cut to at most `max` bytes on a character boundary.
+fn capped(mut value: String, max: usize) -> String {
+    if value.len() > max {
+        let end = (0..=max).rev().find(|&i| value.is_char_boundary(i)).unwrap_or(0);
+        value.truncate(end);
+    }
+    value
+}
+
 fn clipped(value: &str, max: usize) -> Option<String> {
     let value = value.trim();
     (!value.is_empty()).then(|| value.chars().take(max).collect())
@@ -472,8 +491,12 @@ fn query_items(conn: &Connection, account_id: i64, filter: &NewsItemFilter) -> R
         conditions.push(format!("coalesce(i.published_at, i.created_at) <= {}", bind(until.into())));
     }
     let rules = collection.as_ref().map(|c| &c.rules).filter(|rules| !rules.is_empty());
-    let content =
-        if rules.is_some_and(|r| r.search_in == SearchIn::TitleAndContent) { "i.summary, i.text" } else { "'', ''" };
+    let content = if rules.is_some_and(|r| r.search_in == SearchIn::TitleAndContent) {
+        // Rules look at the start of the text only: matching runs over every item on every query.
+        "substr(i.summary, 1, 5000), substr(i.text, 1, 5000)"
+    } else {
+        "'', ''"
+    };
     let sql = format!(
         "SELECT i.id, i.title, {content} FROM news_item i
          {MINE}
@@ -518,7 +541,7 @@ fn record_fetch(
         .ok_or_else(|| StoreError::NotFound(format!("news feed {feed_id}")))?;
     let mut created = Vec::new();
     let mut updated = Vec::new();
-    let mut new_texts: HashMap<i64, (String, String, String)> = HashMap::new();
+    let mut doomed = Vec::new();
     let mut title = old_title.clone();
     match fetched {
         None => {
@@ -558,10 +581,15 @@ fn record_fetch(
             )?;
             // Older than anyone keeps them: they would only go again at the next cleanup.
             let oldest = now - retention_secs(tx, feed_id)?;
-            for item in fetched.items {
-                if item.published_at.is_some_and(|at| at < oldest) {
+            for mut item in fetched.items {
+                // A date in the future would never expire.
+                item.published_at = item.published_at.map(|at| at.min(now));
+                if item.published_at.is_some_and(|at| at < oldest) || item.guid.len() > GUID_MAX_BYTES {
                     continue;
                 }
+                item.summary = capped(item.summary, SUMMARY_MAX_BYTES);
+                item.content = capped(item.content, CONTENT_MAX_BYTES);
+                item.author = item.author.map(|author| capped(author, AUTHOR_MAX_BYTES));
                 let item_title = clipped(&item.title, TITLE_MAX_CHARS).unwrap_or_default();
                 let link = item.link.filter(|link| link.len() <= URL_MAX_BYTES);
                 let image = item.image_url.filter(|url| url.len() <= URL_MAX_BYTES);
@@ -600,7 +628,6 @@ fn record_fetch(
                             )?;
                         indexed(tx, id, &item_title, &item.summary, &text)?;
                         created.push(id);
-                        new_texts.insert(id, (item_title, item.summary, text));
                     }
                     Some((id, t, s, c, l))
                         if t != item_title || s != item.summary || c != item.content || l != link =>
@@ -634,6 +661,9 @@ fn record_fetch(
                     }
                 }
             }
+            doomed = beyond_cap(tx, feed_id)?;
+            created.retain(|id| !doomed.contains(id));
+            updated.retain(|id| !doomed.contains(id));
         }
     }
     let source_changed = title != old_title || old_error.is_some();
@@ -655,7 +685,7 @@ fn record_fetch(
         }
     }
     for (source_id, account_id, primed, _) in subscribers {
-        if created.is_empty() && updated.is_empty() && !source_changed && primed {
+        if created.is_empty() && updated.is_empty() && doomed.is_empty() && !source_changed && primed {
             continue;
         }
         if !primed {
@@ -663,18 +693,36 @@ fn record_fetch(
         } else {
             recorded.announce.extend(created.iter().map(|id| (account_id, *id)));
         }
-        if created.is_empty() && updated.is_empty() && !source_changed {
+        if created.is_empty() && updated.is_empty() && doomed.is_empty() && !source_changed {
             continue;
         }
         let modseq = next_modseq(tx, account_id)?;
         item_changes(tx, account_id, modseq, &created, "created")?;
         item_changes(tx, account_id, modseq, &updated, "updated")?;
+        item_changes(tx, account_id, modseq, &doomed, "destroyed")?;
         if source_changed {
             record_change(tx, account_id, modseq, "NewsSource", source_id, "updated")?;
         }
         touched.push((account_id, modseq));
     }
     Ok((recorded, touched))
+}
+
+/// Deletes what a feed holds beyond the newest [`FEED_ITEMS_MAX`] that nobody starred; returns their ids.
+fn beyond_cap(tx: &Transaction<'_>, feed_id: i64) -> Result<Vec<i64>> {
+    let doomed: Vec<i64> = {
+        let mut stmt = tx.prepare_cached(
+            "SELECT id FROM news_item i WHERE feed_id = ?1
+               AND NOT EXISTS (SELECT 1 FROM news_item_state st WHERE st.item_id = i.id AND st.starred_at IS NOT NULL)
+             ORDER BY coalesce(published_at, created_at) DESC, id DESC LIMIT -1 OFFSET ?2",
+        )?;
+        stmt.query_map(params![feed_id, FEED_ITEMS_MAX], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    let mut delete = tx.prepare_cached("DELETE FROM news_item WHERE id = ?1")?;
+    for id in &doomed {
+        delete.execute([id])?;
+    }
+    Ok(doomed)
 }
 
 /// A feed that answered from another address (a redirect) moves there: one row and one fetch per
@@ -1357,16 +1405,23 @@ impl Store {
     /// Marks everything through `filter` as read (unread items only). Returns the items marked.
     pub async fn mark_news_read(&self, account_id: i64, filter: NewsItemFilter) -> Result<Vec<i64>> {
         let filter = NewsItemFilter { read: Some(false), ..filter };
+        // The matching runs outside the writer: with rules over long texts it can take a while.
+        let ids = self.read(move |conn| query_items(conn, account_id, &filter)).await?;
+        if ids.is_empty() {
+            return Ok(ids);
+        }
         let (ids, modseq) = self
             .write(move |tx| {
-                let ids = query_items(tx, account_id, &filter)?;
-                if ids.is_empty() {
-                    return Ok((ids, None));
-                }
                 let mut batch = Batch { by_hand: false, ..Batch::new(account_id) };
-                for id in &ids {
-                    let email_id: Option<i64> =
-                        tx.query_row("SELECT email_id FROM news_item WHERE id = ?1", [id], |row| row.get(0))?;
+                let mut marked = Vec::with_capacity(ids.len());
+                for id in ids {
+                    let email_id: Option<Option<i64>> = tx
+                        .prepare_cached("SELECT email_id FROM news_item WHERE id = ?1")?
+                        .query_row([id], |row| row.get(0))
+                        .optional()?;
+                    // Gone since the read (cleanup, cap).
+                    let Some(email_id) = email_id else { continue };
+                    marked.push(id);
                     match email_id {
                         Some(email_id) => set_seen(tx, &mut batch, email_id, true)?,
                         None => {
@@ -1378,9 +1433,12 @@ impl Store {
                         }
                     }
                 }
+                if marked.is_empty() {
+                    return Ok((marked, None));
+                }
                 let modseq = batch.modseq(tx)?;
-                item_changes(tx, account_id, modseq, &ids, "updated")?;
-                Ok((ids, Some(modseq)))
+                item_changes(tx, account_id, modseq, &marked, "updated")?;
+                Ok((marked, Some(modseq)))
             })
             .await?;
         if let Some(modseq) = modseq {
@@ -1389,25 +1447,41 @@ impl Store {
         Ok(ids)
     }
 
-    /// Feeds someone subscribes to whose turn it is, longest waiting first.
+    /// Feeds someone subscribes to whose turn it is, longest waiting first; at most
+    /// [`FEEDS_DUE_PER_ACCOUNT`] of one account (its first subscriber) and [`FEEDS_DUE_PER_HOST`] of one
+    /// host, so nobody's slow or ever-new feeds hold up everyone else's.
     pub async fn news_feeds_due(&self, limit: usize) -> Result<Vec<NewsFeedDue>> {
         let now = now();
         self.read(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT id, url, etag, last_modified, ttl_minutes, failures FROM news_feed f
-                 WHERE next_fetch_at <= ?1 AND EXISTS (SELECT 1 FROM news_source s WHERE s.feed_id = f.id)
+                "WITH due AS (
+                     SELECT id, url, etag, last_modified, ttl_minutes, failures, next_fetch_at,
+                            (SELECT min(account_id) FROM news_source s WHERE s.feed_id = f.id) AS owner,
+                            substr(url, instr(url, '://') + 3) AS rest
+                     FROM news_feed f
+                     WHERE next_fetch_at <= ?1 AND EXISTS (SELECT 1 FROM news_source s WHERE s.feed_id = f.id)
+                 ), ranked AS (
+                     SELECT *,
+                            row_number() OVER (PARTITION BY owner ORDER BY next_fetch_at, id) AS by_owner,
+                            row_number() OVER (PARTITION BY substr(rest, 1, instr(rest || '/', '/') - 1)
+                                               ORDER BY next_fetch_at, id) AS by_host
+                     FROM due
+                 )
+                 SELECT id, url, etag, last_modified, ttl_minutes, failures FROM ranked
+                 WHERE by_owner <= ?3 AND by_host <= ?4
                  ORDER BY next_fetch_at, id LIMIT ?2",
             )?;
-            let rows = stmt.query_map(params![now, limit as i64], |row| {
-                Ok(NewsFeedDue {
-                    id: row.get(0)?,
-                    url: row.get(1)?,
-                    etag: row.get(2)?,
-                    last_modified: row.get(3)?,
-                    ttl_minutes: row.get(4)?,
-                    failures: row.get::<_, i64>(5)?.clamp(0, i64::from(u32::MAX)) as u32,
-                })
-            })?;
+            let rows =
+                stmt.query_map(params![now, limit as i64, FEEDS_DUE_PER_ACCOUNT, FEEDS_DUE_PER_HOST], |row| {
+                    Ok(NewsFeedDue {
+                        id: row.get(0)?,
+                        url: row.get(1)?,
+                        etag: row.get(2)?,
+                        last_modified: row.get(3)?,
+                        ttl_minutes: row.get(4)?,
+                        failures: row.get::<_, i64>(5)?.clamp(0, i64::from(u32::MAX)) as u32,
+                    })
+                })?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
         .await

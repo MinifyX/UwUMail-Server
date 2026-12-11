@@ -5,6 +5,12 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
 
 ## Unreleased
 
+- News hardening: a feed keeps at most its newest 1000 unstarred items, dates ahead are taken as
+  now and oversized items are cut; each scheduler round takes at most 25 feeds of one account and
+  10 of one host, with 10 s for an answer's headers; feed lookups have one 45 s deadline and parse
+  off the runtime, one `NewsSource/set` looks up five addresses at most (`rateLimit`); OPML import
+  writes at most once per free place and parses nested folders in linear time; collection rules
+  look at the first 5000 characters, and `NewsItem/markAllRead` matches outside the writer.
 - Shared mailboxes: members who may send as one can read and set its out-of-office reply over
   JMAP (`VacationResponse` in the shared account), so the apps manage it next to their own.
 

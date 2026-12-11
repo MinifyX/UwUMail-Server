@@ -41,6 +41,8 @@ pub const MAX_BYTES: usize = 5 * 1024 * 1024;
 pub const MAX_REDIRECTS: usize = 5;
 /// For a whole request: connecting, redirects and the body.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
+/// For connecting and the answer's headers, each hop: a host that does not answer frees its slot soon.
+pub const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often a feed is asked for when nothing says otherwise.
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(30 * 60);
 /// The longest a feed waits on its own word (`<ttl>`, `max-age`) or after errors.
@@ -343,7 +345,10 @@ impl Fetcher {
                 request = request.header(IF_MODIFIED_SINCE, modified);
             }
             let request = request.body(Empty::new()).map_err(|err| Error::Url(err.to_string()))?;
-            let response = self.client.request(request).await.map_err(|err| failure(&err))?;
+            let response = tokio::time::timeout(HEADER_TIMEOUT, self.client.request(request))
+                .await
+                .map_err(|_| Error::Timeout)?
+                .map_err(|err| failure(&err))?;
             let status = response.status();
             let headers = response.headers();
             let header = |name| headers.get(name).and_then(|v: &hyper::header::HeaderValue| v.to_str().ok());

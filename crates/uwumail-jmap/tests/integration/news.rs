@@ -215,6 +215,13 @@ async fn sources_items_collections_and_opml() {
     let sources = call(&server, "NewsSource/get", json!({ "accountId": account })).await;
     assert_eq!(sources["list"][1]["folder"], "Mehr", "{sources}");
 
+    // One set looks up a few addresses at most; the rest are refused before anything is fetched.
+    let create: serde_json::Map<String, Value> =
+        (0..6).map(|i| (format!("u{i}"), json!({ "url": format!("{base}/{i}") }))).collect();
+    let set = call(&server, "NewsSource/set", json!({ "accountId": account, "create": create })).await;
+    assert_eq!(set["notCreated"]["u5"]["type"], "rateLimit", "{set}");
+    assert_eq!(set["notCreated"]["u0"]["type"], "overQuota", "{set}");
+
     // Unsubscribing takes the items along.
     call(&server, "NewsSource/set", json!({ "accountId": account, "destroy": [source] })).await;
     let left = call(&server, "NewsItem/query", json!({ "accountId": account })).await;
