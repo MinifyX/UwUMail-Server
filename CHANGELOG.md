@@ -3,6 +3,17 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.43.1
+
+0.43.0 was never published as an image or release: its image scan stopped at a glibc advisory.
+
+### Security
+
+- News security: mail goes to the Newsletter mailbox only when its From authenticated (DMARC pass or
+  aligned SPF/DKIM); a forged sender is delivered as usual, Sieve included. Over MCP a newsletter
+  item takes `mcp:mail.read` to read and `mcp:mail.write` to mark; without it marking leaves it as it is.
+- Runtime image: the distroless base with libc6 2.41-12+deb13u6 for CVE-2026-136270.
+
 ## 0.43.0
 
 - News: a reader for RSS, Atom and JSON feeds as its own area next to mail, calendars, contacts and

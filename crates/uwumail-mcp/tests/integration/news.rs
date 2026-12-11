@@ -210,7 +210,7 @@ async fn newsletters_follow_the_mail_rules() {
     let hidden = s.deliver_to("mini", &trash, uwumail_store::MailboxRole::Trash, &[]).await;
     let hidden_item = s.store.add_newsletter_item(account, source, hidden).await.unwrap();
 
-    let token = s.token("mini", &["mcp:news.write"]).await;
+    let token = s.token("mini", &["mcp:news.write", "mcp:mail.write"]).await;
     let mut client = s.client(&token).await;
     let found = client.ok("news_search", json!({})).await;
     let hits = found["hits"].as_array().unwrap();
@@ -237,4 +237,25 @@ async fn newsletters_follow_the_mail_rules() {
     assert_eq!(result["isError"], false, "{result}");
     assert!(Client::text(&result).contains("Im Angebot"), "{result}");
     assert_eq!(result["_meta"]["uwumail/writeLocked"], false);
+}
+
+/// Without the mail scopes a newsletter (a mail) is neither read nor marked through News.
+#[tokio::test]
+async fn newsletters_take_the_mail_scopes() {
+    let s = server().await;
+    switch(&s, true);
+    let account = s.id("mini").await;
+    let rule = uwumail_store::NewsMailRule::Domain("shop.example.com".into());
+    let source = s.store.create_news_mail_source(account, rule, Default::default()).await.unwrap();
+    let mail = s.deliver("mini", &mail_from("letter@shop.example.com", "Neue Kratzbäume", "Im Angebot", true)).await;
+    let item = format!("ni{}", s.store.add_newsletter_item(account, source, mail).await.unwrap());
+
+    let token = s.token("mini", &["mcp:news.write"]).await;
+    let mut client = s.client(&token).await;
+    assert_eq!(client.error("news_get_item", json!({ "id": item })).await, "scope_missing");
+    let marked = client.ok("news_mark", json!({ "ids": [item], "read": true })).await;
+    assert_eq!(marked["skipped"], json!([item]), "{marked}");
+    assert_eq!(client.ok("news_mark_all_read", json!({})).await["count"], 0);
+    let keywords = s.store.email(account, mail).await.unwrap().keywords;
+    assert!(!keywords.iter().any(|k| k == "$seen"), "the mail stays unread");
 }

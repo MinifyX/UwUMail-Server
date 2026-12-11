@@ -10,9 +10,13 @@ fn switch_on(store: &Store) {
 }
 
 async fn hand_in(server: &TestServer, message: &str) {
+    hand_in_from(server, "letter@news.shop.test", message).await;
+}
+
+async fn hand_in_from(server: &TestServer, envelope: &str, message: &str) {
     let mut session = RawSession::connect(server.mx).await;
     assert!(session.command("EHLO relay.local").await.starts_with("250"));
-    assert!(session.command("MAIL FROM:<letter@news.shop.test>").await.starts_with("250"));
+    assert!(session.command(&format!("MAIL FROM:<{envelope}>")).await.starts_with("250"));
     assert!(session.command("RCPT TO:<mini@a.test>").await.starts_with("250"));
     assert!(session.command("DATA").await.starts_with("354"));
     let reply = session.command(&format!("{message}.")).await;
@@ -73,4 +77,30 @@ async fn spam_is_never_news() {
     assert!(store.query_news_items(mini, NewsItemFilter::default()).await.unwrap().is_empty());
     let mailboxes = store.mailboxes(mini).await.unwrap();
     assert!(mailboxes.iter().all(|m| m.role != Some(MailboxRole::Newsletter)), "no Newsletter mailbox for spam");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forged_newsletter_sender_is_delivered_as_usual() {
+    let a = start("a.test", &["mini"], &[]).await;
+    let store = a.smtp.store();
+    switch_on(store);
+    let mini = store.account("mini@a.test").await.unwrap().unwrap().id;
+    for name in ["other.test", "_dmarc.news.shop.test", "_dmarc.shop.test", "relay.local"] {
+        a.smtp.dns_cache().pin_no_txt(name);
+    }
+    let rule = NewsMailRule::Domain("shop.test".into());
+    store.create_news_mail_source(mini, rule, NewsSourceSettings::default()).await.unwrap();
+
+    // Nothing vouches for the From: no SPF or DKIM for shop.test, no DMARC.
+    hand_in_from(
+        &a,
+        "someone@other.test",
+        "From: Shop <letter@news.shop.test>\r\nTo: mini@a.test\r\nSubject: Konto bestätigen\r\n\
+         List-Id: Shop news <news.shop.test>\r\n\r\nBitte hier klicken.\r\n",
+    )
+    .await;
+    assert_eq!(a.inbox("mini@a.test").await.len(), 1, "delivered as usual");
+    assert!(store.query_news_items(mini, NewsItemFilter::default()).await.unwrap().is_empty());
+    let mailboxes = store.mailboxes(mini).await.unwrap();
+    assert!(mailboxes.iter().all(|m| m.role != Some(MailboxRole::Newsletter)), "no Newsletter mailbox");
 }

@@ -73,10 +73,13 @@ every domain below it: `shop.example.com` takes `news.shop.example.com` too), or
 (the part in angle brackets). Stored in `news_source.mail_rule` as `{"type", "value"}`, lower case.
 
 - **Delivery** (`crates/uwumail-smtp/src/inbound.rs`): after the spam check, a message that is not
-  Junk and that one of the person's mail sources matches (the narrowest wins: list, sender, domain)
+  Junk, whose From authenticated (DMARC pass, or without a DMARC record an aligned SPF or DKIM pass:
+  the bar of `trust.authenticated` in the MCP; with sender checks off nothing does) and that one of
+  the person's mail sources matches (the narrowest wins: list, sender, domain)
   goes to their Newsletter mailbox instead of the inbox, past their Sieve rules (the source is the
-  rule). Junk stays Junk and never becomes an item: spam is never news. Only SMTP delivery sorts this
-  way; mail fetched from other accounts, imported or moved by hand stays where it lands.
+  rule). Junk stays Junk and never becomes an item: spam is never news. A forged From is delivered
+  as usual, Sieve included, so it cannot pass the person's rules by naming a newsletter's sender.
+  Only SMTP delivery sorts this way; mail fetched from other accounts, imported or moved by hand stays where it lands.
 - **The mailbox**: role `newsletter`, named "Newsletter", made at the first matching mail. A top-level
   folder named "Newsletter" (any case) without a role is taken over instead (the role set). IMAP shows
   it as a plain folder without a special-use flag; JMAP shows the role.

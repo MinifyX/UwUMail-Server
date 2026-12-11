@@ -504,6 +504,9 @@ sources, `nc…` collections, `ni…` items).
 
 - Feed names, titles, summaries, article text, authors, links, folder names
   and fetch errors are fenced (`source="news"`): anyone can publish a feed.
+- A newsletter item is a mail: `news_get_item` reads it only with
+  `mcp:mail.read` (else `scope_missing`), and `news_mark`/`news_mark_all_read`
+  leave it as it is without `mcp:mail.write` (`news_mark` lists it in `skipped`).
 - Reading an item's text (`news_get_item`) [locks](#the-write-lock) the
   session like mail from a stranger. Lists, search, notifications and the
   OPML export don't, as search hits of mail don't.
