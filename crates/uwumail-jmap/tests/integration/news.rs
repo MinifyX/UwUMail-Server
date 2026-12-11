@@ -261,7 +261,7 @@ async fn newsletters_are_read_as_their_mail() {
     let set = call(
         &server,
         "NewsSource/set",
-        json!({ "accountId": account, "create": { "m": { "kind": "mail", "matcher": matcher, "title": "Shop" } } }),
+        json!({ "accountId": account, "create": { "m": { "kind": "mail", "matcher": matcher, "title": "Shop", "notify": true } } }),
     )
     .await;
     let source = set["created"]["m"]["id"].as_str().unwrap_or_else(|| panic!("{set}")).to_owned();
@@ -276,9 +276,12 @@ async fn newsletters_are_read_as_their_mail() {
     let suggested = call(&server, "NewsSource/suggest", json!({ "accountId": account, "emailId": email })).await;
     assert_eq!(suggested["matchers"][0]["sourceId"], json!(source));
 
-    // What delivery does for a matching mail.
+    // What delivery does for a matching mail: an item, announced as the source wants.
+    let mut announced = server.store.subscribe_news_notifications();
     let (mini, number) = (server.id(MINI).await, email[1..].parse().unwrap());
-    server.store.add_newsletter_item(mini, source[2..].parse().unwrap(), number).await.unwrap();
+    let source_number: i64 = source[2..].parse().unwrap();
+    server.store.add_newsletter_item(mini, source_number, number).await.unwrap();
+    assert_eq!(announced.try_recv().unwrap().source_id, Some(source_number));
     let query = call(&server, "NewsItem/query", json!({ "accountId": account })).await;
     let item = query["ids"][0].as_str().unwrap_or_else(|| panic!("{query}")).to_owned();
     let got = call(&server, "NewsItem/get", json!({ "accountId": account, "ids": [item] })).await;
@@ -310,6 +313,17 @@ async fn newsletters_are_read_as_their_mail() {
     call(&server, "NewsItem/markAllRead", json!({ "accountId": account, "sourceId": source })).await;
     let got = mail("Email/get", json!({ "accountId": account, "ids": [email], "properties": ["keywords"] })).await;
     assert_eq!(got["list"][0]["keywords"]["$seen"], true, "{got}");
+
+    // Spam never becomes news: marking a newsletter as spam takes its item.
+    let spam = server
+        .deliver(MINI, "From: Shop <letter@news.shop.test>\nTo: mini@example.org\nSubject: Gewinn\n\nKlick.\n")
+        .await;
+    let spam_item = server.store.add_newsletter_item(mini, source_number, spam[1..].parse().unwrap()).await.unwrap();
+    let news_state = call(&server, "NewsItem/get", json!({ "accountId": account, "ids": [] })).await["state"].clone();
+    mail("Email/set", json!({ "accountId": account, "update": { &spam: { "keywords/$junk": true } } })).await;
+    assert_eq!(call(&server, "NewsItem/query", json!({ "accountId": account })).await["ids"], json!([item]));
+    let changed = call(&server, "NewsItem/changes", json!({ "accountId": account, "sinceState": news_state })).await;
+    assert_eq!(changed["destroyed"], json!([format!("ni{spam_item}")]), "{changed}");
 
     // The cleanup leaves mail alone; deleting the mail takes the item.
     server.store.prune_news().await.unwrap();

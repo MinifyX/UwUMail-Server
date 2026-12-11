@@ -11,7 +11,7 @@ use uwumail_news::{Allowlist, Fetcher, schedule};
 use uwumail_smtp::egress::Egress;
 use uwumail_store::{NewAccount, NewsCollection, NewsItemFilter, NewsSourceSettings, Role, Store};
 
-use crate::fake::{Fake, ok, serve};
+use crate::fake::{Fake, ok, serve, status};
 
 fn fetcher() -> Fetcher {
     Fetcher::new(Egress::direct(), Allowlist::parse(&["127.0.0.1/32"]).unwrap())
@@ -149,4 +149,57 @@ async fn cleanup_keeps_starred_items_and_drops_unsubscribed_feeds() {
 
     store.destroy_news_source(mini, source).await.unwrap();
     assert_eq!(store.prune_news().await.unwrap(), 2, "a feed nobody has goes with its items");
+}
+
+#[tokio::test]
+async fn each_person_sees_items_within_their_own_retention() {
+    let (store, _dir) = store().await;
+    let (mini, maxi) = (account(&store, "mini").await, account(&store, "maxi").await);
+    let (fake, version) = feed(vec![("old", "Old", 30), ("new", "New", 1)]).await;
+    version.store(2, Ordering::SeqCst);
+    store.create_news_source(mini, &fake.url("/feed"), Default::default()).await.unwrap();
+    store.create_news_source(maxi, &fake.url("/feed"), Default::default()).await.unwrap();
+    let mut preferences = serde_json::Map::new();
+    preferences.insert("newsRetentionDays".into(), json!(7));
+    store.update_preferences(mini, preferences).await.unwrap();
+    schedule::round(&store, &fetcher(), Duration::ZERO).await;
+
+    let all = |account| store.query_news_items(account, NewsItemFilter::default());
+    assert_eq!(all(maxi).await.unwrap().len(), 2, "kept for 90 days, the default");
+    let mine = all(mini).await.unwrap();
+    assert_eq!(store.news_items(mini, mine).await.unwrap()[0].title, "New", "only the last 7 days");
+    assert_eq!(all(mini).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_redirected_feed_moves_to_its_address_once_for_everyone() {
+    let (store, _dir) = store().await;
+    let (mini, maxi) = (account(&store, "mini").await, account(&store, "maxi").await);
+    let body = rss(&[("a", "First", 1)]);
+    let fake = serve(move |head| match head.split_whitespace().nth(1).unwrap_or("/") {
+        "/feed" | "/moved" => ok("application/rss+xml", "", &body),
+        "/both" => status("301 Moved Permanently", "Location: /feed\r\n"),
+        _ => status("301 Moved Permanently", "Location: /moved\r\n"),
+    })
+    .await;
+    // Alone at an old address: the feed takes the new one.
+    let alone = store.create_news_source(mini, &fake.url("/old"), Default::default()).await.unwrap();
+    let alone_url = || async { store.news_sources(mini, Some(vec![alone])).await.unwrap()[0].url.clone() };
+    schedule::round(&store, &fetcher(), Duration::ZERO).await;
+    assert_eq!(alone_url().await, Some(fake.url("/moved")), "the redirect target");
+
+    // Two addresses of one feed: the one at the old address moves over, a double subscription goes.
+    let kept = store.create_news_source(maxi, &fake.url("/feed"), Default::default()).await.unwrap();
+    store.create_news_source(maxi, &fake.url("/both"), Default::default()).await.unwrap();
+    let moved = store.create_news_source(mini, &fake.url("/both"), Default::default()).await.unwrap();
+    schedule::round(&store, &fetcher(), Duration::ZERO).await;
+    let sources = store.news_sources(maxi, None).await.unwrap();
+    assert_eq!(sources.iter().map(|s| s.id).collect::<Vec<_>>(), [kept]);
+    let mine = store.news_sources(mini, Some(vec![moved])).await.unwrap();
+    assert_eq!(mine[0].url, Some(fake.url("/feed")));
+    assert_eq!(mine[0].feed_id, sources[0].feed_id);
+    let all = |account| store.query_news_items(account, NewsItemFilter::default());
+    let of_moved = NewsItemFilter { source_id: Some(moved), ..Default::default() };
+    assert_eq!(store.query_news_items(mini, of_moved).await.unwrap(), all(maxi).await.unwrap());
+    assert_eq!(all(maxi).await.unwrap().len(), 1, "the items once");
 }

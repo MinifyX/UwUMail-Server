@@ -402,10 +402,10 @@ impl Store {
 
     /// Who hears of new mail in `account_id` since state `since` (JMAP `EmailDelivery`): the account
     /// itself, and those who may read the folder it came into, shared one by one or as a member of
-    /// a shared mailbox. New mail is a message that
-    /// arrived after `since`, is neither read nor a draft, and is not in the drafts, sent, junk or
-    /// trash folder; a copy an app filed in Sent or a draft it saved is no news, and a browser has
-    /// to show something for every push it gets.
+    /// a shared mailbox. New mail is a message that arrived after `since`, is neither read nor a
+    /// draft, and is not in the drafts, sent, junk, trash or newsletter folder; a copy an app filed
+    /// in Sent or a draft it saved is no news, and a browser has to show something for every push it
+    /// gets. Newsletters are announced by News, per source.
     pub async fn push_deliveries(&self, account_id: i64, since: i64) -> Result<Vec<i64>> {
         self.read(move |conn| {
             let mut stmt = conn.prepare_cached(&format!(
@@ -415,7 +415,7 @@ impl Store {
                      JOIN email_mailboxes em ON em.email_id = e.id
                      JOIN mailboxes m ON m.id = em.mailbox_id
                      WHERE c.account_id = ?1 AND c.modseq > ?2 AND c.kind = 'Email' AND c.change = 'created'
-                       AND (m.role IS NULL OR m.role NOT IN ('drafts', 'sent', 'junk', 'trash'))
+                       AND (m.role IS NULL OR m.role NOT IN ('drafts', 'sent', 'junk', 'trash', 'newsletter'))
                        AND NOT EXISTS (SELECT 1 FROM email_keywords k
                                        WHERE k.email_id = e.id AND lower(k.keyword) IN ('$seen', '$draft')))
                  SELECT ?1 WHERE EXISTS (SELECT 1 FROM delivered)

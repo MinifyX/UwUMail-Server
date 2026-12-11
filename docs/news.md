@@ -83,12 +83,16 @@ every domain below it: `shop.example.com` takes `news.shop.example.com` too), or
 - **Items**: each delivered mail is a `news_item` of that one person with `email_id` and `source_id`
   (no feed). Title, author, date and summary come from the mail; the content is the mail itself,
   shown with the mail display (`emailId`), images and unsubscribe included. Collections, search and
-  filters work on subject and preview. No notification of its own: the mail is the news.
+  filters work on subject and preview. The mail gives no new-mail push (the Newsletter mailbox is left
+  out of `EmailDelivery` like Junk); a source with `notify` on announces each item as a
+  `NewsNotification`, like a feed's, collections included.
 - **Read**: an item's read is its mail's `$seen`, both ways. `NewsItem/set isRead` and
   `NewsItem/markAllRead` change the mail (as a server change, so labels learn nothing); `$seen`
   changed over IMAP or JMAP records the item as changed. Both `Email` and `NewsItem` move in push.
   Starred stays News's own.
-- **Gone**: the item goes when the mail is deleted (and with its source). The News cleanup never
+- **Gone**: the item goes when the mail is deleted (and with its source), and as soon as the mail is
+  marked as spam (`$junk`) or lies in Junk or Trash: spam is never news. "Not spam" or moving it
+  back does not bring the item back. The News cleanup never
   touches these items or their mail; the folder's own rules do.
 - **From a mail**: `NewsSource/suggest` lists the rules a mail offers, then `NewsSource/set` creates
   one. Mail that came before the source stays where it is.
@@ -119,10 +123,18 @@ Every minute, while `news.enabled`: up to 200 feeds whose `next_fetch_at` passed
 subscribes to, four at a time, one request each however many people have them. A good answer (or a
 304) is recorded with the next time from `next_interval`; an error is kept on the feed
 (`last_error`, `failures`), shown with every source of it, and backs off. New items of sources with
-full text on get their article page fetched (20 per feed and round at most).
+full text on get their article page fetched: 20 per feed and round at most, all of them within
+60 s, so nobody's feeds hold a slot of the round for long; the rest are skipped. Parsing and the plain
+text of items run on blocking threads.
+
+A feed that answers from another address (a redirect) is moved there, so the next fetch goes there
+directly. Is a feed with that address there already (OPML keeps the address as written, adding by
+hand the one after redirects), its subscribers move over to it and the other row goes with its items:
+one row and one fetch per address. Someone subscribed to both keeps one source.
 
 Items dated before the longest retention of the feed's subscribers are not taken in at all, so the
-cleanup and the next fetch do not take turns.
+cleanup and the next fetch do not take turns. Each person sees only the items within their own
+retention (starred ones always), whatever others on the same feed keep.
 
 ## Retention
 
@@ -153,8 +165,10 @@ an item's text locks the conversation for changes like mail from a stranger. Rem
 marking all read and deleting a collection land in the activity log with undo, without an extra
 yes. `news_notifications` lists what `news_notified` holds, newest item first. A newsletter item
 follows the mail rules: search hits carry the mail's `trust` and `emailId`, items whose mail the
-connection may not see (a hidden folder, "not for AI") are left out, and `news_get_item` reads it as
-`get_email` does, locking only as that mail would. Code:
+connection may not see (a hidden folder, "not for AI") are left out (search then gives no `total`),
+`news_mark` answers `not_found` for them and `news_mark_all_read` leaves them as they are (it marks
+item by item, at most 10,000 per call), and `news_get_item` reads it as `get_email` does, locking only
+as that mail would. Code:
 `crates/uwumail-mcp/src/tools/news.rs`, tests in `crates/uwumail-mcp/tests/integration/news.rs`.
 
 ## JMAP (`urn:uwumail:jmap:news`)

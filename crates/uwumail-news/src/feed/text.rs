@@ -10,6 +10,8 @@ pub fn plain(html: &str, max: usize) -> String {
     let mut chars = html.chars().peekable();
     let mut skip_until: Option<&str> = None;
     let mut space = false;
+    // Characters in `out`, kept as we go: counting them again per character is quadratic.
+    let mut len = 0;
     while let Some(c) = chars.next() {
         if c == '<' {
             let mut tag = String::new();
@@ -60,10 +62,12 @@ pub fn plain(html: &str, max: usize) -> String {
             } else {
                 if space && !out.is_empty() {
                     out.push(' ');
+                    len += 1;
                 }
                 space = false;
                 out.push('&');
                 out.push_str(&entity);
+                len += 1 + entity.chars().count();
                 continue;
             }
         } else {
@@ -75,10 +79,12 @@ pub fn plain(html: &str, max: usize) -> String {
         }
         if space && !out.is_empty() {
             out.push(' ');
+            len += 1;
         }
         space = false;
         out.push(c);
-        if out.chars().count() > max + 40 {
+        len += 1;
+        if len > max + 40 {
             break;
         }
     }

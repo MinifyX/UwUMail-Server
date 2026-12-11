@@ -319,9 +319,12 @@ impl Fetcher {
     pub async fn fetch(&self, url: &str, validators: &Validators) -> Result<Fetched> {
         match self.get(url, FEED_ACCEPT, validators).await? {
             Got::NotModified(timing) => Ok(Fetched::NotModified(timing)),
-            Got::Fresh(answer) => {
-                let feed = parse(&answer.body, Some(&answer.url))?;
-                Ok(Fetched::Feed { feed, url: answer.url, validators: answer.validators, timing: answer.timing })
+            Got::Fresh(Answer { url, body, validators, timing, .. }) => {
+                // Parsing walks the whole document: work for a thread of its own, not the runtime's.
+                let (feed, url) = tokio::task::spawn_blocking(move || parse(&body, Some(&url)).map(|feed| (feed, url)))
+                    .await
+                    .map_err(|err| Error::NotAFeed(err.to_string()))??;
+                Ok(Fetched::Feed { feed, url, validators, timing })
             }
         }
     }

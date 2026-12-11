@@ -222,6 +222,8 @@ pub struct NewsFeedDue {
 /// A fresh answer of a feed, parsed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewsFetched {
+    /// Where the feed was in the end, after redirects; `None` keeps the address.
+    pub url: Option<String>,
     pub title: String,
     pub site_url: Option<String>,
     pub ttl_minutes: Option<u32>,
@@ -435,7 +437,21 @@ fn query_items(conn: &Connection, account_id: i64, filter: &NewsItemFilter) -> R
         values.push(value);
         format!("?{}", values.len())
     };
-    let mut conditions = Vec::new();
+    // The person's own retention, whatever others on the same feed keep; starred items stay.
+    let days: i64 = conn
+        .query_row(
+            "SELECT max(1, coalesce(CAST(json_extract(preferences, '$.newsRetentionDays') AS INTEGER), ?2))
+             FROM accounts WHERE id = ?1",
+            params![account_id, NEWS_RETENTION_DEFAULT_DAYS],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(NEWS_RETENTION_DEFAULT_DAYS);
+    let mut conditions = vec![format!(
+        "(i.feed_id IS NULL OR st.starred_at IS NOT NULL
+          OR CASE WHEN i.published_at IS NOT NULL THEN i.published_at ELSE i.seen_at END >= {})",
+        bind((now() - days * 86_400).into())
+    )];
     if let Some(id) = filter.source_id {
         conditions.push(format!("s.id = {}", bind(id.into())));
     }
@@ -519,6 +535,11 @@ fn record_fetch(
             )?;
         }
         Some(fetched) => {
+            if let Some(url) = fetched.url.as_deref().filter(|url| url.len() <= URL_MAX_BYTES)
+                && let Some(touched) = moved(tx, feed_id, url)?
+            {
+                return Ok((NewsRecorded::default(), touched));
+            }
             title = clipped(&fetched.title, TITLE_MAX_CHARS);
             tx.execute(
                 "UPDATE news_feed SET title = ?2, site_url = ?3, ttl_minutes = ?4, etag = ?5, last_modified = ?6,
@@ -656,6 +677,41 @@ fn record_fetch(
     Ok((recorded, touched))
 }
 
+/// A feed that answered from another address (a redirect) moves there: one row and one fetch per
+/// address. When a feed at that address exists already, the subscribers move over to it and this
+/// one goes, with its items and their read and starred marks; returns the accounts touched then.
+fn moved(tx: &Transaction<'_>, feed_id: i64, url: &str) -> Result<Option<Vec<(i64, i64)>>> {
+    let other: Option<i64> = tx
+        .query_row("SELECT id FROM news_feed WHERE url = ?1 AND id != ?2", params![url, feed_id], |row| row.get(0))
+        .optional()?;
+    let Some(other) = other else {
+        tx.execute("UPDATE news_feed SET url = ?2 WHERE id = ?1", params![feed_id, url])?;
+        return Ok(None);
+    };
+    let old_items = feed_item_ids(tx, feed_id)?;
+    let new_items = feed_item_ids(tx, other)?;
+    let sources: Vec<(i64, i64)> = {
+        let mut stmt = tx.prepare("SELECT id, account_id FROM news_source WHERE feed_id = ?1")?;
+        stmt.query_map([feed_id], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+    };
+    let mut touched = Vec::new();
+    for (source_id, account_id) in sources {
+        let modseq = next_modseq(tx, account_id)?;
+        // Someone subscribed to both keeps the one at the address it answers from.
+        if tx.execute("UPDATE OR IGNORE news_source SET feed_id = ?2 WHERE id = ?1", params![source_id, other])? == 1 {
+            record_change(tx, account_id, modseq, "NewsSource", source_id, "updated")?;
+            item_changes(tx, account_id, modseq, &new_items, "created")?;
+        } else {
+            tx.execute("DELETE FROM news_source WHERE id = ?1", [source_id])?;
+            record_change(tx, account_id, modseq, "NewsSource", source_id, "destroyed")?;
+        }
+        item_changes(tx, account_id, modseq, &old_items, "destroyed")?;
+        touched.push((account_id, modseq));
+    }
+    tx.execute("DELETE FROM news_feed WHERE id = ?1", [feed_id])?;
+    Ok(Some(touched))
+}
+
 /// Groups new items into one notification per source or collection, collections first; an item
 /// that two of them would announce goes with the first.
 fn announcements(tx: &Transaction<'_>, account_id: i64, items: &[i64]) -> Result<Vec<NewsNotification>> {
@@ -665,7 +721,7 @@ fn announcements(tx: &Transaction<'_>, account_id: i64, items: &[i64]) -> Result
     {
         let mut stmt = tx.prepare_cached(
             "SELECT i.id, s.id, i.title, i.summary, i.text FROM news_item i
-             JOIN news_source s ON s.feed_id = i.feed_id AND s.account_id = ?1
+             JOIN news_source s ON s.account_id = ?1 AND (s.feed_id = i.feed_id OR s.id = i.source_id)
              WHERE i.id = ?2 AND NOT EXISTS (SELECT 1 FROM news_notified n WHERE n.account_id = ?1 AND n.item_id = i.id)",
         )?;
         for id in items {
@@ -750,6 +806,34 @@ pub(crate) fn mail_changed(
         .optional()?;
     if let Some(item) = item {
         record_change(tx, account_id, modseq, "NewsItem", item, change)?;
+    }
+    Ok(())
+}
+
+/// Spam never becomes news: a newsletter's mail marked as spam (`spam`) or now in the Junk or Trash
+/// mailbox takes its item with it. "Not spam" or moving it back does not bring the item back.
+pub(crate) fn forget_binned_mail(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    modseq: i64,
+    email_id: i64,
+    spam: bool,
+) -> Result<()> {
+    let item: Option<i64> = tx
+        .prepare_cached("SELECT id FROM news_item WHERE email_id = ?1")?
+        .query_row([email_id], |row| row.get(0))
+        .optional()?;
+    let Some(item) = item else { return Ok(()) };
+    let binned = spam
+        || tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM email_mailboxes em JOIN mailboxes m ON m.id = em.mailbox_id
+                            WHERE em.email_id = ?1 AND m.account_id = ?2 AND m.role IN ('junk', 'trash'))",
+            params![email_id, account_id],
+            |row| row.get::<_, bool>(0),
+        )?;
+    if binned {
+        tx.execute("DELETE FROM news_item WHERE id = ?1", [item])?;
+        record_change(tx, account_id, modseq, "NewsItem", item, "destroyed")?;
     }
     Ok(())
 }
@@ -971,9 +1055,10 @@ impl Store {
         }
     }
 
-    /// Makes a delivered mail an item of its newsletter source.
+    /// Makes a delivered mail an item of its newsletter source, announced when the source or a
+    /// collection wants that.
     pub async fn add_newsletter_item(&self, account_id: i64, source_id: i64, email_id: i64) -> Result<i64> {
-        let (id, modseq) = self
+        let (id, modseq, notifications) = self
             .write(move |tx| {
                 let id: i64 = tx
                     .query_row(
@@ -997,10 +1082,14 @@ impl Store {
                 indexed(tx, id, &title, &summary, &summary)?;
                 let modseq = next_modseq(tx, account_id)?;
                 record_change(tx, account_id, modseq, "NewsItem", id, "created")?;
-                Ok((id, modseq))
+                Ok((id, modseq, announcements(tx, account_id, &[id])?))
             })
             .await?;
         self.notify_change(account_id, modseq);
+        for notification in notifications {
+            // Nobody listening is fine.
+            let _ = self.inner.news_notifications.send(notification);
+        }
         Ok(id)
     }
 

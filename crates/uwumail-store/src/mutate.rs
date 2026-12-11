@@ -239,6 +239,9 @@ pub(crate) fn update_one(tx: &Transaction<'_>, batch: &mut Batch, update: &Email
             crate::shipments::forget_junk_mail(tx, account_id, update.id)?;
         }
     }
+    if new_keywords.contains("$junk") || old_mailboxes != new_mailboxes {
+        crate::news::forget_binned_mail(tx, account_id, modseq, update.id, new_keywords.contains("$junk"))?;
+    }
 
     // Counts change in every mailbox the email was or is in.
     let seen_changed = old_keywords.contains("$seen") != new_keywords.contains("$seen");

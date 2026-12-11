@@ -23,6 +23,8 @@ const PER_ROUND: usize = 200;
 const PARALLEL: usize = 4;
 /// Article pages fetched per feed and round; more wait for no one, they are only skipped.
 const FULLTEXT_PER_FEED: usize = 20;
+/// Time for all article pages of one feed and round; what is left then is skipped.
+const FULLTEXT_TIME: Duration = Duration::from_secs(60);
 const TEXT_MAX_CHARS: usize = 50_000;
 const CLEANUP_EVERY: Duration = Duration::from_secs(24 * 3600);
 
@@ -100,36 +102,22 @@ async fn fetch_one(store: &Store, fetcher: &Fetcher, due: NewsFeedDue, min_inter
             let next = at(next_interval(timing, due.ttl_minutes, 0, min_interval));
             store.record_news_fetch(due.id, None, next).await
         }
-        Ok(Fetched::Feed { feed, validators, timing, .. }) => {
+        Ok(Fetched::Feed { feed, url, validators, timing }) => {
             let next = at(next_interval(timing, feed.ttl_minutes, 0, min_interval));
-            let items = feed
-                .items
-                .into_iter()
-                .map(|item| {
-                    let text = text::plain(
-                        if item.content_html.is_empty() { &item.summary } else { &item.content_html },
-                        TEXT_MAX_CHARS,
-                    );
-                    NewNewsItem {
-                        guid: item.guid,
-                        title: item.title,
-                        link: item.link,
-                        author: item.author,
-                        published_at: item.published_at.map(|ms| ms / 1000),
-                        summary: item.summary,
-                        content: item.content_html,
-                        text,
-                        image_url: item.image_url,
-                    }
-                })
-                .collect();
-            let fetched = NewsFetched {
+            // Plain text of up to every item: work for a thread of its own, not the runtime's.
+            let fetched = tokio::task::spawn_blocking(move || NewsFetched {
+                url: Some(url),
                 title: feed.title,
                 site_url: feed.site_url,
                 ttl_minutes: feed.ttl_minutes,
                 etag: validators.etag,
                 last_modified: validators.last_modified,
-                items,
+                items: feed.items.into_iter().map(item).collect(),
+            })
+            .await;
+            let Ok(fetched) = fetched else {
+                tracing::warn!(feed = due.id, "reading a fetched feed failed");
+                return Vec::new();
             };
             store.record_news_fetch(due.id, Some(fetched), next).await
         }
@@ -153,8 +141,14 @@ async fn fetch_one(store: &Store, fetcher: &Fetcher, due: NewsFeedDue, min_inter
             return Vec::new();
         }
     };
+    // One feed's article pages may not hold a slot of the round for long, whoever asked for them.
+    let deadline = Instant::now() + FULLTEXT_TIME;
     for (item_id, link) in recorded.fulltext.into_iter().take(FULLTEXT_PER_FEED) {
-        match fulltext::fetch(fetcher, &link).await {
+        let Ok(page) = tokio::time::timeout_at(deadline, fulltext::fetch(fetcher, &link)).await else {
+            tracing::debug!(feed = due.id, "no time left for more full texts");
+            break;
+        };
+        match page {
             Ok(html) => {
                 let plain = text::plain(&html, TEXT_MAX_CHARS);
                 if let Err(err) = store.set_news_fulltext(item_id, html, plain).await {
@@ -165,4 +159,20 @@ async fn fetch_one(store: &Store, fetcher: &Fetcher, due: NewsFeedDue, min_inter
         }
     }
     recorded.announce
+}
+
+fn item(item: crate::Item) -> NewNewsItem {
+    let text =
+        text::plain(if item.content_html.is_empty() { &item.summary } else { &item.content_html }, TEXT_MAX_CHARS);
+    NewNewsItem {
+        guid: item.guid,
+        title: item.title,
+        link: item.link,
+        author: item.author,
+        published_at: item.published_at.map(|ms| ms / 1000),
+        summary: item.summary,
+        content: item.content_html,
+        text,
+        image_url: item.image_url,
+    }
 }
