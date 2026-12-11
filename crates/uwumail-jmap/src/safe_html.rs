@@ -11,6 +11,56 @@ use std::collections::HashSet;
 /// Cleans message HTML: no scripts, no handlers, no frames, no forms — but the sender's layout
 /// survives, because newsletters are built from tables and inline styles.
 pub fn sanitize(html: &str) -> String {
+    let builder = mail_builder();
+    // The sanitizer drops <body>, and with it the background many newsletters set there. It moves
+    // to a wrapper that goes through the sanitizer like the rest.
+    let input = match body_background(html) {
+        Some(style) => format!("<div style=\"{style}\">{html}</div>"),
+        None => html.to_string(),
+    };
+    builder.clean(&input).to_string()
+}
+
+/// Cleans the HTML of a news item (docs/news.md) like mail, except that nothing in it reaches
+/// another server by itself: pictures go through the remote picture proxy of `account`
+/// ([`news_picture`]), others are dropped, and so are styles and backgrounds, which could load
+/// from anywhere.
+pub fn sanitize_news(html: &str, account: &str) -> String {
+    let mut builder = mail_builder();
+    let account = account.to_owned();
+    builder
+        .rm_tags(&["style"])
+        .add_clean_content_tags(&["style"])
+        .rm_generic_attributes(&["style"])
+        .rm_tag_attributes("td", &["background"])
+        .rm_tag_attributes("th", &["background"])
+        .rm_tag_attributes("table", &["background"])
+        .attribute_filter(move |element, attribute, value| match (element, attribute) {
+            ("img", "src") => news_picture(&account, value).map(Into::into),
+            _ => Some(value.into()),
+        });
+    builder.clean(html).to_string()
+}
+
+/// A picture of a news item as an address of the remote picture proxy (`/jmap/image/…`, relative
+/// to the server), so its publisher never sees who reads. `data:` stays as it is; anything else
+/// (relative, other schemes, too long) has no picture.
+pub fn news_picture(account: &str, url: &str) -> Option<String> {
+    let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    if lower.starts_with("data:") {
+        return Some(url.to_owned());
+    }
+    if !(lower.starts_with("http://") || lower.starts_with("https://"))
+        || url.len() > uwumail_smtp::remote_images::MAX_URL_LENGTH
+    {
+        return None;
+    }
+    let encoded: String = url::form_urlencoded::byte_serialize(url.as_bytes()).collect();
+    Some(format!("/jmap/image/{account}?url={encoded}"))
+}
+
+/// The rules for mail, which news items start from.
+fn mail_builder() -> ammonia::Builder<'static> {
     let mut builder = ammonia::Builder::default();
     builder
         .rm_clean_content_tags(&["style"])
@@ -38,13 +88,7 @@ pub fn sanitize(html: &str) -> String {
         .url_schemes(HashSet::from(["http", "https", "mailto", "cid", "data"]))
         .link_rel(Some("noopener noreferrer"))
         .strip_comments(true);
-    // The sanitizer drops <body>, and with it the background many newsletters set there. It moves
-    // to a wrapper that goes through the sanitizer like the rest.
-    let input = match body_background(html) {
-        Some(style) => format!("<div style=\"{style}\">{html}</div>"),
-        None => html.to_string(),
-    };
-    builder.clean(&input).to_string()
+    builder
 }
 
 /// Reads `bgcolor` and `style` from the `<body>` tag as one inline style.
@@ -123,7 +167,24 @@ fn points_outwards(rest: &str, closer: Option<char>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{has_remote_content, sanitize};
+    use super::{has_remote_content, sanitize, sanitize_news};
+
+    #[test]
+    fn news_pictures_go_through_the_proxy_and_nothing_else_loads() {
+        let clean = sanitize_news(
+            r#"<p style="background:url(https://track.example.com/a)">Hi</p><style>p{}</style>
+               <img src="https://img.example.com/a b.png?x=1&y=2"><img src="/local.png"><img src="javascript:alert(1)">
+               <table background="https://track.example.com/t"><tr><td>x</td></tr></table><script>x()</script>"#,
+            "a1",
+        );
+        assert!(
+            clean.contains("/jmap/image/a1?url=https%3A%2F%2Fimg.example.com%2Fa+b.png%3Fx%3D1%26y%3D2"),
+            "{clean}"
+        );
+        for gone in ["track.example.com", "/local.png", "javascript", "script", "p{}", "style"] {
+            assert!(!clean.contains(gone), "{gone} in {clean}");
+        }
+    }
 
     #[test]
     fn drops_scripts_handlers_and_frames() {

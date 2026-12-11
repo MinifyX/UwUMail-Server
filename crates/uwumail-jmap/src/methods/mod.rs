@@ -16,6 +16,7 @@ pub(crate) mod image_text;
 mod mailbox;
 mod masked;
 pub(crate) mod mcp_approval;
+mod news;
 mod principal;
 pub mod profile;
 mod push_subscription;
@@ -42,7 +43,7 @@ use crate::api::requires;
 use crate::error::{MethodError, MethodResult};
 use crate::session::{
     ASSIST, AVAILABILITY, BACKUPS, BIRTHDAYS, CALENDARS, CALENDARS_PARSE, CONTACTS, CORE, IMAGETEXT, MAIL, MASKED, MCP,
-    PRM, PROFILE, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SUBMISSION, SUGGEST, UNSUBSCRIBE, VACATION,
+    NEWS, PRM, PROFILE, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SUBMISSION, SUGGEST, UNSUBSCRIBE, VACATION,
     VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
 };
 use crate::sharing::{self, PRINCIPALS, SharedView};
@@ -77,6 +78,7 @@ pub const KNOWN_CAPABILITIES: &[&str] = &[
     SHIPMENTS,
     PRM,
     MCP,
+    NEWS,
 ];
 
 pub(crate) use calendar_event::event_for_alerts;
@@ -261,6 +263,7 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         "SignatureSettings" => SIGNATURES,
         "VerificationCode" => VERIFICATION,
         "Shipment" => SHIPMENTS,
+        "NewsSource" | "NewsCollection" | "NewsItem" | "NewsOpml" => NEWS,
         "ContactEntry" => PRM,
         "McpApproval" => MCP,
         "Birthdays" => BIRTHDAYS,
@@ -278,6 +281,10 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
     // Parcels switched off, by the admin or for the account: as if the account had none.
     if capability == SHIPMENTS && !ctx.jmap.store.shipments_enabled(ctx.account.id).await? {
         return Err(MethodError::new("accountNotSupportedByMethod", "shipments are switched off for this account"));
+    }
+    // News switched off by the admin: as if the server had none (docs/news.md).
+    if capability == NEWS && !crate::session::news_on(&ctx.jmap.store, &ctx.account) {
+        return Err(MethodError::new("accountNotSupportedByMethod", "News is switched off on this server"));
     }
     let can = query_changes::can_calculate(name);
     let outputs = call(ctx, name, args).await?;
@@ -343,6 +350,21 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "Shipment/rescan" => single(shipment::rescan(ctx, &args).await?),
         "Shipment/ignored" => single(shipment::ignored(ctx, &args).await?),
         "Shipment/refresh" => single(shipment::refresh(ctx, &args).await?),
+        "NewsSource/get" => single(news::source_get(ctx, &args).await?),
+        "NewsSource/changes" => single(changes(ctx, &args, "NewsSource", "ns").await?),
+        "NewsSource/set" => single(news::source_set(ctx, &args).await?),
+        "NewsSource/discover" => single(news::discover(ctx, &args).await?),
+        "NewsCollection/get" => single(news::collection_get(ctx, &args).await?),
+        "NewsCollection/changes" => single(changes(ctx, &args, "NewsCollection", "nc").await?),
+        "NewsCollection/set" => single(news::collection_set(ctx, &args).await?),
+        "NewsItem/get" => single(news::item_get(ctx, &args).await?),
+        "NewsItem/changes" => single(changes(ctx, &args, "NewsItem", "ni").await?),
+        "NewsItem/query" => single(news::item_query(ctx, &args).await?),
+        "NewsItem/queryChanges" => single(query_changes::query_changes(ctx, name, &args).await?),
+        "NewsItem/set" => single(news::item_set(ctx, &args).await?),
+        "NewsItem/markAllRead" => single(news::mark_all_read(ctx, &args).await?),
+        "NewsOpml/import" => single(news::opml_import(ctx, &args).await?),
+        "NewsOpml/export" => single(news::opml_export(ctx, &args).await?),
         "SearchSnippet/get" => single(snippet::get(ctx, &args).await?),
         "Identity/get" => single(identity::get(ctx, &args).await?),
         "Identity/changes" => single(changes(ctx, &args, "Identity", 'i').await?),
@@ -526,7 +548,7 @@ pub fn if_in_state(args: &Value, state: &str) -> MethodResult<()> {
 const MAX_CHANGES: usize = 5000;
 
 /// Shared /changes implementation over the store's change log.
-async fn changes(ctx: &Ctx<'_>, args: &Value, kind: &str, prefix: char) -> MethodResult<Value> {
+async fn changes(ctx: &Ctx<'_>, args: &Value, kind: &str, prefix: impl std::fmt::Display) -> MethodResult<Value> {
     let since = args
         .get("sinceState")
         .and_then(Value::as_str)

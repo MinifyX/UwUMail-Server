@@ -13,6 +13,7 @@ uwumail-backup.workspace = true
 uwumail-smtp.workspace = true
 uwumail-store.workspace = true
 uwumail-labels.workspace = true
+uwumail-news.workspace = true
 
 ammonia.workspace = true
 # Web Push: message encryption (RFC 8291) and the server's VAPID signature (RFC 8292).
@@ -37,6 +38,7 @@ sha2.workspace = true
 # `process`: Tesseract for OCR runs as a program of its own.
 tokio = { workspace = true, features = ["process"] }
 tracing.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 uwumail-dav.workspace = true

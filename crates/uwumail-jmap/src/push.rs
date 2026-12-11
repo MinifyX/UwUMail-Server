@@ -94,6 +94,9 @@ const TYPES: &[&str] = &[
     "Shipment",
     "ContactEntry",
     "McpApproval",
+    "NewsSource",
+    "NewsCollection",
+    "NewsItem",
 ];
 
 #[derive(Deserialize)]
@@ -345,6 +348,9 @@ pub(crate) async fn type_states(
             continue;
         }
         if kind == "Shipment" && !store.shipments_enabled(account_id).await.unwrap_or(false) {
+            continue;
+        }
+        if kind.starts_with("News") && !store.news_allowed() {
             continue;
         }
         // UserSettings and ProfilePicture have a state of their own (they do not move with mail),

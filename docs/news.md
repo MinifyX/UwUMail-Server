@@ -19,6 +19,7 @@ fetching.
 | Cleaning full text | `uwumail-news` hands out the extracted HTML as it is; `uwumail-jmap` runs it through `safe_html` like mail before it goes out | `safe_html` lives in `uwumail-jmap`, which will depend on `uwumail-news`; the other way round would be a cycle. Pictures in it are never embedded: clients load them through the remote picture proxy (`remote.rs`) like a message's |
 | Newsletter mailbox | Named "Newsletter", its own role `newsletter`. A folder of that name without a role is taken over (the role set) rather than making "Newsletter 2" | One folder people recognise in every client; IMAP sees an ordinary folder |
 | Folders of sources | `news_source.folder`, optional. OPML import takes the outline groups over, export writes them back | Other readers export their feeds in folders; losing them on the way in would be a step back. Nested folders flatten into the outermost |
+| Pictures in items | The cleaned HTML, `imageUrl` and `iconUrl` point at the remote picture proxy (`/jmap/image/{accountId}?url=…`, relative to the server); pictures that are not `http(s)` or `data:` are dropped, and so are styles and backgrounds | Mail leaves the choice to load pictures to the client; a feed is subscribed to on purpose, so its pictures load, but never from the reader's address. Styles could load from anywhere, so they go |
 | Egress | Feed and article requests leave the way remote pictures do (`Purpose::Pictures`): through `[egress] proxy` when one is set and pictures take it | The same kind of request to the same kind of strangers; no new switch to explain. Addresses inside the network an admin allowed are reached directly, as the egress always does |
 
 ## Fetching (`crates/uwumail-news/src/fetch.rs`)
@@ -65,7 +66,7 @@ crates/uwumail-news/
   tests/integration/  one binary; feeds served by a fake server on 127.0.0.1, no internet
 ```
 
-Still to come in later steps: JMAP and the newsletter bridge.
+Still to come in a later step: the newsletter bridge.
 
 ## Settings
 
@@ -116,3 +117,146 @@ the tap handled in `ios_notifications.rs` of the client.
 - `news_notified` remembers what was announced, so nothing is announced twice.
 - The push carries `sourceId` or `collectionId`, `count` and `itemIds` (newest first): one item opens
   it, more open the list.
+
+## JMAP (`urn:uwumail:jmap:news`)
+
+The template for the webmail, the apps and UwUNews for iOS. Code: `crates/uwumail-jmap/src/methods/news.rs`,
+tests: `crates/uwumail-jmap/tests/integration/news.rs`.
+
+### Session
+
+Only while the admin has News on, for people with a mailbox, in their own account only (shared
+accounts never have it). Off: the capability is missing from the session, and every News method
+answers `accountNotSupportedByMethod`. Switching it, or changing its limits, changes the session
+state, so clients fetch the session again.
+
+```json
+"capabilities": { "urn:uwumail:jmap:news": {} },
+"accounts": { "a1": { "accountCapabilities": { "urn:uwumail:jmap:news": {
+  "maxSources": 500, "maxCollections": 200, "minIntervalMinutes": 15,
+  "retentionDays": [7, 14, 30, 60, 90, 180, 365], "defaultRetentionDays": 90
+} } } },
+"primaryAccounts": { "urn:uwumail:jmap:news": "a1" }
+```
+
+How long items are kept is the person's `newsRetentionDays` in `UserSettings`
+(`urn:uwumail:jmap:settings`, one of `retentionDays`).
+
+Ids: sources `ns…`, collections `nc…`, items `ni…`. Dates are UTCDate strings.
+
+### NewsSource
+
+| Property | Type | |
+|---|---|---|
+| `id` | Id | |
+| `kind` | `"feed"` \| `"mail"` | `mail`: the newsletter bridge (later step) |
+| `url` | String\|null | the feed's address, as found (after redirects) |
+| `title` | String\|null | the person's own name; null shows `feedTitle` |
+| `feedTitle`, `siteUrl` | String\|null | from the feed, null until its first fetch |
+| `iconUrl` | String\|null | through the picture proxy |
+| `notify` | Boolean | a push per round with new items (default false) |
+| `fullText` | Boolean | fetch each article's page (default false) |
+| `position` | Number | order, the client's to keep |
+| `folder` | String\|null | a group in the list; OPML folders |
+| `lastFetchAt` | UTCDate\|null | last good answer |
+| `lastError` | String\|null | last error, until the next good answer |
+| `failures` | Number | errors in a row |
+| `created` | UTCDate | |
+
+- `NewsSource/get` (`ids` null = all), `NewsSource/changes`.
+- `NewsSource/set`: `create` needs `url` and may set `title`, `notify`, `fullText`, `position`,
+  `folder`; `update` changes those five; `destroy` unsubscribes, and the source's items go with
+  their read and starred marks. `url` may be a feed, a web page or a bare host: the server looks
+  for the feed (the address itself, the feeds the page names, then the usual paths). Errors in
+  `notCreated`:
+  - `multipleFeeds`: the page names several; `feeds` lists them as in `NewsSource/discover`. Create
+    again with the chosen `url`.
+  - `feedNotFound`: no feed there, or it could not be reached; `description` says why.
+  - `overQuota`: as many sources as `maxSources`.
+  - `alreadyExists`: the person already has that feed.
+  The feed is fetched at the next turn of the scheduler (within a minute), unless someone already
+  had it: then its items are there at once.
+- `NewsSource/discover`: `{ accountId, url }` → `{ accountId, feeds: [{ url, title, siteUrl }] }`,
+  without subscribing. Fails with `feedNotFound`.
+
+```json
+["NewsSource/set", { "accountId": "a1", "create": { "k": { "url": "https://cats.example.com/", "folder": "Tiere" } } }, "0"]
+→ ["NewsSource/set", { "notCreated": { "k": { "type": "multipleFeeds", "properties": ["url"],
+     "feeds": [{ "url": "https://cats.example.com/rss.xml", "title": "Katzen", "siteUrl": "https://cats.example.com/" },
+               { "url": "https://cats.example.com/atom.xml", "title": "Katzen (Atom)", "siteUrl": null }] } }, … }, "0"]
+```
+
+### NewsCollection
+
+A saved view over sources: worked out on every query, so changed rules apply at once, to old items too.
+
+| Property | Type | |
+|---|---|---|
+| `id` | Id | |
+| `name` | String | required |
+| `symbol`, `color` | String\|null | for the client |
+| `sourceIds` | Id[]\|null | null: all sources; otherwise the person's own sources only |
+| `rules` | `{ any, all, exclude: String[], searchIn: "title" \| "titleAndContent" }` | words, case and accents ignored; all empty: everything |
+| `notify` | Boolean | a push per round with new items in it |
+| `position` | Number | |
+
+`NewsCollection/get`, `/changes`, `/set` (create needs `name`; at most `maxCollections`, else `overQuota`).
+
+### NewsItem
+
+| Property | Type | |
+|---|---|---|
+| `id` | Id | |
+| `sourceId` | Id | |
+| `title` | String | |
+| `link` | String\|null | the article |
+| `author` | String\|null | |
+| `publishedAt` | UTCDate\|null | |
+| `receivedAt` | UTCDate | first seen by the server |
+| `summary` | String | plain text, a few lines |
+| `imageUrl` | String\|null | through the picture proxy |
+| `hasFullText` | Boolean | |
+| `isRead`, `isStarred` | Boolean | per person |
+| `starredAt` | UTCDate\|null | |
+| `contentHtml` | String | the feed's HTML, cleaned; only when asked for in `properties` |
+| `fullTextHtml` | String\|null | the article page's main content, cleaned; only when asked for |
+
+- `NewsItem/get`: `ids` is required (null is `requestTooLarge`); ids come from `/query`.
+- `NewsItem/query`: `filter` is one object, every condition must hold (no operators):
+  `sourceId`, `collectionId`, `isUnread`, `isStarred`, `text` (full-text search over title, summary
+  and text), `before` (UTCDate: dated at or before). `sort` only `publishedAt` (newest first unless
+  `isAscending`). Items without a date sort by `receivedAt`.
+- `NewsItem/queryChanges`, `NewsItem/changes`.
+- `NewsItem/set`: `update` with `isRead` and/or `isStarred` only. `create` and `destroy` are
+  `forbidden`: items come and go with their feeds and the cleanup.
+- `NewsItem/markAllRead`: `{ accountId, sourceId?, collectionId?, before? }` (none: everything)
+  marks the unread ones read → `{ accountId, oldState, newState, markedIds }`. To undo, set
+  `isRead: false` on `markedIds` with `NewsItem/set`.
+
+```json
+["NewsItem/query", { "accountId": "a1", "filter": { "collectionId": "nc3", "isUnread": true }, "limit": 50 }, "0"],
+["NewsItem/get", { "accountId": "a1", "#ids": { "resultOf": "0", "name": "NewsItem/query", "path": "/ids" },
+  "properties": ["title", "sourceId", "publishedAt", "summary", "imageUrl", "isRead", "isStarred"] }, "1"]
+```
+
+### HTML and pictures
+
+`contentHtml` and `fullTextHtml` went through the same cleaning as mail (`safe_html`): no scripts,
+handlers, frames or forms. On top of that, no `style` and no `background`, and every `<img src>` is
+the proxy's address `/jmap/image/{accountId}?url=<encoded>` (relative: prefix the server's origin;
+it takes the same login as JMAP, the webmail's cookie included). Pictures with other addresses are
+dropped. Show the HTML the way mail is shown (sandboxed, no scripts).
+
+### OPML
+
+- `NewsOpml/import`: `{ accountId, blobId }` (an upload, at most 2 MB) → `{ accountId, created: [ids],
+  notCreated: { "<xmlUrl>": SetError } }`. Every feed in the file, with its folder (nested folders as
+  the outermost); nothing is fetched now, the scheduler does it. Feeds the person has are
+  `alreadyExists`, past `maxSources` `overQuota`. An unreadable file is `invalidArguments`.
+- `NewsOpml/export`: `{ accountId }` → `{ accountId, blobId, type: "text/x-opml", size }`, to download.
+
+### Push
+
+`NewsSource`, `NewsCollection` and `NewsItem` are data types in `StateChange` over EventSource,
+WebSocket and Web Push, like any other, while News is on. A new item of a feed is a created
+`NewsItem` for every subscriber. New items as a notification: `NewsNotification` (above).

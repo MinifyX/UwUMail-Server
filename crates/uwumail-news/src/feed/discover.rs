@@ -22,29 +22,50 @@ const ACCEPT: &str = "application/rss+xml, application/atom+xml, application/fee
 
 const GUESSES: [&str; 7] = ["/feed", "/rss", "/feed.xml", "/rss.xml", "/atom.xml", "/index.xml", "/feed.json"];
 
+/// Feeds a page may offer to choose from at most; each costs a request.
+pub const MAX_FOUND: usize = 8;
+
 /// Finds the feed behind `input`: a feed URL, a page URL, or a bare host
-/// ("news.example" becomes "https://news.example").
+/// ("news.example" becomes "https://news.example"). The first of [`discover_all`].
 pub async fn discover(fetcher: &Fetcher, input: &str) -> Result<Found> {
+    discover_all(fetcher, input).await.map(|mut found| found.swap_remove(0))
+}
+
+/// Every feed found for `input`, never none: the address itself when it is a feed; else each
+/// feed the page names (at most [`MAX_FOUND`]), so people can choose; else the first of the
+/// usual paths that is one.
+pub async fn discover_all(fetcher: &Fetcher, input: &str) -> Result<Vec<Found>> {
     let url = normalise(input)?;
     let Got::Fresh(answer) = fetcher.get(&url, ACCEPT, &Validators::default()).await? else {
         return Err(Error::NotAFeed(url));
     };
     if let Ok(feed) = parse(&answer.body, Some(&answer.url)) {
-        return Ok(Found { url: answer.url, feed, validators: answer.validators });
+        return Ok(vec![Found { url: answer.url, feed, validators: answer.validators }]);
     }
-    let mut candidates = links_in_page(&answer);
-    let base = url::Url::parse(&answer.url).map_err(|e| Error::Url(e.to_string()))?;
-    candidates.extend(GUESSES.iter().filter_map(|p| base.join(p).ok()).map(|u| u.to_string()));
-    candidates.dedup();
-    for candidate in candidates {
-        let Ok(Got::Fresh(answer)) = fetcher.get(&candidate, ACCEPT, &Validators::default()).await else {
-            continue;
-        };
-        if let Ok(feed) = parse(&answer.body, Some(&answer.url)) {
-            return Ok(Found { url: answer.url, feed, validators: answer.validators });
+    let mut found: Vec<Found> = Vec::new();
+    for candidate in links_in_page(&answer).into_iter().take(MAX_FOUND) {
+        if let Some(feed) = feed_at(fetcher, &candidate).await
+            && !found.iter().any(|f| f.url == feed.url)
+        {
+            found.push(feed);
         }
     }
-    Err(Error::NotAFeed(url))
+    if found.is_empty() {
+        let base = url::Url::parse(&answer.url).map_err(|e| Error::Url(e.to_string()))?;
+        for guess in GUESSES.iter().filter_map(|p| base.join(p).ok()) {
+            if let Some(feed) = feed_at(fetcher, guess.as_str()).await {
+                found.push(feed);
+                break;
+            }
+        }
+    }
+    if found.is_empty() { Err(Error::NotAFeed(url)) } else { Ok(found) }
+}
+
+async fn feed_at(fetcher: &Fetcher, url: &str) -> Option<Found> {
+    let Ok(Got::Fresh(answer)) = fetcher.get(url, ACCEPT, &Validators::default()).await else { return None };
+    let feed = parse(&answer.body, Some(&answer.url)).ok()?;
+    Some(Found { url: answer.url, feed, validators: answer.validators })
 }
 
 /// `https://` in front of a bare host, whitespace trimmed, `feed://` taken as

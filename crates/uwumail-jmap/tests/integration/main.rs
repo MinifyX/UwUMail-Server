@@ -16,6 +16,7 @@ mod image_text;
 mod limits;
 mod masked_email;
 mod masked_scope;
+mod news;
 mod pictures;
 mod prm;
 mod profile;
