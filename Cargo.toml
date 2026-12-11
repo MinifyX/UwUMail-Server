@@ -15,6 +15,7 @@ members = [
     "crates/uwumail-tnef",
     "crates/uwumail-labels",
     "crates/uwumail-mcp",
+    "crates/uwumail-news",
 ]
 
 [workspace.package]

@@ -1,0 +1,8 @@
+//! Parsing, discovery, filter rules and OPML, taken over from UwUNews' `uwunews-feed` (commit 0b3ed8f);
+//! only its blocking fetcher was replaced by [`crate::fetch`].
+
+pub mod discover;
+pub mod filter;
+pub mod opml;
+pub mod parse;
+mod text;
