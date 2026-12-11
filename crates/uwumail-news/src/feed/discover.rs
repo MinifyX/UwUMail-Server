@@ -35,11 +35,21 @@ pub async fn discover(fetcher: &Fetcher, input: &str) -> Result<Found> {
 /// feed the page names (at most [`MAX_FOUND`]), so people can choose; else the first of the
 /// usual paths that is one.
 pub async fn discover_all(fetcher: &Fetcher, input: &str) -> Result<Vec<Found>> {
+    // Up to 16 requests: one deadline for all of them, not one each.
+    tokio::time::timeout(DEADLINE, search(fetcher, input)).await.map_err(|_| Error::Timeout)?
+}
+
+/// How long [`discover_all`] may take in all.
+pub const DEADLINE: std::time::Duration = std::time::Duration::from_secs(45);
+
+async fn search(fetcher: &Fetcher, input: &str) -> Result<Vec<Found>> {
     let url = normalise(input)?;
-    let Got::Fresh(answer) = fetcher.get(&url, ACCEPT, &Validators::default()).await? else {
+    let Got::Fresh(mut answer) = fetcher.get(&url, ACCEPT, &Validators::default()).await? else {
         return Err(Error::NotAFeed(url));
     };
-    if let Ok(feed) = parse(&answer.body, Some(&answer.url)) {
+    let (parsed, body) = parsed(std::mem::take(&mut answer.body), answer.url.clone()).await;
+    answer.body = body;
+    if let Some(feed) = parsed {
         return Ok(vec![Found { url: answer.url, feed, validators: answer.validators }]);
     }
     let mut found: Vec<Found> = Vec::new();
@@ -64,8 +74,13 @@ pub async fn discover_all(fetcher: &Fetcher, input: &str) -> Result<Vec<Found>> 
 
 async fn feed_at(fetcher: &Fetcher, url: &str) -> Option<Found> {
     let Ok(Got::Fresh(answer)) = fetcher.get(url, ACCEPT, &Validators::default()).await else { return None };
-    let feed = parse(&answer.body, Some(&answer.url)).ok()?;
+    let feed = parsed(answer.body, answer.url.clone()).await.0?;
     Some(Found { url: answer.url, feed, validators: answer.validators })
+}
+
+/// Parses on a blocking thread, as [`Fetcher::fetch`] does; hands the body back for a page.
+async fn parsed(body: Vec<u8>, url: String) -> (Option<Feed>, Vec<u8>) {
+    tokio::task::spawn_blocking(move || (parse(&body, Some(&url)).ok(), body)).await.unwrap_or_default()
 }
 
 /// `https://` in front of a bare host, whitespace trimmed, `feed://` taken as

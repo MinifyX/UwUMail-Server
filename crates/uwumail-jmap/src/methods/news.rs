@@ -2,6 +2,8 @@
 //! /query and /queryChanges for items; NewsSource/discover, NewsItem/markAllRead, NewsOpml/import and
 //! /export. Only in the person's own account, only while the admin has News on (mod.rs).
 
+use std::collections::HashSet;
+
 use serde_json::{Map, Value, json};
 use uwumail_news::{Allowlist, Fetcher, discover::Found};
 use uwumail_store::{
@@ -72,6 +74,19 @@ fn fetcher(ctx: &Ctx<'_>) -> Fetcher {
 
 fn found_json(found: &Found) -> Value {
     json!({ "url": found.url, "title": found.feed.title, "siteUrl": found.feed.site_url })
+}
+
+/// Creates with an address one NewsSource/set looks up at most: each can cost 16 outbound requests.
+const MAX_DISCOVER_PER_SET: usize = 5;
+/// How far into a request discovery may still start, across all its method calls.
+const DISCOVER_BUDGET: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn discovery_left(ctx: &Ctx<'_>) -> bool {
+    ctx.started.elapsed() < DISCOVER_BUDGET
+}
+
+fn rate_limited() -> SetError {
+    SetError::new("rateLimit", "too many feeds looked up in this request; send the rest in another")
 }
 
 /// Refuses one more source when the person has as many as the admin allows, before anything is
@@ -185,6 +200,9 @@ async fn create_source(ctx: &Ctx<'_>, object: &Value) -> Result<i64, Value> {
         .map_err(|e| e.to_json())?;
     let settings = apply_source(object, NewsSourceSettings::default()).map_err(|e| e.to_json())?;
     check_room(ctx).await.map_err(|e| e.to_json())?;
+    if !discovery_left(ctx) {
+        return Err(rate_limited().to_json());
+    }
     let mut found = uwumail_news::discover::discover_all(&fetcher(ctx), &url)
         .await
         .map_err(|err| SetError::new("feedNotFound", err.to_string()).to_json())?;
@@ -248,7 +266,15 @@ pub async fn source_set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Value> 
     let mut response = SetResponse::default();
 
     if let Some(create) = args.get("create").and_then(Value::as_object) {
+        let mut lookups = 0;
         for (creation_id, object) in create {
+            if object.get("url").is_some() {
+                lookups += 1;
+                if lookups > MAX_DISCOVER_PER_SET {
+                    response.not_created.insert(creation_id.clone(), rate_limited().to_json());
+                    continue;
+                }
+            }
             match create_source(ctx, object).await {
                 Ok(number) => {
                     let created = ids::news_source(number);
@@ -319,6 +345,9 @@ pub async fn source_set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Value> 
 pub async fn discover(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     let url =
         args.get("url").and_then(Value::as_str).ok_or_else(|| MethodError::invalid_arguments("url is required"))?;
+    if !discovery_left(ctx) {
+        return Err(MethodError::new("rateLimit", "too many feeds looked up in this request; send another"));
+    }
     let found = uwumail_news::discover::discover_all(&fetcher(ctx), url)
         .await
         .map_err(|err| MethodError::new("feedNotFound", err.to_string()))?;
@@ -724,9 +753,15 @@ pub async fn opml_import(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     if bytes.len() > MAX_OPML_BYTES {
         return Err(MethodError::new("tooLarge", format!("an OPML file may have at most {MAX_OPML_BYTES} bytes")));
     }
-    let opml = uwumail_news::opml::read(&bytes).map_err(|err| MethodError::invalid_arguments(err.to_string()))?;
+    let opml = tokio::task::spawn_blocking(move || uwumail_news::opml::read(&bytes))
+        .await
+        .map_err(|err| MethodError::server_fail(err.to_string()))?
+        .map_err(|err| MethodError::invalid_arguments(err.to_string()))?;
     let store = &ctx.jmap.store;
     let mut position = store.news_sources(ctx.account.id, None).await?.len() as i64;
+    // Every store call is a write: at most one per free place, and none once the account is full.
+    let mut room = (i64::from(store.news_config().max_sources) - position).max(0);
+    let mut seen = HashSet::new();
     let mut outlines: Vec<(Option<String>, uwumail_news::opml::Outline)> =
         opml.feeds.into_iter().map(|outline| (None, outline)).collect();
     for (folder, feeds) in opml.folders {
@@ -737,6 +772,8 @@ pub async fn opml_import(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     for (folder, outline) in outlines {
         let result = match uwumail_news::discover::normalise(&outline.xml_url) {
             Err(err) => Err(SetError::invalid_properties(&["url"], err.to_string())),
+            Ok(url) if !seen.insert(url.clone()) => continue,
+            Ok(_) if room <= 0 => Err(SetError::new("overQuota", "the account has as many sources as it may")),
             Ok(url) => {
                 let settings = NewsSourceSettings {
                     title: Some(outline.title.clone()).filter(|title| !title.trim().is_empty()),
@@ -750,9 +787,13 @@ pub async fn opml_import(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         match result {
             Ok(id) => {
                 position += 1;
+                room -= 1;
                 created.push(ids::news_source(id));
             }
             Err(err) => {
+                if err.kind == "overQuota" {
+                    room = 0;
+                }
                 not_created.insert(outline.xml_url.clone(), err.to_json());
             }
         }

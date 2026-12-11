@@ -26,3 +26,19 @@ fn round_trips() {
 fn rejects_other_xml() {
     assert!(opml::read(b"<rss></rss>").is_err());
 }
+
+#[test]
+fn deep_nesting_keeps_the_outermost_folder_and_stays_linear() {
+    let depth = 20_000;
+    let mut xml = String::from(r#"<opml><body><outline text="Outer">"#);
+    for i in 0..depth {
+        xml.push_str(&format!(r#"<outline xmlUrl="https://example.com/{i}">"#));
+    }
+    xml.push_str(&"</outline>".repeat(depth + 1));
+    xml.push_str("</body></opml>");
+    let started = std::time::Instant::now();
+    let o = opml::read(xml.as_bytes()).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    assert_eq!(o.folders.len(), 1);
+    assert_eq!(o.folders[0].1.len(), depth);
+}
