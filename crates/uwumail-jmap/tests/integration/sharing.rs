@@ -12,7 +12,12 @@ use uwumail_smtp::{DeliveryConfig, Smtp, SmtpConfig, SmtpSettings, ToneConfig};
 use uwumail_store::{IngestRequest, MailboxRole, MailboxTarget, NewAccount, Role, Store};
 
 const PASSWORD: &str = "katzenpfote-123";
-const USING: [&str; 3] = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:principals"];
+const USING: [&str; 4] = [
+    "urn:ietf:params:jmap:core",
+    "urn:ietf:params:jmap:mail",
+    "urn:ietf:params:jmap:principals",
+    "urn:ietf:params:jmap:vacationresponse",
+];
 const MINI: &str = "mini@example.org";
 const NYU: &str = "nyu@example.org";
 
@@ -645,4 +650,57 @@ async fn shared_mailboxes_are_shared_accounts_of_their_members() {
     // Leaving takes the account away.
     server.store.set_shared_mailbox_members("support@example.org", vec![]).await.unwrap();
     assert!(server.session(NYU).await["accounts"][&support_account].is_null());
+}
+
+/// Members who may send as a shared mailbox set its out-of-office reply; other members and people
+/// who were only shared a folder don't.
+#[tokio::test(flavor = "multi_thread")]
+async fn members_who_send_as_a_shared_mailbox_set_its_vacation_reply() {
+    let server = server().await;
+    let support = server
+        .store
+        .create_shared_mailbox(uwumail_store::NewSharedMailbox {
+            address: "support@example.org".into(),
+            name: "Support".into(),
+            quota_bytes: 0,
+            members: vec![(NYU.into(), true), (MINI.into(), false)],
+        })
+        .await
+        .unwrap();
+    let support_account = format!("a{}", support.id);
+    let vacation = "urn:ietf:params:jmap:vacationresponse";
+
+    let nyu = server.session(NYU).await;
+    assert!(nyu["accounts"][&support_account]["accountCapabilities"][vacation].is_object(), "{nyu}");
+    let mini = server.session(MINI).await;
+    assert!(mini["accounts"][&support_account]["accountCapabilities"][vacation].is_null(), "{mini}");
+
+    let set = server
+        .call(
+            NYU,
+            "VacationResponse/set",
+            json!({ "accountId": support_account, "update": { "singleton": {
+                "isEnabled": true, "textBody": "Wir sind ab 2. Januar wieder da." } } }),
+        )
+        .await;
+    assert!(set["updated"]["singleton"].is_null() && set["updated"].is_object(), "{set}");
+    let kept = server.store.vacation_response(support.id).await.unwrap();
+    assert!(kept.is_enabled);
+    assert_eq!(kept.text_body.as_deref(), Some("Wir sind ab 2. Januar wieder da."));
+    let got = server.call(NYU, "VacationResponse/get", json!({ "accountId": support_account })).await;
+    assert_eq!(got["list"][0]["isEnabled"], true, "{got}");
+    // The own reply stays the own.
+    assert!(!server.store.vacation_response(server.nyu).await.unwrap().is_enabled);
+
+    for method in ["VacationResponse/get", "VacationResponse/set"] {
+        let refused = server
+            .call(
+                MINI,
+                method,
+                json!({ "accountId": support_account, "update": { "singleton": { "isEnabled": false } } }),
+            )
+            .await;
+        assert_eq!(refused["type"], "forbidden", "{method}: {refused}");
+    }
+    assert!(server.store.vacation_response(support.id).await.unwrap().is_enabled);
 }

@@ -363,6 +363,12 @@ pub async fn handle(State(jmap): State<Jmap>, client: Option<Extension<ClientInf
             // Folders others share with this account, as accounts of their own (docs/sharing.md).
             let shared = crate::sharing::shared_accounts(&jmap.inner.store, account.id).await;
             crate::sharing::add_to_session(&mut document, &account, &shared);
+            // Members who may send as a shared mailbox may also set its out-of-office reply.
+            for owner in crate::sharing::vacation_accounts(&jmap.inner.store, account.id).await {
+                if shared.iter().any(|(id, _, _)| *id == owner) {
+                    document["accounts"][ids::account(owner)]["accountCapabilities"][VACATION] = json!({});
+                }
+            }
             document["accounts"][ids::account(account.id)]["accountCapabilities"][MASKED] =
                 masked_capability(&jmap.inner.store, account.id).await;
             // Approvals of AI assistants (docs/jmap-mcp.md), for every person with a mailbox.
