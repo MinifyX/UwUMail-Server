@@ -208,7 +208,7 @@ async fn newsletters_follow_the_mail_rules() {
     // One in Trash, which this connection may not see.
     let trash = mail_from("letter@shop.example.com", "Alte Kratzbäume", "Vorbei", true);
     let hidden = s.deliver_to("mini", &trash, uwumail_store::MailboxRole::Trash, &[]).await;
-    s.store.add_newsletter_item(account, source, hidden).await.unwrap();
+    let hidden_item = s.store.add_newsletter_item(account, source, hidden).await.unwrap();
 
     let token = s.token("mini", &["mcp:news.write"]).await;
     let mut client = s.client(&token).await;
@@ -217,6 +217,19 @@ async fn newsletters_follow_the_mail_rules() {
     assert_eq!(hits.len(), 1, "{found}");
     assert_eq!(hits[0]["emailId"], format!("e{kept}"));
     assert_eq!(hits[0]["trust"]["sender"], "known", "{found}");
+    assert!(found["total"].is_null(), "no count of what it may not see: {found}");
+
+    // Nor can it change what it may not see.
+    let hidden_id = format!("ni{hidden_item}");
+    assert_eq!(client.error("news_mark", json!({ "ids": [hidden_id], "read": true })).await, "not_found");
+    let marked = client.ok("news_mark_all_read", json!({})).await;
+    assert_eq!(marked["count"], 1, "{marked}");
+    let seen = |id| {
+        let store = s.store.clone();
+        async move { store.email(account, id).await.unwrap().keywords.iter().any(|k| k == "$seen") }
+    };
+    assert!(seen(kept).await);
+    assert!(!seen(hidden).await, "the hidden newsletter stays unread");
 
     // Read as the mail: a known, authenticated sender does not lock, unlike a feed.
     let id = hits[0]["id"].as_str().unwrap().to_owned();

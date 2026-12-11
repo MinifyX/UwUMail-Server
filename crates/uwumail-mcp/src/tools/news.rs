@@ -25,6 +25,8 @@ const HITS_MAX: u64 = 50;
 const SUMMARY_CHARS: usize = 200;
 /// Items per `news_mark`.
 const MAX_MARK: usize = 100;
+/// Items per `news_mark_all_read`.
+const MAX_MARK_ALL: usize = 10_000;
 /// Ids per JMAP `/get` and `/set` (the server's `maxObjectsInGet`/`maxObjectsInSet`).
 const CHUNK: usize = 500;
 /// Read and starred marks kept to undo removing a source.
@@ -376,6 +378,24 @@ async fn newsletter_trust(call: &mut Call<'_>, item: &Value) -> Option<Option<cr
     Some(Some(super::mail::trust_of(call, &record, &raw, &[]).await))
 }
 
+/// The ids of newsletter items among `items` whose mail the assistant may not see.
+async fn hidden_items(call: &mut Call<'_>, items: &[Value]) -> Vec<String> {
+    let mails: Vec<(String, Option<i64>)> = items
+        .iter()
+        .filter_map(|item| {
+            let email = item["emailId"].as_str()?;
+            Some((item["id"].as_str().unwrap_or("").to_owned(), email.strip_prefix('e').and_then(|n| n.parse().ok())))
+        })
+        .collect();
+    if mails.is_empty() {
+        return Vec::new();
+    }
+    let numbers: Vec<i64> = mails.iter().filter_map(|(_, number)| *number).collect();
+    let view = call.view().await.clone();
+    let seen: Vec<i64> = view.emails(call.store(), &numbers).await.into_iter().map(|(_, record)| record.id).collect();
+    mails.into_iter().filter(|(_, number)| number.is_none_or(|n| !seen.contains(&n))).map(|(id, _)| id).collect()
+}
+
 /// Items as lines with their stranger's text fenced, and as structured hits.
 async fn render(call: &mut Call<'_>, items: Vec<Value>, names: &[Value]) -> (String, Vec<Value>, Vec<String>) {
     let mut text = String::new();
@@ -528,10 +548,11 @@ async fn search(call: &mut Call<'_>, args: &Value) -> ToolResult {
     }
     let [query, got, names] = <[Value; 3]>::try_from(answers).map_err(|_| ToolError::internal())?;
     let items = list_of(&got);
-    let total = query["total"].as_u64();
-    let next =
-        total.filter(|t| position + (items.len() as u64) < *t).map(|_| (position + items.len() as u64).to_string());
+    let page = items.len() as u64;
+    let next = query["total"].as_u64().filter(|t| position + page < *t).map(|_| (position + page).to_string());
     let (lines, hits, ids) = render(call, items, &list_of(&names)).await;
+    // A count that holds what the assistant may not see would tell of it.
+    let total = query["total"].as_u64().filter(|_| hits.len() as u64 == page);
     let mut text = format!("{} items", hits.len());
     if let Some(total) = total {
         text.push_str(&format!(" of {total}"));
@@ -748,8 +769,10 @@ async fn mark(call: &mut Call<'_>, args: &Value) -> ToolResult {
     if patch.is_empty() {
         return Err(ToolError::invalid("read", "give read and/or starred"));
     }
-    let got = get_items(call, &ids, &["id", "isRead", "isStarred"]).await?;
-    if let Some(missing) = got["notFound"].as_array().and_then(|l| l.first()).and_then(Value::as_str) {
+    let got = get_items(call, &ids, &["id", "emailId", "isRead", "isStarred"]).await?;
+    let hidden = hidden_items(call, &list_of(&got)).await;
+    let missing = got["notFound"].as_array().and_then(|l| l.first()).and_then(Value::as_str).map(str::to_owned);
+    if let Some(missing) = missing.or_else(|| hidden.into_iter().next()) {
         return Err(ToolError::not_found(&format!("The item {missing}")).with("id", json!(missing)));
     }
     let before: Map<String, Value> = list_of(&got)
@@ -768,21 +791,39 @@ async fn mark(call: &mut Call<'_>, args: &Value) -> ToolResult {
 }
 
 async fn mark_all_read(call: &mut Call<'_>, args: &Value) -> ToolResult {
-    let mut request = Map::new();
-    request.insert("accountId".into(), json!(own(call)));
+    let mut filter = Map::new();
+    filter.insert("isUnread".into(), json!(true));
     if let Some(source) = string(args, "sourceId")? {
-        request.insert("sourceId".into(), json!(checked_id(&source, "ns", "The source")?));
+        filter.insert("sourceId".into(), json!(checked_id(&source, "ns", "The source")?));
     }
     if let Some(collection) = string(args, "collectionId")? {
-        request.insert("collectionId".into(), json!(checked_id(&collection, "nc", "The collection")?));
+        filter.insert("collectionId".into(), json!(checked_id(&collection, "nc", "The collection")?));
     }
     if let Some(before) = before_arg(args)? {
-        request.insert("before".into(), json!(before));
+        filter.insert("before".into(), json!(before));
     }
-    let got = call.method(USING, "NewsItem/markAllRead", Value::Object(request)).await?;
-    let marked = strings(&got, "markedIds")?;
+    // Item by item rather than NewsItem/markAllRead: a newsletter whose mail the assistant may not
+    // see stays as it is.
+    let found = all_ids(call, Value::Object(filter), MAX_MARK_ALL).await?;
+    let mut marked = Vec::new();
+    for chunk in found.chunks(CHUNK) {
+        let items = list_of(&get_items(call, chunk, &["id", "emailId"]).await?);
+        let hidden = hidden_items(call, &items).await;
+        marked.extend(
+            items
+                .iter()
+                .filter_map(|item| item["id"].as_str())
+                .filter(|id| !hidden.iter().any(|h| h == id))
+                .map(str::to_owned),
+        );
+    }
+    update_items(call, marked.iter().map(|id| (id.clone(), json!({ "isRead": true }))).collect()).await?;
     let shown: Vec<String> = marked.iter().take(MAX_MARK).cloned().collect();
-    Ok(Output::new(format!("Marked {} items read.", marked.len()), json!({ "count": marked.len() }))
+    let mut text = format!("Marked {} items read.", marked.len());
+    if found.len() == MAX_MARK_ALL {
+        text.push_str(" There may be more; call again for the rest.");
+    }
+    Ok(Output::new(text, json!({ "count": marked.len() }))
         .ids(shown)
         .undo(json!({ "kind": "news.markAllRead", "ids": marked })))
 }
