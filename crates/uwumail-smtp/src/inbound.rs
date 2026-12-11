@@ -2293,9 +2293,19 @@ pub(crate) async fn receive(
             }
             continue;
         }
+        // A newsletter the person reads in News goes to their Newsletter mailbox, past their rules.
+        // Never Junk: spam is never news (docs/news.md).
+        let newsletter = if junk {
+            None
+        } else {
+            ctx.store.newsletter_for(account_id, &message).await.unwrap_or_else(|err| {
+                tracing::warn!(%id, account = account_id, %err, "finding a newsletter source failed, delivering as usual");
+                None
+            })
+        };
         // What stays is sorted by the person's own rules, if they have some. Junk stays in Junk: the
         // rules are for the mail they want (docs/sieve.md).
-        let script = if junk {
+        let script = if junk || newsletter.is_some() {
             None
         } else {
             ctx.store.active_sieve_script(account_id).await.unwrap_or_else(|err| {
@@ -2324,14 +2334,25 @@ pub(crate) async fn receive(
             .await
             .map(|filed| (filed.mailbox, filed.stored, filed.email_ids)),
             None => {
-                let mailboxes = vec![MailboxTarget::Role(if junk { MailboxRole::Junk } else { MailboxRole::Inbox })];
+                let mailboxes = vec![match newsletter {
+                    Some((_, mailbox)) => MailboxTarget::Id(mailbox),
+                    None => MailboxTarget::Role(if junk { MailboxRole::Junk } else { MailboxRole::Inbox }),
+                }];
                 let keywords = labeled.keywords();
                 let request =
                     IngestRequest { account_id, raw: message.clone(), mailboxes, keywords, received_at: None };
-                ctx.store
-                    .ingest_marked(request, true)
-                    .await
-                    .map(|email| (Some(if junk { "junk" } else { "inbox" }), true, vec![email.id]))
+                let stored = ctx.store.ingest_marked(request, true).await;
+                if let (Ok(email), Some((source, _))) = (&stored, newsletter)
+                    && let Err(err) = ctx.store.add_newsletter_item(account_id, source, email.id).await
+                {
+                    tracing::warn!(%id, account = account_id, %err, "adding a newsletter to News failed");
+                }
+                let mailbox = match (junk, newsletter) {
+                    (true, _) => "junk",
+                    (false, Some(_)) => "rules",
+                    (false, None) => "inbox",
+                };
+                stored.map(|email| (Some(mailbox), true, vec![email.id]))
             }
         };
         match stored {
