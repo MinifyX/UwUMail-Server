@@ -3,7 +3,26 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.43.0
+
+- News: a reader for RSS, Atom and JSON feeds as its own area next to mail, calendars, contacts and
+  parcels (see `docs/news.md`). The server fetches each feed once for everyone subscribed
+  (conditional GET, protection against server-side request forgery, optional full text); sources
+  with folders, collections with word rules, read and starred marks, OPML import and export,
+  notifications over Web Push and retention per person (7 to 365 days, 90 by default). Off until
+  the admin switches it on (`[news] enabled`, also in the admin panel).
+- JMAP: `urn:uwumail:jmap:news` with `NewsSource`, `NewsCollection` and `NewsItem` (get, query,
+  changes, set, `NewsItem/markAllRead`, OPML) and the push type `NewsNotification`.
+- MCP: News tools with the scopes `mcp:news.read` and `mcp:news.write` (search, read, mark, sources,
+  collections, OPML export); changes can be undone like the rest.
+- Newsletter bridge: a source can be a sender, a domain or a mailing list instead of a feed;
+  matching mail goes to the new *Newsletter* mailbox instead of the inbox and shows up in News.
+- Shared mailboxes: members who may send as one can read and set its out-of-office reply over
+  JMAP (`VacationResponse` in the shared account), so the apps manage it next to their own.
+- Webmail 0.38.0: the News area with sources, collections, reader, OPML, newsletters as a source and
+  retention.
+
+### Security
 
 - News hardening: a feed keeps at most its newest 1000 unstarred items, dates ahead are taken as
   now and oversized items are cut; each scheduler round takes at most 25 feeds of one account and
@@ -11,8 +30,8 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   off the runtime, one `NewsSource/set` looks up five addresses at most (`rateLimit`); OPML import
   writes at most once per free place and parses nested folders in linear time; collection rules
   look at the first 5000 characters, and `NewsItem/markAllRead` matches outside the writer.
-- Shared mailboxes: members who may send as one can read and set its out-of-office reply over
-  JMAP (`VacationResponse` in the shared account), so the apps manage it next to their own.
+- lettre 0.11.26 (from 0.11.24) for RUSTSEC-2026-0665 to RUSTSEC-2026-0669 and p521 0.14.1 (from
+  0.14.0) for its advisory.
 
 ## 0.42.0
 
