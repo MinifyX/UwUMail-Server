@@ -81,7 +81,7 @@ RUN chmod 755 /usr/local/bin/uwumail-server \
 # The runtime is distroless: glibc, ca-certificates and tzdata, but no shell and no package
 # manager, so a break-in has almost nothing to build on. Pinned by digest; cc-debian13 is trixie,
 # so its glibc matches the binary.
-FROM gcr.io/distroless/cc-debian13@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0
+FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a
 COPY --from=prep /usr/local/bin/uwumail-server /usr/local/bin/uwumail-server
 COPY --from=prep --chown=10001:10001 /data /data
 COPY --from=ocr /ocr/ /
