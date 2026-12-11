@@ -55,6 +55,8 @@ const ALL_SCOPES = [
   "mcp:rules.vacation",
   "mcp:prm.read",
   "mcp:prm.write",
+  "mcp:news.read",
+  "mcp:news.write",
 ];
 
 const folders = [

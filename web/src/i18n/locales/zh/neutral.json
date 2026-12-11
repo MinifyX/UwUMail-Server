@@ -5217,7 +5217,8 @@
       "calendar": "日历",
       "contacts": "联系人",
       "rules": "标签、规则和自动回复",
-      "prm": "关于他人的笔记"
+      "prm": "关于他人的笔记",
+      "news": "新闻"
     },
     "scopes": {
       "mail_read": "阅读邮件",
@@ -5233,7 +5234,9 @@
       "rules_write": "更改标签和规则",
       "rules_vacation": "请求设置自动回复",
       "prm_read": "阅读关于他人的笔记",
-      "prm_write": "更改关于他人的笔记"
+      "prm_write": "更改关于他人的笔记",
+      "news_read": "阅读新闻",
+      "news_write": "更改新闻"
     },
     "scopeHints": {
       "mail_read": "文件夹、搜索、邮件、会话和附件。",
@@ -5249,7 +5252,9 @@
       "rules_write": "标签、不含转发的邮件规则、隐藏地址。",
       "rules_vacation": "设置或更改自动回复。总是需要你的同意。",
       "prm_read": "你为认识的人记下的内容。",
-      "prm_write": "添加和更改这类笔记。删除需要你的同意。"
+      "prm_write": "添加和更改这类笔记。删除需要你的同意。",
+      "news_read": "订阅源、文章、合集和搜索。",
+      "news_write": "标记已读和收藏、添加和移除订阅源、合集。"
     },
     "shared": {
       "same": "与我相同",

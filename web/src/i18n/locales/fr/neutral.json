@@ -5423,7 +5423,8 @@
       "calendar": "Agendas",
       "contacts": "Contacts",
       "rules": "Étiquettes, règles et réponse d'absence",
-      "prm": "Notes sur des personnes"
+      "prm": "Notes sur des personnes",
+      "news": "Actualités"
     },
     "scopes": {
       "mail_read": "Lire les e-mails",
@@ -5439,7 +5440,9 @@
       "rules_write": "Modifier étiquettes et règles",
       "rules_vacation": "Demander la réponse d'absence",
       "prm_read": "Lire les notes sur des personnes",
-      "prm_write": "Modifier les notes sur des personnes"
+      "prm_write": "Modifier les notes sur des personnes",
+      "news_read": "Lire les actualités",
+      "news_write": "Modifier les actualités"
     },
     "scopeHints": {
       "mail_read": "Dossiers, recherche, e-mails, conversations et pièces jointes.",
@@ -5455,7 +5458,9 @@
       "rules_write": "Étiquettes, règles sans transfert, adresses masquées.",
       "rules_vacation": "Définir ou modifier la réponse d'absence. Demande toujours votre accord.",
       "prm_read": "Ce que vous avez noté sur les personnes que vous connaissez.",
-      "prm_write": "Ajouter et modifier ces notes. La suppression demande votre accord."
+      "prm_write": "Ajouter et modifier ces notes. La suppression demande votre accord.",
+      "news_read": "Flux, articles, collections et recherche.",
+      "news_write": "Marquer comme lu et favori, ajouter et retirer des flux, collections."
     },
     "shared": {
       "same": "Comme moi",

@@ -43,8 +43,9 @@ fn eligible(account: &Account) -> bool {
     account.can_use_portal() && account.has_mailbox()
 }
 
-/// The scopes this account may hand out now: a switched-off protocol takes its scopes away.
-fn available_scopes(account: &Account) -> Vec<String> {
+/// The scopes this account may hand out now: a switched-off protocol takes its scopes away, and
+/// News switched off by the admin its own.
+fn available_scopes(store: &uwumail_store::Store, account: &Account) -> Vec<String> {
     let protocols = account.protocols;
     uwumail_mcp::Mcp::scopes()
         .iter()
@@ -54,6 +55,7 @@ fn available_scopes(account: &Account) -> Vec<String> {
                 "mail" | "rules" => protocols.jmap,
                 "calendar" => protocols.jmap && protocols.caldav,
                 "contacts" | "prm" => protocols.jmap && protocols.carddav,
+                "news" => protocols.jmap && store.news_allowed(),
                 _ => false,
             }
         })
@@ -63,8 +65,8 @@ fn available_scopes(account: &Account) -> Vec<String> {
 
 /// What was asked for, expanded (write scopes bring their read scope) and cut to what the account
 /// may hand out.
-fn checked_scopes(account: &Account, asked: &[String]) -> ApiResult<Vec<String>> {
-    let available = available_scopes(account);
+fn checked_scopes(store: &uwumail_store::Store, account: &Account, asked: &[String]) -> ApiResult<Vec<String>> {
+    let available = available_scopes(store, account);
     let scopes: Vec<String> =
         uwumail_mcp::expand_scopes(asked).into_iter().filter(|scope| available.contains(scope)).collect();
     if scopes.is_empty() {
@@ -150,7 +152,7 @@ async fn account_view(web: &Web, account: &Account) -> ApiResult<Value> {
         "available": eligible(account),
         "allowed": store.mcp_allowed(account).await?,
         "endpoint": format!("https://{}/mcp", web.settings().hostname),
-        "scopes": available_scopes(account),
+        "scopes": available_scopes(store, account),
         "connectionIdleDays": policy.connection_idle_days,
         "maxConnections": policy.max_connections,
         "folders": folders,
@@ -209,7 +211,7 @@ pub async fn create_token(
         return Err(ApiError::Rule("aiAccessOff", "AI access is switched off".into()));
     }
     confirm_identity(&web, &session, new.password.as_deref()).await?;
-    let scopes = checked_scopes(account, &new.scopes)?;
+    let scopes = checked_scopes(web.store(), account, &new.scopes)?;
     let folders = match new.folders {
         Some(folders) => checked_folders(&web, account, folders).await?,
         None => default_folders(&web, account).await?,
@@ -249,7 +251,7 @@ pub async fn update_connection(
 ) -> ApiResult<Json<Value>> {
     let account = &session.account;
     let id = parse_id(&id, 'p')?;
-    let scopes = changes.scopes.as_deref().map(|asked| checked_scopes(account, asked)).transpose()?;
+    let scopes = changes.scopes.as_deref().map(|asked| checked_scopes(web.store(), account, asked)).transpose()?;
     let folders = match changes.folders {
         Some(folders) => Some(checked_folders(&web, account, folders).await?),
         None => None,
