@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 uwumail-smtp.workspace = true
+uwumail-store.workspace = true
 
 bytes.workspace = true
 chrono.workspace = true
@@ -17,6 +18,7 @@ encoding_rs.workspace = true
 dom_smoothie = "0.20"
 # RSS 0.9x/1.0/2.0, Atom and JSON Feed into one model.
 feed-rs = "3.1"
+futures-util.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-rustls.workspace = true
@@ -27,10 +29,13 @@ sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tower.workspace = true
+tracing.workspace = true
 url.workspace = true
 webpki-roots.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 
 [[test]]

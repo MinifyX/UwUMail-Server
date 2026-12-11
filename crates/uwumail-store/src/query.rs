@@ -54,7 +54,7 @@ pub struct EmailSort {
 }
 
 /// FTS5 query that matches every word, quoted so user input cannot use FTS syntax.
-fn fts_terms(text: &str, column: Option<&str>) -> Option<String> {
+pub(crate) fn fts_terms(text: &str, column: Option<&str>) -> Option<String> {
     let terms: Vec<String> = text
         .split_whitespace()
         .filter(|term| term.chars().any(char::is_alphanumeric))

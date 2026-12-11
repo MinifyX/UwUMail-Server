@@ -2,7 +2,9 @@
 //! only its blocking fetcher was replaced by [`crate::fetch`].
 
 pub mod discover;
-pub mod filter;
 pub mod opml;
 pub mod parse;
-mod text;
+pub(crate) mod text;
+
+/// The rules of collections live with the store, which works collections out when asked.
+pub use uwumail_store::news_filter as filter;
