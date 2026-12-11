@@ -171,6 +171,11 @@ pub const SETTINGS: &[SettingSpec] = &[
     spec("shipments.lookup.ups_client_secret", SettingKind::Secret),
     spec("shipments.lookup.fedex_client_id", SettingKind::Text),
     spec("shipments.lookup.fedex_client_secret", SettingKind::Secret),
+    // News: feeds fetched by the server (docs/news.md).
+    spec("news.enabled", SettingKind::Bool),
+    spec("news.min_interval_minutes", SettingKind::Integer { min: 5, max: 1440 }),
+    spec("news.max_sources", SettingKind::Integer { min: 1, max: 10000 }),
+    spec("news.allowlist", SettingKind::List),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

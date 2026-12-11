@@ -164,13 +164,16 @@ pub(crate) enum Pushed {
 }
 
 /// All push types, for a client that asks for everything: the data types, `EmailDelivery` and the
-/// pseudo-types `CalendarAlert` and `VerificationCode`. The last only reaches Web Push
+/// pseudo-types `CalendarAlert`, `VerificationCode` and `NewsNotification` (Web Push only). `VerificationCode` only reaches Web Push
 /// subscriptions that name it (docs/jmap-verification.md).
 pub(crate) fn all_types() -> Vec<String> {
     TYPES
         .iter()
         .map(|t| t.to_string())
-        .chain(["EmailDelivery", "CalendarAlert", "VerificationCode", "McpApprovalRequest"].map(str::to_owned))
+        .chain(
+            ["EmailDelivery", "CalendarAlert", "VerificationCode", "McpApprovalRequest", "NewsNotification"]
+                .map(str::to_owned),
+        )
         .collect()
 }
 

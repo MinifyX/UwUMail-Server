@@ -36,6 +36,19 @@ pub fn push_subscription(id: i64) -> String {
     format!("w{id}")
 }
 
+/// News (docs/news.md): a source, a collection, an item.
+pub fn news_source(id: i64) -> String {
+    format!("ns{id}")
+}
+
+pub fn news_collection(id: i64) -> String {
+    format!("nc{id}")
+}
+
+pub fn news_item(id: i64) -> String {
+    format!("ni{id}")
+}
+
 pub fn calendar(id: i64) -> String {
     format!("c{id}")
 }

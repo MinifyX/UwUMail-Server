@@ -65,6 +65,54 @@ crates/uwumail-news/
   tests/integration/  one binary; feeds served by a fake server on 127.0.0.1, no internet
 ```
 
-Still to come in later steps: migrations (`0110_news.sql` onward: `news_feed`, `news_item`,
-`news_source` with `folder`, `news_collection`, `news_item_state`, `news_notified`), the scheduler and
-retention, JMAP, notifications and the newsletter bridge.
+Still to come in later steps: JMAP and the newsletter bridge.
+
+## Settings
+
+The admin's, in `[news]` (and the admin panel): `enabled` (off by default), `min_interval_minutes`
+(15), `max_sources` per account (500), `allowlist` (hosts and networks inside). The person's:
+`newsRetentionDays` in the preferences and UserSettings, one of 7, 14, 30, 60, 90 (default), 180, 365.
+
+## Store (`crates/uwumail-store/src/news.rs`, migration `0110_news.sql`)
+
+- `news_feed` and `news_item` are shared: one row per feed address, one per item of it (`feed_id` +
+  `guid`). An item belongs to a person while they have a `news_source` for its feed.
+- `news_item_state` holds read and starred per person and item; no row is unread.
+- Collections keep their source ids (or none for all) and their rules as JSON. They are worked out
+  when asked: the rules (`news::filter`, taken over from UwUNews; they live in the store because
+  `uwumail-news` depends on the store, not the other way round) run over the candidates of the query.
+- `news_fts` is a contentless FTS5 index like `email_fts`: title, summary, and the plain text of the
+  feed's content or, once fetched, the full text.
+- Changes go into the account's change log as `NewsSource`, `NewsCollection` and `NewsItem`. A new
+  item of a shared feed is a created `NewsItem` for every subscriber; subscribing makes the feed's
+  items created ones, unsubscribing destroyed ones (with the person's read and starred marks).
+
+## Scheduler (`crates/uwumail-news/src/schedule.rs`)
+
+Every minute, while `news.enabled`: up to 200 feeds whose `next_fetch_at` passed and that anyone
+subscribes to, four at a time, one request each however many people have them. A good answer (or a
+304) is recorded with the next time from `next_interval`; an error is kept on the feed
+(`last_error`, `failures`), shown with every source of it, and backs off. New items of sources with
+full text on get their article page fetched (20 per feed and round at most).
+
+Items dated before the longest retention of the feed's subscribers are not taken in at all, so the
+cleanup and the next fetch do not take turns.
+
+## Retention
+
+Once a day (whether News is on or not): feeds nobody subscribes to go with their items; an item goes
+once it is older than every subscriber keeps items and nobody starred it. Dated items count from their
+date, undated ones from the last time the feed listed them (else they would come back as new). This
+only ever deletes news items, never mail.
+
+## Notifications
+
+Over Web Push like the rest (`NewsNotification`, docs/jmap-push.md); the apps show them, on iOS with
+the tap handled in `ios_notifications.rs` of the client.
+
+- A source's first fetch after subscribing announces nothing (`news_source.primed`).
+- Per round and person at most one push per collection and per source with notifications on, saying
+  how many items are new, collections first. An item that would be in several goes with the first.
+- `news_notified` remembers what was announced, so nothing is announced twice.
+- The push carries `sourceId` or `collectionId`, `count` and `itemIds` (newest first): one item opens
+  it, more open the list.

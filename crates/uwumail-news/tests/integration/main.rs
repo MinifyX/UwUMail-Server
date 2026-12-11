@@ -7,6 +7,7 @@ mod fetch;
 mod fulltext;
 mod opml;
 mod parse;
+mod schedule;
 
 pub fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()

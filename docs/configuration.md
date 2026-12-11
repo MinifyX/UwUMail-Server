@@ -491,6 +491,14 @@ ups_client_secret = ""
 fedex_client_id = ""     # developer.fedex.com
 fedex_client_secret = ""
 
+# News: RSS, Atom and JSON feeds fetched by the server (off by default), see docs/news.md.
+# Off: no capability and no fetching; what is stored is kept.
+[news]
+enabled = false
+min_interval_minutes = 15  # a feed is never asked for more often (5 to 1440)
+max_sources = 500          # sources per account
+allowlist = []             # hosts or networks inside that feeds may come from, e.g. ["10.0.0.0/8"]
+
 [tone]
 language = "de"        # de | en | fr | nl | ja | zh
 internal = "playful"   # playful | neutral: mail to our own people

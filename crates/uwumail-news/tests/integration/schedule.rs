@@ -1,0 +1,152 @@
+//! The scheduler against a fake server and a real store: one fetch per feed for everyone,
+//! announcements, and the cleanup.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use serde_json::json;
+use uwumail_news::filter::{Rules, SearchIn};
+use uwumail_news::{Allowlist, Fetcher, schedule};
+use uwumail_smtp::egress::Egress;
+use uwumail_store::{NewAccount, NewsCollection, NewsItemFilter, NewsSourceSettings, Role, Store};
+
+use crate::fake::{Fake, ok, serve};
+
+fn fetcher() -> Fetcher {
+    Fetcher::new(Egress::direct(), Allowlist::parse(&["127.0.0.1/32"]).unwrap())
+}
+
+async fn store() -> (Store, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).await.unwrap();
+    store.create_domain("example.org").await.unwrap();
+    (store, dir)
+}
+
+async fn account(store: &Store, name: &str) -> i64 {
+    let account = NewAccount {
+        address: format!("{name}@example.org"),
+        display_name: name.into(),
+        password: None,
+        role: Role::User,
+        quota_bytes: 0,
+        protocols: None,
+    };
+    store.create_account(account).await.unwrap().id
+}
+
+/// An RSS feed with the items `(guid, title, days ago)`.
+fn rss(items: &[(&str, &str, i64)]) -> Vec<u8> {
+    let now = chrono::Utc::now();
+    let items: String = items
+        .iter()
+        .map(|(guid, title, days)| {
+            let date = (now - chrono::Duration::days(*days)).to_rfc2822();
+            format!("<item><guid>{guid}</guid><title>{title}</title><link>https://example.com/{guid}</link><pubDate>{date}</pubDate></item>")
+        })
+        .collect();
+    format!(r#"<?xml version="1.0"?><rss version="2.0"><channel><title>Example</title>{items}</channel></rss>"#)
+        .into_bytes()
+}
+
+/// A feed server that answers with the first `version` items of `all`.
+async fn feed(all: Vec<(&'static str, &'static str, i64)>) -> (Fake, Arc<AtomicUsize>) {
+    let version = Arc::new(AtomicUsize::new(1));
+    let seen = version.clone();
+    let fake = serve(move |_| ok("application/rss+xml", "", &rss(&all[..seen.load(Ordering::SeqCst)]))).await;
+    (fake, version)
+}
+
+fn notify() -> NewsSourceSettings {
+    NewsSourceSettings { notify: true, ..Default::default() }
+}
+
+#[tokio::test]
+async fn one_fetch_for_two_accounts_with_their_own_read_marks() {
+    let (store, _dir) = store().await;
+    let (mini, maxi) = (account(&store, "mini").await, account(&store, "maxi").await);
+    let (fake, version) = feed(vec![("a", "First", 1), ("b", "Second", 0)]).await;
+    version.store(2, Ordering::SeqCst);
+    store.create_news_source(mini, &fake.url("/feed"), Default::default()).await.unwrap();
+    store.create_news_source(maxi, &fake.url("/feed"), Default::default()).await.unwrap();
+
+    assert_eq!(schedule::round(&store, &fetcher(), Duration::ZERO).await, 1);
+    assert_eq!(fake.requests().len(), 1, "one request for both");
+    // Not due again until the interval passed.
+    assert_eq!(schedule::round(&store, &fetcher(), Duration::ZERO).await, 0);
+
+    let all = |account| store.query_news_items(account, NewsItemFilter::default());
+    let (mine, theirs) = (all(mini).await.unwrap(), all(maxi).await.unwrap());
+    assert_eq!(mine.len(), 2);
+    assert_eq!(mine, theirs, "the same items, newest first");
+    store.set_news_item_state(mini, mine[0], Some(true), None).await.unwrap();
+    let unread = |account| store.query_news_items(account, NewsItemFilter { read: Some(false), ..Default::default() });
+    assert_eq!(unread(mini).await.unwrap(), vec![mine[1]]);
+    assert_eq!(unread(maxi).await.unwrap().len(), 2);
+    let items = store.news_items(maxi, vec![mine[0]]).await.unwrap();
+    assert!(!items[0].read);
+    assert_eq!(items[0].title, "Second");
+}
+
+#[tokio::test]
+async fn first_fetch_announces_nothing_then_once_per_item() {
+    let (store, _dir) = store().await;
+    let mini = account(&store, "mini").await;
+    let (fake, version) = feed(vec![("a", "Rust 1", 0), ("b", "Rust 2", 0), ("c", "Go", 0)]).await;
+    let source = store.create_news_source(mini, &fake.url("/feed"), notify()).await.unwrap();
+    let rules = Rules { any: vec!["rust".into()], search_in: SearchIn::Title, ..Default::default() };
+    let collection = NewsCollection { name: "Rust".into(), rules, notify: true, ..Default::default() };
+    let collection = store.create_news_collection(mini, collection).await.unwrap();
+    let mut announced = store.subscribe_news_notifications();
+
+    schedule::round(&store, &fetcher(), Duration::ZERO).await;
+    assert!(announced.try_recv().is_err(), "the first fetch announces nothing");
+    assert_eq!(store.query_news_items(mini, NewsItemFilter::default()).await.unwrap().len(), 1);
+
+    version.store(3, Ordering::SeqCst);
+    let feed_id = store.news_sources(mini, Some(vec![source])).await.unwrap()[0].feed_id.unwrap();
+    store.refresh_news_feed(feed_id).await.unwrap();
+    schedule::round(&store, &fetcher(), Duration::ZERO).await;
+    // "Rust 2" goes with the collection only, "Go" with the source.
+    let first = announced.try_recv().unwrap();
+    assert_eq!((first.collection_id, first.item_ids.len()), (Some(collection), 1));
+    let second = announced.try_recv().unwrap();
+    assert_eq!((second.source_id, second.title.as_str(), second.item_ids.len()), (Some(source), "Example", 1));
+    assert!(announced.try_recv().is_err());
+    let in_collection =
+        store.query_news_items(mini, NewsItemFilter { collection_id: Some(collection), ..Default::default() }).await;
+    assert_eq!(in_collection.unwrap().len(), 2, "worked out when asked, old items included");
+
+    // Nothing new: nothing announced again.
+    store.refresh_news_feed(feed_id).await.unwrap();
+    schedule::round(&store, &fetcher(), Duration::ZERO).await;
+    assert!(announced.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn cleanup_keeps_starred_items_and_drops_unsubscribed_feeds() {
+    let (store, _dir) = store().await;
+    let mini = account(&store, "mini").await;
+    let (fake, version) = feed(vec![("old", "Old", 30), ("kept", "Starred", 30), ("new", "New", 1)]).await;
+    version.store(3, Ordering::SeqCst);
+    let source = store.create_news_source(mini, &fake.url("/feed"), Default::default()).await.unwrap();
+    schedule::round(&store, &fetcher(), Duration::ZERO).await;
+    let ids = store.query_news_items(mini, NewsItemFilter::default()).await.unwrap();
+    assert_eq!(ids.len(), 3);
+    let starred =
+        store.news_items(mini, ids.clone()).await.unwrap().into_iter().find(|i| i.title == "Starred").unwrap();
+    store.set_news_item_state(mini, starred.id, None, Some(true)).await.unwrap();
+
+    assert_eq!(store.prune_news().await.unwrap(), 0, "within 90 days");
+    let mut preferences = serde_json::Map::new();
+    preferences.insert("newsRetentionDays".into(), json!("7"));
+    store.update_preferences(mini, preferences).await.unwrap();
+    assert_eq!(store.prune_news().await.unwrap(), 1);
+    let left = store.query_news_items(mini, NewsItemFilter::default()).await.unwrap();
+    let titles: Vec<String> = store.news_items(mini, left).await.unwrap().into_iter().map(|i| i.title).collect();
+    assert_eq!(titles, ["New", "Starred"]);
+
+    store.destroy_news_source(mini, source).await.unwrap();
+    assert_eq!(store.prune_news().await.unwrap(), 2, "a feed nobody has goes with its items");
+}

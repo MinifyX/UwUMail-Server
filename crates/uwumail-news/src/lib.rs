@@ -8,11 +8,13 @@
 //!   within limits, and only on the internet unless the admin allowed a host or network inside.
 //! - [`fulltext`] fetches an article's page and keeps its main content, for sources that want it.
 //!
-//! Nothing here touches the database: the store decides what is new and what was already announced.
+//! - [`schedule`] runs it all on the server: fetches what is due, hands it to the store (which decides
+//!   what is new and what was already announced), full text, notifications, the daily cleanup.
 
 pub mod feed;
 pub mod fetch;
 pub mod fulltext;
+pub mod schedule;
 
 pub use feed::parse::{Feed, Item, parse};
 pub use feed::{discover, filter, opml};

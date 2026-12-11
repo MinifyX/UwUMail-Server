@@ -18,6 +18,7 @@ uwumail-dav.workspace = true
 uwumail-imap.workspace = true
 uwumail-jmap.workspace = true
 uwumail-mcp.workspace = true
+uwumail-news.workspace = true
 uwumail-smtp.workspace = true
 uwumail-store.workspace = true
 uwumail-tunnel.workspace = true

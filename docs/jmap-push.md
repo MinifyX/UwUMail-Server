@@ -26,6 +26,10 @@ The one other push is a `CalendarAlert` for a subscription whose `types` are
 A subscription that came with keys and whose `types` name `VerificationCode`
 (`null` is not enough) also gets each new sign-in code, encrypted, as soon as
 it arrives (see [jmap-verification.md](jmap-verification.md#web-push)).
+A subscription whose `types` are `null` or name `NewsNotification` gets new
+news items while News is on: one push per source or collection and round, with
+the item ids, and the source's or collection's name only when encrypted (see
+[news.md](news.md#notifications)).
 
 ```json
 {

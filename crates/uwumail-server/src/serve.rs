@@ -67,6 +67,7 @@ pub async fn run(
     };
     // The admin panel switches it over while the server runs (settings.rs).
     store.set_shipments_allowed(config.shipments.enabled);
+    store.set_news_config(config.news.clone());
 
     let certs = Arc::new(CertStore::default());
     tls::load_initial(&config, &certs).await.context("loading the TLS certificate")?;
@@ -141,6 +142,8 @@ pub async fn run(
     tasks.spawn(crate::fetch::run_fetchers(store.clone(), smtp.clone(), egress.clone(), shutdown_rx.clone()));
     tasks.spawn(crate::migrate::run_migrations(store.clone(), smtp.clone(), egress.clone(), shutdown_rx.clone()));
     tasks.spawn(crate::moves::run_moves(store.clone(), smtp.clone(), egress.clone(), shutdown_rx.clone()));
+    // Feeds for News, once per address for everyone, the way remote pictures leave (docs/news.md).
+    tasks.spawn(uwumail_news::schedule::run(store.clone(), egress.clone(), shutdown_rx.clone()));
     // Subscribed calendars, fetched again when their turn comes, the same way out as fetched mail.
     tasks.spawn(uwumail_dav::client::run_subscriptions(store.clone(), egress.clone(), shutdown_rx.clone()));
     let tls_report_egress = egress.clone();
