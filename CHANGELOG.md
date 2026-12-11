@@ -24,6 +24,9 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
 
 ### Security
 
+- News security: mail goes to the Newsletter mailbox only when its From authenticated (DMARC pass or
+  aligned SPF/DKIM); a forged sender is delivered as usual, Sieve included. Over MCP a newsletter
+  item takes `mcp:mail.read` to read and `mcp:mail.write` to mark; without it marking leaves it as it is.
 - News hardening: a feed keeps at most its newest 1000 unstarred items, dates ahead are taken as
   now and oversized items are cut; each scheduler round takes at most 25 feeds of one account and
   10 of one host, with 10 s for an answer's headers; feed lookups have one 45 s deadline and parse

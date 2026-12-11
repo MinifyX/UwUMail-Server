@@ -428,6 +428,11 @@ impl<'a> Call<'a> {
     }
 }
 
+/// The connection lacks `scope`.
+pub(crate) fn scope_missing(scope: &str) -> ToolError {
+    ToolError::new("scope_missing", format!("This connection lacks the scope {scope}.")).with("scope", json!(scope))
+}
+
 /// A JMAP method or set error as a tool error.
 pub(crate) fn jmap_error(error: &Value) -> ToolError {
     let kind = error["type"].as_str().unwrap_or("serverFail");
@@ -517,8 +522,7 @@ pub(crate) async fn call(
     let locked_before = session.locked();
     let outcome: ToolResult = async {
         if !tool.allowed(&call.scopes) {
-            return Err(ToolError::new("scope_missing", format!("This connection lacks the scope {}.", tool.scope_name()))
-                .with("scope", json!(tool.scope_name())));
+            return Err(scope_missing(tool.scope_name()));
         }
         if tool.changes && session.locked() {
             let count = args.get("ids").and_then(Value::as_array).map(Vec::len);

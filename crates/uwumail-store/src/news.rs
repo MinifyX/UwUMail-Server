@@ -1033,7 +1033,8 @@ impl Store {
     }
 
     /// The person's newsletter source that takes a mail arriving for them, with the mailbox it goes
-    /// to; `None` when none does or News is off. Spam is never asked about (the caller's part).
+    /// to; `None` when none does or News is off. Spam and mail whose From did not authenticate are
+    /// never asked about (the caller's part).
     pub async fn newsletter_for(&self, account_id: i64, raw: &[u8]) -> Result<Option<(i64, i64)>> {
         if !self.news_allowed() {
             return Ok(None);

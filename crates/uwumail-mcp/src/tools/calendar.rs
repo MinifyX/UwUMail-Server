@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use super::{
     AVAILABILITY, CALENDARS, CORE, Call, FENCE_NOTE, Output, PRINCIPALS, Tool, ToolError, ToolResult, UndoResult,
-    Undone, account_id, boolean, jmap_error, number, required, schema, string, strings,
+    Undone, account_id, boolean, jmap_error, number, required, schema, scope_missing, string, strings,
 };
 
 const READ: &str = "mcp:calendar.read";
@@ -330,10 +330,6 @@ fn window(args: &Value, tz: Tz) -> Result<(DateTime<Utc>, DateTime<Utc>), ToolEr
 
 // ------------------------------------------------------------------------------------------------
 // Helpers
-
-fn scope_missing(scope: &str) -> ToolError {
-    ToolError::new("scope_missing", format!("This connection lacks the scope {scope}.")).with("scope", json!(scope))
-}
 
 /// The answer of call `n` of a request; a method error becomes the tool's error.
 fn answer(responses: &[(String, Value)], n: usize) -> Result<&Value, ToolError> {

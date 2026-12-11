@@ -2294,8 +2294,10 @@ pub(crate) async fn receive(
             continue;
         }
         // A newsletter the person reads in News goes to their Newsletter mailbox, past their rules.
-        // Never Junk: spam is never news (docs/news.md).
-        let newsletter = if junk {
+        // Never Junk: spam is never news, and only a From that authenticated is, as a forged one would
+        // pass the rules by (docs/news.md). The same bar as `uwumail_assist::spam::authentic`.
+        let from_authentic = verdict.as_ref().is_some_and(|v| v.dmarc_passed || v.dkim_aligned || v.spf_aligned);
+        let newsletter = if junk || !from_authentic {
             None
         } else {
             ctx.store.newsletter_for(account_id, &message).await.unwrap_or_else(|err| {

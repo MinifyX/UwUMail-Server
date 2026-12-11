@@ -12,12 +12,15 @@ use uwumail_store::{BlobHash, NewsSourceSettings};
 
 use super::{
     Call, NEWS, Output, Tool, ToolError, ToolResult, UndoResult, Undone, account_id, boolean, jmap_error, number,
-    required, schema, string, strings,
+    required, schema, scope_missing, string, strings,
 };
 use crate::content::{clean_link, html_to_text, window};
 
 const READ: &str = "mcp:news.read";
 const WRITE: &str = "mcp:news.write";
+/// A newsletter item is a mail: reading it takes the mail scope, marking it the mail write scope.
+const MAIL_READ: &str = "mcp:mail.read";
+const MAIL_WRITE: &str = "mcp:mail.write";
 const USING: &[&str] = &[NEWS];
 
 const HITS_DEFAULT: u64 = 20;
@@ -396,6 +399,16 @@ async fn hidden_items(call: &mut Call<'_>, items: &[Value]) -> Vec<String> {
     mails.into_iter().filter(|(_, number)| number.is_none_or(|n| !seen.contains(&n))).map(|(id, _)| id).collect()
 }
 
+/// The ids of the newsletter items among `items`.
+fn newsletter_ids(items: &[Value]) -> Vec<String> {
+    items
+        .iter()
+        .filter(|item| item["emailId"].is_string())
+        .filter_map(|item| item["id"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Items as lines with their stranger's text fenced, and as structured hits.
 async fn render(call: &mut Call<'_>, items: Vec<Value>, names: &[Value]) -> (String, Vec<Value>, Vec<String>) {
     let mut text = String::new();
@@ -576,6 +589,9 @@ async fn get_item(call: &mut Call<'_>, args: &Value) -> ToolResult {
     let item = list_of(&got).into_iter().next().ok_or_else(|| ToolError::not_found("The item"))?;
     // A newsletter is read as its mail: its trust, its lock, and only if the assistant may see it.
     if let Some(email) = item["emailId"].as_str() {
+        if !call.scopes.has(MAIL_READ) {
+            return Err(scope_missing(MAIL_READ));
+        }
         let mut mail_args = json!({ "id": email });
         for key in ["offset", "maxChars"] {
             if !args[key].is_null() {
@@ -775,17 +791,27 @@ async fn mark(call: &mut Call<'_>, args: &Value) -> ToolResult {
     if let Some(missing) = missing.or_else(|| hidden.into_iter().next()) {
         return Err(ToolError::not_found(&format!("The item {missing}")).with("id", json!(missing)));
     }
+    // Without the mail write scope a newsletter (a mail) stays as it is.
+    let skipped: Vec<String> = if call.scopes.has(MAIL_WRITE) { Vec::new() } else { newsletter_ids(&list_of(&got)) };
+    ids.retain(|id| !skipped.contains(id));
     let before: Map<String, Value> = list_of(&got)
         .iter()
+        .filter(|item| !skipped.iter().any(|s| item["id"].as_str() == Some(s)))
         .map(|item| {
             let previous: Map<String, Value> = patch.keys().map(|k| (k.clone(), item[k].clone())).collect();
             (item["id"].as_str().unwrap_or("").to_owned(), Value::Object(previous))
         })
         .collect();
     let update: Map<String, Value> = ids.iter().map(|id| (id.clone(), Value::Object(patch.clone()))).collect();
-    call.set(USING, "NewsItem/set", json!({ "accountId": own(call), "update": update })).await?;
+    if !update.is_empty() {
+        call.set(USING, "NewsItem/set", json!({ "accountId": own(call), "update": update })).await?;
+    }
     let changed: Vec<String> = patch.iter().map(|(k, v)| format!("{k}: {v}")).collect();
-    Ok(Output::new(format!("Marked {} items ({}).", ids.len(), changed.join(", ")), json!({ "marked": ids }))
+    let mut text = format!("Marked {} items ({}).", ids.len(), changed.join(", "));
+    if !skipped.is_empty() {
+        text.push_str(&format!(" Left {} newsletters as they are: that takes the scope {MAIL_WRITE}.", skipped.len()));
+    }
+    Ok(Output::new(text, json!({ "marked": ids, "skipped": skipped }))
         .ids(ids)
         .undo(json!({ "kind": "news.mark", "before": before, "after": patch })))
 }
@@ -808,7 +834,11 @@ async fn mark_all_read(call: &mut Call<'_>, args: &Value) -> ToolResult {
     let mut marked = Vec::new();
     for chunk in found.chunks(CHUNK) {
         let items = list_of(&get_items(call, chunk, &["id", "emailId"]).await?);
-        let hidden = hidden_items(call, &items).await;
+        let mut hidden = hidden_items(call, &items).await;
+        // Without the mail write scope a newsletter (a mail) stays as it is.
+        if !call.scopes.has(MAIL_WRITE) {
+            hidden.extend(newsletter_ids(&items));
+        }
         marked.extend(
             items
                 .iter()
