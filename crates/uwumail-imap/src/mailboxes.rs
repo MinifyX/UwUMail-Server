@@ -220,7 +220,7 @@ fn normalize_pattern(pattern: &str) -> String {
 
 pub fn special_use(role: Option<MailboxRole>) -> Option<&'static str> {
     match role? {
-        MailboxRole::Inbox => None,
+        MailboxRole::Inbox | MailboxRole::Newsletter => None,
         MailboxRole::Drafts => Some("\\Drafts"),
         MailboxRole::Sent => Some("\\Sent"),
         MailboxRole::Archive => Some("\\Archive"),

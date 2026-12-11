@@ -7,6 +7,10 @@
 //!
 //! Changes go into the account's change log like everything else (`NewsSource`, `NewsCollection`,
 //! `NewsItem`): a new item of a shared feed is a created `NewsItem` for every subscriber.
+//!
+//! A `mail` source is the newsletter bridge: mail it matches is delivered to the Newsletter
+//! mailbox, and each such mail is an item of that one person (`email_id`). Read is the mail's
+//! `$seen`, both ways; the item goes with the mail, and the cleanup never touches either.
 
 pub mod filter;
 
@@ -18,6 +22,8 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
 use crate::db::{next_modseq, record_change};
+use crate::mail::MailboxRole;
+use crate::mutate::{Batch, EmailUpdate, KeywordsChange, MailboxUpdate, update_one};
 use crate::{Result, Store, StoreError, now};
 use filter::{Rules, SearchIn};
 
@@ -56,6 +62,71 @@ impl Default for NewsConfig {
     }
 }
 
+/// The mail a `mail` source takes: from one address, from a domain (or below it), or of one
+/// mailing list (`List-Id`). Stored as `{"type": "sender", "value": "news@shop.example"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum NewsMailRule {
+    Sender(String),
+    Domain(String),
+    ListId(String),
+}
+
+impl NewsMailRule {
+    /// Lower case and trimmed, or why it cannot be a rule.
+    pub fn checked(self) -> Result<NewsMailRule> {
+        let clean = |value: String| value.trim().trim_start_matches('<').trim_end_matches('>').trim().to_lowercase();
+        let rule = match self {
+            NewsMailRule::Sender(value) => NewsMailRule::Sender(clean(value)),
+            NewsMailRule::Domain(value) => NewsMailRule::Domain(clean(value).trim_start_matches('@').to_owned()),
+            NewsMailRule::ListId(value) => NewsMailRule::ListId(clean(value)),
+        };
+        let ok = match &rule {
+            NewsMailRule::Sender(value) => value.split_once('@').is_some_and(|(l, d)| !l.is_empty() && !d.is_empty()),
+            NewsMailRule::Domain(value) => !value.is_empty() && !value.contains('@'),
+            NewsMailRule::ListId(value) => !value.is_empty(),
+        };
+        let value = match &rule {
+            NewsMailRule::Sender(v) | NewsMailRule::Domain(v) | NewsMailRule::ListId(v) => v,
+        };
+        if !ok || value.len() > 255 || value.chars().any(char::is_whitespace) {
+            return Err(StoreError::Invalid("not a sender address, domain or List-Id".into()));
+        }
+        Ok(rule)
+    }
+
+    /// Whether a mail from `from` (lower case) of list `list_id` (lower case) is one of these.
+    fn matches(&self, from: Option<&str>, list_id: Option<&str>) -> bool {
+        match self {
+            NewsMailRule::Sender(value) => from == Some(value.as_str()),
+            NewsMailRule::Domain(value) => from.and_then(|from| from.rsplit_once('@')).is_some_and(|(_, domain)| {
+                domain == value || domain.strip_suffix(value.as_str()).is_some_and(|above| above.ends_with('.'))
+            }),
+            NewsMailRule::ListId(value) => list_id == Some(value.as_str()),
+        }
+    }
+
+    fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
+
+/// The From address and the List-Id of a message, lower case, for [`NewsMailRule`]s.
+fn mail_keys(raw: &[u8]) -> (Option<String>, Option<String>) {
+    let Some(message) = crate::mime_limits::parse_message(raw) else { return (None, None) };
+    let from = message
+        .from()
+        .and_then(|from| from.first())
+        .and_then(|address| address.address())
+        .map(|address| address.trim().to_lowercase());
+    let list_id = message.header_raw("List-Id").map(|value| {
+        // RFC 2919: `Some list <list.shop.example>`; the part in brackets is the list.
+        let inner = value.rsplit_once('<').and_then(|(_, rest)| rest.split_once('>')).map_or(value, |(id, _)| id);
+        inner.trim().to_lowercase()
+    });
+    (from, list_id.filter(|id| !id.is_empty()))
+}
+
 /// A person's subscription, with what the server knows of its feed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewsSource {
@@ -64,6 +135,8 @@ pub struct NewsSource {
     pub kind: String,
     pub feed_id: Option<i64>,
     pub url: Option<String>,
+    /// For `mail`: what it takes.
+    pub mail_rule: Option<NewsMailRule>,
     pub settings: NewsSourceSettings,
     /// The feed's own title.
     pub feed_title: Option<String>,
@@ -105,6 +178,8 @@ pub struct NewsItem {
     pub id: i64,
     /// The person's source of its feed.
     pub source_id: i64,
+    /// A newsletter: the mail it is. Its content is the mail's; `content` is empty.
+    pub email_id: Option<i64>,
     pub title: String,
     pub link: Option<String>,
     pub author: Option<String>,
@@ -270,7 +345,13 @@ fn feed_item_ids(conn: &Connection, feed_id: i64) -> Result<Vec<i64>> {
 }
 
 const SOURCE_COLUMNS: &str = "s.id, s.kind, s.feed_id, f.url, s.title, s.notify, s.fulltext, s.position, s.folder, \
-     f.title, f.site_url, f.icon_url, f.last_fetch_at, f.last_error, coalesce(f.failures, 0), s.created_at";
+     f.title, f.site_url, f.icon_url, f.last_fetch_at, f.last_error, coalesce(f.failures, 0), s.created_at, s.mail_rule";
+
+/// The person's (`?1`) source of an item `i`: its feed's, or the newsletter's own.
+const MINE: &str = "JOIN news_source s ON s.account_id = ?1 AND (s.feed_id = i.feed_id OR s.id = i.source_id)";
+/// Whether the person read item `i` (state `st`): a newsletter is read when its mail is `$seen`.
+const READ: &str = "CASE WHEN i.email_id IS NULL THEN coalesce(st.read, 0) ELSE EXISTS (SELECT 1 FROM email_keywords k \
+     WHERE k.email_id = i.email_id AND k.keyword = '$seen') END";
 
 fn source_from_row(row: &Row<'_>) -> rusqlite::Result<NewsSource> {
     Ok(NewsSource {
@@ -292,6 +373,7 @@ fn source_from_row(row: &Row<'_>) -> rusqlite::Result<NewsSource> {
         last_error: row.get(13)?,
         failures: row.get(14)?,
         created_at: row.get(15)?,
+        mail_rule: row.get::<_, Option<String>>(16)?.and_then(|raw| serde_json::from_str(&raw).ok()),
     })
 }
 
@@ -362,7 +444,7 @@ fn query_items(conn: &Connection, account_id: i64, filter: &NewsItemFilter) -> R
         conditions.push(format!("s.id IN (SELECT value FROM json_each({}))", bind(ids.into())));
     }
     if let Some(read) = filter.read {
-        conditions.push(format!("coalesce(st.read, 0) = {}", bind(i64::from(read).into())));
+        conditions.push(format!("({READ}) = {}", bind(i64::from(read).into())));
     }
     if let Some(starred) = filter.starred {
         conditions.push(format!("(st.starred_at IS NOT NULL) = {}", bind(i64::from(starred).into())));
@@ -378,7 +460,7 @@ fn query_items(conn: &Connection, account_id: i64, filter: &NewsItemFilter) -> R
         if rules.is_some_and(|r| r.search_in == SearchIn::TitleAndContent) { "i.summary, i.text" } else { "'', ''" };
     let sql = format!(
         "SELECT i.id, i.title, {content} FROM news_item i
-         JOIN news_source s ON s.feed_id = i.feed_id AND s.account_id = ?1
+         {MINE}
          LEFT JOIN news_item_state st ON st.account_id = ?1 AND st.item_id = i.id
          WHERE {}
          ORDER BY coalesce(i.published_at, i.created_at) DESC, i.id DESC",
@@ -643,6 +725,35 @@ fn announcements(tx: &Transaction<'_>, account_id: i64, items: &[i64]) -> Result
     Ok(out)
 }
 
+/// Sets or clears `$seen` on a newsletter's mail, as a change to the mail by the server.
+fn set_seen(tx: &Transaction<'_>, batch: &mut Batch, email_id: i64, seen: bool) -> Result<()> {
+    let update = EmailUpdate {
+        id: email_id,
+        keywords: KeywordsChange::Patch(vec![("$seen".into(), seen)]),
+        ..Default::default()
+    };
+    update_one(tx, batch, &update)
+}
+
+/// Records a change of the newsletter item of a mail, if it is one: its `$seen` changed
+/// (`updated`), or it is about to go (`destroyed`; the item goes with it).
+pub(crate) fn mail_changed(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    modseq: i64,
+    email_id: i64,
+    change: &str,
+) -> Result<()> {
+    let item: Option<i64> = tx
+        .prepare_cached("SELECT id FROM news_item WHERE email_id = ?1")?
+        .query_row([email_id], |row| row.get(0))
+        .optional()?;
+    if let Some(item) = item {
+        record_change(tx, account_id, modseq, "NewsItem", item, change)?;
+    }
+    Ok(())
+}
+
 impl Store {
     /// The admin's settings for News.
     pub fn news_config(&self) -> NewsConfig {
@@ -723,6 +834,176 @@ impl Store {
         Ok(id)
     }
 
+    /// Adds a newsletter source: mail that `rule` matches goes to the Newsletter mailbox from now
+    /// on, and each such mail is an item. Mail that came before stays where it is.
+    pub async fn create_news_mail_source(
+        &self,
+        account_id: i64,
+        rule: NewsMailRule,
+        settings: NewsSourceSettings,
+    ) -> Result<i64> {
+        let rule = rule.checked()?;
+        let max = i64::from(self.news_config().max_sources);
+        let settings = checked_settings(settings);
+        let (id, modseq) = self
+            .write(move |tx| {
+                let count: i64 =
+                    tx.query_row("SELECT count(*) FROM news_source WHERE account_id = ?1", [account_id], |row| {
+                        row.get(0)
+                    })?;
+                if count >= max {
+                    return Err(StoreError::Rule {
+                        code: "overQuota",
+                        message: format!("at most {max} sources per account"),
+                    });
+                }
+                let id: i64 = tx
+                    .query_row(
+                        "INSERT INTO news_source (account_id, kind, mail_rule, title, notify, fulltext, position, folder,
+                             primed, created_at)
+                         VALUES (?1, 'mail', ?2, ?3, ?4, 0, ?5, ?6, 1, ?7)
+                         ON CONFLICT DO NOTHING RETURNING id",
+                        params![
+                            account_id,
+                            rule.to_json(),
+                            settings.title,
+                            settings.notify,
+                            settings.position,
+                            settings.folder,
+                            now()
+                        ],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .ok_or_else(|| StoreError::Conflict("a source for this mail".into()))?;
+                let modseq = next_modseq(tx, account_id)?;
+                record_change(tx, account_id, modseq, "NewsSource", id, "created")?;
+                Ok((id, modseq))
+            })
+            .await?;
+        self.notify_change(account_id, modseq);
+        Ok(id)
+    }
+
+    /// The rules a newsletter source could have for one of the person's mails, the narrowest
+    /// first: its list, its sender, its sender's domain.
+    pub async fn news_mail_rules_for(&self, account_id: i64, email_id: i64) -> Result<Vec<NewsMailRule>> {
+        let record = self.email(account_id, email_id).await?;
+        let raw = self.blob(&record.blob).await?;
+        let (from, list_id) = mail_keys(&raw);
+        let mut rules: Vec<NewsMailRule> = list_id.map(NewsMailRule::ListId).into_iter().collect();
+        if let Some(from) = from {
+            let domain = from.rsplit_once('@').map(|(_, domain)| NewsMailRule::Domain(domain.to_owned()));
+            rules.push(NewsMailRule::Sender(from));
+            rules.extend(domain);
+        }
+        Ok(rules.into_iter().filter_map(|rule| rule.checked().ok()).collect())
+    }
+
+    /// The person's newsletter source that takes a mail arriving for them, with the mailbox it goes
+    /// to; `None` when none does or News is off. Spam is never asked about (the caller's part).
+    pub async fn newsletter_for(&self, account_id: i64, raw: &[u8]) -> Result<Option<(i64, i64)>> {
+        if !self.news_allowed() {
+            return Ok(None);
+        }
+        let rules: Vec<(i64, NewsMailRule)> = self
+            .read(move |conn| {
+                let mut stmt = conn.prepare_cached(
+                    "SELECT id, mail_rule FROM news_source WHERE account_id = ?1 AND kind = 'mail' ORDER BY id",
+                )?;
+                let rows = stmt.query_map([account_id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))?;
+                let mut out = Vec::new();
+                for row in rows {
+                    let (id, raw) = row?;
+                    out.extend(serde_json::from_str(&raw).ok().map(|rule| (id, rule)));
+                }
+                Ok(out)
+            })
+            .await?;
+        if rules.is_empty() {
+            return Ok(None);
+        }
+        let (from, list_id) = mail_keys(raw);
+        // The narrowest rule wins: a list before a sender before a domain.
+        let rank = |rule: &NewsMailRule| match rule {
+            NewsMailRule::ListId(_) => 0,
+            NewsMailRule::Sender(_) => 1,
+            NewsMailRule::Domain(_) => 2,
+        };
+        let Some((source_id, _)) = rules
+            .iter()
+            .filter(|(_, rule)| rule.matches(from.as_deref(), list_id.as_deref()))
+            .min_by_key(|(_, rule)| rank(rule))
+        else {
+            return Ok(None);
+        };
+        Ok(Some((*source_id, self.newsletter_mailbox(account_id).await?)))
+    }
+
+    /// The person's Newsletter mailbox: the one with the role, else a top-level folder named
+    /// "Newsletter" without a role (which gets it), else a new one.
+    pub async fn newsletter_mailbox(&self, account_id: i64) -> Result<i64> {
+        let role = MailboxRole::Newsletter;
+        let find = move |conn: &Connection| -> Result<Option<(i64, bool)>> {
+            Ok(conn
+                .query_row(
+                    "SELECT id, role IS NOT NULL FROM mailboxes WHERE account_id = ?1
+                       AND (role = ?2 OR (role IS NULL AND parent_id IS NULL AND name = ?3 COLLATE NOCASE))
+                     ORDER BY role IS NULL, id LIMIT 1",
+                    params![account_id, role.as_str(), "Newsletter"],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?)
+        };
+        match self.read(find).await? {
+            Some((id, true)) => return Ok(id),
+            Some((id, false)) => {
+                let update = MailboxUpdate { role: Some(Some(role)), ..Default::default() };
+                self.update_mailbox(account_id, id, update).await?;
+                return Ok(id);
+            }
+            None => {}
+        }
+        match self.create_mailbox(account_id, "Newsletter", None, Some(role), 7, true).await {
+            Ok(id) => Ok(id),
+            // Another delivery made it a moment ago.
+            Err(err) => self.read(find).await?.map(|(id, _)| id).ok_or(err),
+        }
+    }
+
+    /// Makes a delivered mail an item of its newsletter source.
+    pub async fn add_newsletter_item(&self, account_id: i64, source_id: i64, email_id: i64) -> Result<i64> {
+        let (id, modseq) = self
+            .write(move |tx| {
+                let id: i64 = tx
+                    .query_row(
+                        "INSERT INTO news_item (source_id, email_id, guid, title, author, published_at, summary, text,
+                             created_at, seen_at)
+                         SELECT s.id, e.id, 'mail:' || e.id, e.subject,
+                                coalesce(json_extract(e.from_addr, '$[0].name'), json_extract(e.from_addr, '$[0].email')),
+                                coalesce(e.sent_at, e.received_at), e.preview, e.preview, e.received_at, e.received_at
+                         FROM emails e JOIN news_source s ON s.id = ?2 AND s.account_id = ?1 AND s.kind = 'mail'
+                         WHERE e.id = ?3 AND e.account_id = ?1
+                         RETURNING id",
+                        params![account_id, source_id, email_id],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .ok_or_else(|| StoreError::NotFound(format!("email {email_id} or news source {source_id}")))?;
+                let (title, summary): (String, String) =
+                    tx.query_row("SELECT title, summary FROM news_item WHERE id = ?1", [id], |row| {
+                        Ok((row.get(0)?, row.get(1)?))
+                    })?;
+                indexed(tx, id, &title, &summary, &summary)?;
+                let modseq = next_modseq(tx, account_id)?;
+                record_change(tx, account_id, modseq, "NewsItem", id, "created")?;
+                Ok((id, modseq))
+            })
+            .await?;
+        self.notify_change(account_id, modseq);
+        Ok(id)
+    }
+
     /// Replaces what the person set on a source.
     pub async fn update_news_source(&self, account_id: i64, id: i64, settings: NewsSourceSettings) -> Result<()> {
         let settings = checked_settings(settings);
@@ -766,9 +1047,15 @@ impl Store {
                     )
                     .optional()?
                     .ok_or_else(|| StoreError::NotFound(format!("news source {id}")))?;
+                // A newsletter source's items go with it; the mails stay where they are.
+                let newsletters: Vec<i64> = {
+                    let mut stmt = tx.prepare("SELECT id FROM news_item WHERE source_id = ?1")?;
+                    stmt.query_map([id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
+                };
                 tx.execute("DELETE FROM news_source WHERE id = ?1", [id])?;
                 let modseq = next_modseq(tx, account_id)?;
                 record_change(tx, account_id, modseq, "NewsSource", id, "destroyed")?;
+                item_changes(tx, account_id, modseq, &newsletters, "destroyed")?;
                 if let Some(feed_id) = feed_id {
                     let items = feed_item_ids(tx, feed_id)?;
                     tx.execute(
@@ -890,14 +1177,14 @@ impl Store {
     /// The person's items with these ids; ids that are not theirs are left out.
     pub async fn news_items(&self, account_id: i64, ids: Vec<i64>) -> Result<Vec<NewsItem>> {
         self.read(move |conn| {
-            let mut stmt = conn.prepare_cached(
+            let mut stmt = conn.prepare_cached(&format!(
                 "SELECT i.id, s.id, i.title, i.link, i.author, i.published_at, i.summary, i.content, i.fulltext,
-                        i.image_url, i.created_at, coalesce(st.read, 0), st.starred_at
+                        i.image_url, i.created_at, {READ}, st.starred_at, i.email_id
                  FROM news_item i
-                 JOIN news_source s ON s.feed_id = i.feed_id AND s.account_id = ?1
+                 {MINE}
                  LEFT JOIN news_item_state st ON st.account_id = ?1 AND st.item_id = i.id
-                 WHERE i.id = ?2",
-            )?;
+                 WHERE i.id = ?2"
+            ))?;
             let mut items = Vec::with_capacity(ids.len());
             for id in ids {
                 let item = stmt
@@ -916,6 +1203,7 @@ impl Store {
                             created_at: row.get(10)?,
                             read: row.get(11)?,
                             starred_at: row.get(12)?,
+                            email_id: row.get(13)?,
                         })
                     })
                     .optional()?;
@@ -942,15 +1230,23 @@ impl Store {
     ) -> Result<()> {
         let modseq = self
             .write(move |tx| {
-                let visible: bool = tx.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM news_item i JOIN news_source s ON s.feed_id = i.feed_id
-                                    WHERE i.id = ?1 AND s.account_id = ?2)",
-                    params![id, account_id],
-                    |row| row.get(0),
-                )?;
-                if !visible {
-                    return Err(StoreError::NotFound(format!("news item {id}")));
-                }
+                let email_id: Option<i64> = tx
+                    .query_row(
+                        &format!("SELECT i.email_id FROM news_item i {MINE} WHERE i.id = ?2"),
+                        params![account_id, id],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .ok_or_else(|| StoreError::NotFound(format!("news item {id}")))?;
+                let mut batch = Batch { by_hand: false, ..Batch::new(account_id) };
+                // A newsletter's read is its mail's `$seen`, changed as the mail (which records the item too).
+                let read = match (email_id, read) {
+                    (Some(email_id), Some(read)) => {
+                        set_seen(tx, &mut batch, email_id, read)?;
+                        None
+                    }
+                    (_, read) => read,
+                };
                 tx.execute(
                     "INSERT INTO news_item_state (account_id, item_id, read, starred_at)
                      VALUES (?1, ?2, coalesce(?3, 0), CASE WHEN ?4 THEN ?5 END)
@@ -960,7 +1256,7 @@ impl Store {
                                            WHEN ?4 THEN coalesce(starred_at, ?5) END",
                     params![account_id, id, read, starred, now()],
                 )?;
-                let modseq = next_modseq(tx, account_id)?;
+                let modseq = batch.modseq(tx)?;
                 record_change(tx, account_id, modseq, "NewsItem", id, "updated")?;
                 Ok(modseq)
             })
@@ -978,14 +1274,22 @@ impl Store {
                 if ids.is_empty() {
                     return Ok((ids, None));
                 }
-                let mut stmt = tx.prepare_cached(
-                    "INSERT INTO news_item_state (account_id, item_id, read) VALUES (?1, ?2, 1)
-                     ON CONFLICT (account_id, item_id) DO UPDATE SET read = 1",
-                )?;
+                let mut batch = Batch { by_hand: false, ..Batch::new(account_id) };
                 for id in &ids {
-                    stmt.execute(params![account_id, id])?;
+                    let email_id: Option<i64> =
+                        tx.query_row("SELECT email_id FROM news_item WHERE id = ?1", [id], |row| row.get(0))?;
+                    match email_id {
+                        Some(email_id) => set_seen(tx, &mut batch, email_id, true)?,
+                        None => {
+                            tx.prepare_cached(
+                                "INSERT INTO news_item_state (account_id, item_id, read) VALUES (?1, ?2, 1)
+                                 ON CONFLICT (account_id, item_id) DO UPDATE SET read = 1",
+                            )?
+                            .execute(params![account_id, id])?;
+                        }
+                    }
                 }
-                let modseq = next_modseq(tx, account_id)?;
+                let modseq = batch.modseq(tx)?;
                 item_changes(tx, account_id, modseq, &ids, "updated")?;
                 Ok((ids, Some(modseq)))
             })
@@ -1216,5 +1520,25 @@ impl Store {
             self.notify_change(account_id, modseq);
         }
         Ok(removed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NewsMailRule;
+
+    #[test]
+    fn mail_rules_match_their_sender_domain_or_list_only() {
+        let domain = NewsMailRule::Domain(" @Shop.Example.com ".into()).checked().unwrap();
+        assert_eq!(domain, NewsMailRule::Domain("shop.example.com".into()));
+        assert!(domain.matches(Some("letter@shop.example.com"), None));
+        assert!(domain.matches(Some("letter@news.shop.example.com"), None));
+        assert!(!domain.matches(Some("letter@evilshop.example.com"), None), "only the domain and below it");
+        let list = NewsMailRule::ListId("<News.Shop.example.com>".into()).checked().unwrap();
+        assert!(list.matches(None, Some("news.shop.example.com")));
+        assert!(!list.matches(Some("news.shop.example.com"), None));
+        assert!(NewsMailRule::Sender("no address".into()).checked().is_err());
+        assert!(NewsMailRule::Domain("a@b.example".into()).checked().is_err());
+        assert_eq!(NewsMailRule::Sender("a@b.example".into()).to_json(), r#"{"type":"sender","value":"a@b.example"}"#);
     }
 }

@@ -207,8 +207,8 @@ pub use moves::{
 pub use mutate::{EmailUpdate, KeywordsChange, MailboxUpdate, MailboxesChange, valid_keyword};
 pub use news::{
     NEWS_COLLECTIONS_MAX, NEWS_RETENTION_CHOICES, NEWS_RETENTION_DEFAULT_DAYS, NewNewsItem, NewsCollection, NewsConfig,
-    NewsFeedDue, NewsFetched, NewsItem, NewsItemFilter, NewsNotification, NewsRecorded, NewsSource, NewsSourceSettings,
-    filter as news_filter,
+    NewsFeedDue, NewsFetched, NewsItem, NewsItemFilter, NewsMailRule, NewsNotification, NewsRecorded, NewsSource,
+    NewsSourceSettings, filter as news_filter,
 };
 pub use oauth::{
     APP_PASSWORD_SCOPE, AppPasswordRefusal, MASKED_EMAIL_SCOPE, NewOAuthCode, OAUTH_ACCESS_TOKEN_SECS, OAUTH_CODE_SECS,

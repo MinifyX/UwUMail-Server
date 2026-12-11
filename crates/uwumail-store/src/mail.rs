@@ -18,9 +18,13 @@ pub enum MailboxRole {
     Archive,
     Junk,
     Trash,
+    /// Mail of the person's newsletter sources (docs/news.md). Made when first needed, never by
+    /// default; IMAP shows it as a plain folder.
+    Newsletter,
 }
 
 impl MailboxRole {
+    /// The roles every account starts with.
     pub const ALL: [MailboxRole; 6] = [
         MailboxRole::Inbox,
         MailboxRole::Drafts,
@@ -38,11 +42,12 @@ impl MailboxRole {
             MailboxRole::Archive => "archive",
             MailboxRole::Junk => "junk",
             MailboxRole::Trash => "trash",
+            MailboxRole::Newsletter => "newsletter",
         }
     }
 
     pub fn parse(value: &str) -> Option<MailboxRole> {
-        MailboxRole::ALL.into_iter().find(|role| role.as_str() == value)
+        MailboxRole::ALL.into_iter().chain([MailboxRole::Newsletter]).find(|role| role.as_str() == value)
     }
 
     /// Name used when the mailbox is created. Clients localize by role.
@@ -54,6 +59,7 @@ impl MailboxRole {
             MailboxRole::Archive => "Archive",
             MailboxRole::Junk => "Junk",
             MailboxRole::Trash => "Trash",
+            MailboxRole::Newsletter => "Newsletter",
         }
     }
 }
