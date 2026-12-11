@@ -1951,6 +1951,18 @@
       "enabled": "Pakete erkennen",
       "enabledHint": "Aus schaltet die Paketerkennung für alle ab und blendet Pakete im Portal, im Webmail und in der App aus. Gespeicherte Pakete bleiben erhalten und sind nach dem Einschalten wieder da. Jedes Konto hat zusätzlich einen eigenen Schalter."
     },
+    "news": {
+      "title": "News",
+      "intro": "Feeds (RSS, Atom, JSON), die der Server für alle abruft, die sie abonnieren – einmal pro Adresse.",
+      "enabled": "News",
+      "enabledHint": "Standardmäßig aus. Aus heißt: keine News in Webmail und Apps, und es werden keine Feeds abgerufen. Abos bleiben erhalten und sind beim Einschalten wieder da.",
+      "minInterval": "Kürzester Abstand (Minuten)",
+      "minIntervalHint": "Ein Feed wird nie öfter abgerufen, egal was er selbst angibt.",
+      "maxSources": "Quellen pro Person",
+      "maxSourcesHint": "Wie viele Feeds ein Konto abonnieren darf.",
+      "allowlist": "Feeds aus dem eigenen Netz",
+      "allowlistHint": "Hosts oder Netze intern (einer pro Zeile, z. B. intranet.example.com oder 10.0.0.0/8), von denen Feeds kommen dürfen. Alles andere Private wird abgelehnt."
+    },
     "egress": {
       "fallback": "Wenn VPN oder Proxy fehlt",
       "fallbackOptions": {

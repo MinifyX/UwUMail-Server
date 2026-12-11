@@ -1951,6 +1951,18 @@
       "enabled": "Pakketten herkennen",
       "enabledHint": "Uit zet pakketherkenning voor iedereen uit en verbergt pakketten in het portaal, de webmail en de app. Opgeslagen pakketten blijven bewaard en komen terug als het weer aan gaat. Elk account heeft daarnaast een eigen schakelaar."
     },
+    "news": {
+      "title": "Nieuws",
+      "intro": "Feeds (RSS, Atom, JSON) die de server ophaalt voor iedereen die erop geabonneerd is, één keer per adres.",
+      "enabled": "Nieuws",
+      "enabledHint": "Standaard uit. Uit betekent: geen nieuws in webmail en apps, en er worden geen feeds opgehaald. Abonnementen blijven bewaard.",
+      "minInterval": "Kortste interval (minuten)",
+      "minIntervalHint": "Een feed wordt nooit vaker opgevraagd, wat hij zelf ook zegt.",
+      "maxSources": "Bronnen per persoon",
+      "maxSourcesHint": "Hoeveel feeds één account mag volgen.",
+      "allowlist": "Feeds uit het eigen netwerk",
+      "allowlistHint": "Interne hosts of netwerken (één per regel, bijv. intranet.example.com of 10.0.0.0/8) waar feeds vandaan mogen komen. Andere privéadressen worden geweigerd."
+    },
     "egress": {
       "fallback": "Terwijl de VPN of proxy weg is",
       "fallbackOptions": {

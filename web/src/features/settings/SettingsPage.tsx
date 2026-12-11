@@ -554,6 +554,14 @@ export function SettingsPage({ tab = "general" }: { tab?: SettingsTab }) {
             )}
           </Section>
           <Section
+            title={t("settings.news.title")}
+            intro={t("settings.news.intro")}
+            view={view}
+            keys={NEWS_SETTING_KEYS}
+          >
+            {(form) => <NewsFields form={form} />}
+          </Section>
+          <Section
             title={t("settings.parcelLookup.title")}
             intro={t("settings.parcelLookup.intro")}
             view={view}
@@ -575,6 +583,64 @@ const PARCEL_LOOKUP_SETTING_KEYS = [
   "shipments.lookup.fedex_client_id",
   "shipments.lookup.fedex_client_secret",
 ];
+
+const NEWS_SETTING_KEYS = ["news.enabled", "news.min_interval_minutes", "news.max_sources", "news.allowlist"];
+
+/** News: the switch, how often feeds may be asked for, how many each person may have, hosts inside */
+function NewsFields({ form }: { form: Form }) {
+  const { t } = useT();
+  const allowlistLocked = form.locked("news.allowlist");
+  return (
+    <>
+      <ToggleField
+        form={form}
+        settingKey="news.enabled"
+        label={t("settings.news.enabled")}
+        hint={t("settings.news.enabledHint")}
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <NumberField
+          form={form}
+          settingKey="news.min_interval_minutes"
+          label={t("settings.news.minInterval")}
+          hint={t("settings.news.minIntervalHint")}
+        />
+        <NumberField
+          form={form}
+          settingKey="news.max_sources"
+          label={t("settings.news.maxSources")}
+          hint={t("settings.news.maxSourcesHint")}
+        />
+      </div>
+      <Field
+        label={t("settings.news.allowlist")}
+        hint={allowlistLocked ? <LockedHint /> : t("settings.news.allowlistHint")}
+      >
+        {(id) => (
+          <textarea
+            id={id}
+            rows={3}
+            disabled={allowlistLocked}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-pink focus:shadow-focus focus:outline-none disabled:opacity-60"
+            value={((form.value("news.allowlist") as string[] | null) ?? []).join("\n")}
+            onChange={(event) =>
+              form.set(
+                "news.allowlist",
+                event.target.value
+                  .split(/\s+/)
+                  .map((line) => line.trim())
+                  .filter(Boolean),
+              )
+            }
+          />
+        )}
+      </Field>
+    </>
+  );
+}
 
 /** Where an admin gets the free keys for each carrier's tracking API. */
 const CARRIER_PORTALS = [

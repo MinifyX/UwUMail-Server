@@ -1951,6 +1951,18 @@
       "enabled": "Detect parcels",
       "enabledHint": "Off switches parcel detection off for everyone and hides parcels in the portal, the webmail and the app. Stored parcels are kept and come back when it is switched on again. Each account also has its own switch."
     },
+    "news": {
+      "title": "News",
+      "intro": "Feeds (RSS, Atom, JSON) the server fetches for everyone who subscribes to them, once per address.",
+      "enabled": "News",
+      "enabledHint": "Off by default. Off means no News in the webmail and the apps, and no feeds are fetched. Subscriptions are kept and come back when it is switched on again.",
+      "minInterval": "Shortest interval (minutes)",
+      "minIntervalHint": "A feed is never asked for more often than this, whatever it says itself.",
+      "maxSources": "Sources per person",
+      "maxSourcesHint": "How many feeds one account may subscribe to.",
+      "allowlist": "Feeds from inside the network",
+      "allowlistHint": "Hosts or networks inside (one per line, such as intranet.example.com or 10.0.0.0/8) that feeds may come from. Everything else private is refused."
+    },
     "egress": {
       "fallback": "While the VPN or proxy is away",
       "fallbackOptions": {
