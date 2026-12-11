@@ -195,9 +195,13 @@ folders:
 - Push (EventSource, WebSocket, Web Push) sends changes of a shared account
   under its account id, for `Mailbox`, `Email`, `Thread` and `EmailDelivery`,
   only when something in a folder shared with you changed.
-- Other methods (identities, submission, vacation, settings, calendars, …)
-  answer `accountNotSupportedByMethod` for a shared account: sending always
-  happens from your own account. Remote pictures use your own account id.
+- VacationResponse/get and /set work in a shared mailbox (docs/groups.md) for
+  members who may send as it: its out-of-office reply goes out in its name.
+  The session lists `urn:ietf:params:jmap:vacationresponse` in that account's
+  `accountCapabilities` for them; anyone else gets `forbidden`.
+- Other methods (identities, submission, settings, calendars, …) answer
+  `accountNotSupportedByMethod` for a shared account: sending always happens
+  from your own account. Remote pictures use your own account id.
 
 ### shareWith
 

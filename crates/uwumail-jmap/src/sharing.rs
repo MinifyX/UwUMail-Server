@@ -39,6 +39,9 @@ const SHARED_METHODS: &[&str] = &[
     "Thread/get",
     "Thread/changes",
     "SearchSnippet/get",
+    // Members who may send as a shared mailbox (`may_use_vacation`).
+    "VacationResponse/get",
+    "VacationResponse/set",
     // Shipments go by the mailboxes their mail lies in (methods/shipment.rs).
     "Shipment/get",
     "Shipment/changes",
@@ -312,6 +315,27 @@ pub async fn shared_accounts(store: &Store, me: i64) -> Vec<(i64, String, bool)>
         }
     }
     accounts
+}
+
+/// The shared mailboxes whose out-of-office reply `me` may read and set: those `me` may send as
+/// (a member with `may_send`), since the reply goes out in the mailbox's name.
+pub async fn vacation_accounts(store: &Store, me: i64) -> Vec<i64> {
+    match store.shared_memberships(me).await {
+        Ok(memberships) => memberships.into_iter().filter(|m| m.may_send).map(|m| m.id).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// While a call works in someone else's account: whether it may touch its out-of-office reply.
+pub async fn may_use_vacation(ctx: &Ctx<'_>) -> MethodResult<()> {
+    let Some(view) = &ctx.shared else { return Ok(()) };
+    if vacation_accounts(&ctx.jmap.store, view.me.id).await.contains(&ctx.account.id) {
+        return Ok(());
+    }
+    Err(MethodError::new(
+        "forbidden",
+        "only members who may send as this shared mailbox may change its out-of-office reply",
+    ))
 }
 
 /// What the session state adds for the shared accounts, so it changes when they do.

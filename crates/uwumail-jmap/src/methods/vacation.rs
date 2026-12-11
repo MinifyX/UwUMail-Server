@@ -22,6 +22,7 @@ fn to_json(vacation: &VacationResponse) -> Value {
 }
 
 pub async fn get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    crate::sharing::may_use_vacation(ctx).await?;
     let state = ctx.state().await?;
     let vacation = ctx.jmap.store.vacation_response(ctx.account.id).await?;
     let wants = |id: &str| id == ID;
@@ -80,6 +81,7 @@ fn apply(vacation: &mut VacationResponse, patch: &serde_json::Map<String, Value>
 }
 
 pub async fn set(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    crate::sharing::may_use_vacation(ctx).await?;
     let old_state = ctx.state().await?;
     if_in_state(args, &old_state)?;
     let mut response = SetResponse::default();

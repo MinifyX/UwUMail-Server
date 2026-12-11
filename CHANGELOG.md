@@ -3,6 +3,11 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- Shared mailboxes: members who may send as one can read and set its out-of-office reply over
+  JMAP (`VacationResponse` in the shared account), so the apps manage it next to their own.
+
 ## 0.42.0
 
 - MCP: AI assistants (Claude, ChatGPT, local agents) can work with a person's mail, calendars,
