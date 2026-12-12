@@ -12,6 +12,14 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   of a mail (SL-3); `message=none` asks for no company logo (SL-4, for the app). Asked for one mail,
   a person's Libravatar picture shows only when that mail passed DMARC or carries a DKIM signature
   aligned with its From; a forged From shows initials (SL-5).
+- Receipts („Belege“, docs/jmap-receipts.md): payments, invoices and refunds from authenticated
+  PayPal, Stripe, Klarna and shop mail become receipts with amount, payee, method and numbers. A
+  shop's invoice and the payment for the same order are one receipt, and it joins the order's
+  shipment (`Shipment.receipts`). Receipts keep their mail and PDFs when the mail is deleted, can
+  be marked business (also for every new receipt of a payee), wait 30 days in the trash when they
+  are business, and export as CSV or ZIP with the PDFs (`Receipt/export`). Switched with
+  shipments; the look back for parcels reads receipts too, and every account's last 30 days are
+  read once after the update (migration 0113).
 
 ## 0.51.0
 
