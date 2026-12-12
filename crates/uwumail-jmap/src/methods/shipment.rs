@@ -41,6 +41,7 @@ const DEFAULTS: &[&str] = &[
     "lookedUpAt",
     "lookupError",
     "merged",
+    "receipts",
 ];
 
 /// The most parcels one Shipment/refresh asks about; each may take up to ten seconds.
@@ -185,6 +186,14 @@ fn to_json(shipment: &Shipment, tz: Tz) -> Map<String, Value> {
             "trackingUrl": part.tracking_url,
             "merchant": part.merchant,
             "orderRef": part.order_ref,
+        })).collect::<Vec<_>>(),
+        "receipts": shipment.receipts.iter().map(|receipt| json!({
+            "id": format!("r{}", receipt.id),
+            "kind": receipt.kind,
+            "amount": receipt.amount_minor,
+            "currency": receipt.currency,
+            "method": receipt.method,
+            "invoice": receipt.invoice,
         })).collect::<Vec<_>>(),
     }) else {
         unreachable!("object literal")

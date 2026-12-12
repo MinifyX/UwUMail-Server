@@ -898,7 +898,7 @@ const EXPECTED_WORDS: &[&str] = &[
 ];
 
 /// `text` from byte `at` (a char boundary) on, at most `chars` characters.
-fn window(text: &str, at: usize, chars: usize) -> &str {
+pub(crate) fn window(text: &str, at: usize, chars: usize) -> &str {
     let rest = &text[at..];
     rest.char_indices().nth(chars).map_or(rest, |(end, _)| &rest[..end])
 }
@@ -972,7 +972,7 @@ fn parse_time(written: &str, after: &str) -> Option<(u32, u32)> {
 }
 
 /// A date as [`crate::date`] finds it, with a year written just after it in `context`.
-fn parse_date(written: &str, context: &str) -> Option<Day> {
+pub(crate) fn parse_date(written: &str, context: &str) -> Option<Day> {
     let number = |s: &str| s.trim_end_matches('.').parse::<u32>().ok();
     let (day, month, year) = if let [y, m, d] = written.split('-').collect::<Vec<_>>().as_slice()
         && y.len() == 4
@@ -1063,7 +1063,7 @@ fn pickup_of(folded: &str) -> Option<Pickup> {
 }
 
 /// An Amazon order number, `123-1234567-1234567`, in `text`.
-fn amazon_order(text: &str) -> Option<String> {
+pub(crate) fn amazon_order(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let digits =
         |from: usize, count: usize| bytes.get(from..from + count).is_some_and(|run| run.iter().all(u8::is_ascii_digit));
@@ -1121,7 +1121,7 @@ fn order_number(folded: &str) -> Option<String> {
 }
 
 /// The shop: Amazon by its domain, else the sender's name, unless a carrier sends.
-fn merchant_of(mail: &Mail) -> Option<String> {
+pub(crate) fn merchant_of(mail: &Mail) -> Option<String> {
     match Carrier::of_host(mail.from_domain()) {
         Some(Carrier::AmazonLogistics) => return Some("Amazon".to_owned()),
         Some(_) => return None,

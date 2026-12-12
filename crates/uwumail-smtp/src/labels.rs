@@ -235,6 +235,52 @@ pub(crate) async fn shipment(
     }
 }
 
+/// Notes the receipt a delivered message is (docs/jmap-receipts.md), with the same time budget and
+/// switches as [`shipment`] and never in the way of the mail. Only mail whose sender is
+/// authenticated, and none the spam filter `doubted`.
+pub(crate) async fn receipt(
+    ctx: &Context,
+    account_id: i64,
+    email_ids: &[i64],
+    message: &[u8],
+    parsed: &Parsed,
+    sender: &SenderTrust,
+    doubted: bool,
+) {
+    let Some(&email_id) = email_ids.first() else { return };
+    if doubted {
+        return;
+    }
+    let work = async {
+        if !ctx.store.shipments_enabled(account_id).await? {
+            return Ok::<_, uwumail_store::StoreError>(());
+        }
+        let parsed = parsed.get(message).await?;
+        if !sender.vouches_for(&parsed.0.from) {
+            return Ok(());
+        }
+        let found = tokio::task::spawn_blocking(move || {
+            let mut mail = parsed.0.clone();
+            mail.from_trusted = true;
+            uwumail_labels::receipt(&mail)
+        })
+        .await
+        .map_err(|err| uwumail_store::StoreError::Internal(err.to_string()))?;
+        if let Some(facts) = found {
+            let received_at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs() as i64);
+            ctx.store.record_receipt_mail(account_id, email_id, received_at, facts).await?;
+        }
+        Ok(())
+    };
+    match tokio::time::timeout(TIMEOUT, work).await {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => tracing::warn!(account = account_id, %err, "noting a receipt failed"),
+        Err(_) => tracing::info!(account = account_id, "noting a receipt took too long"),
+    }
+}
+
 /// Logs the labels put on the stored copies. A failure is only logged.
 pub(crate) async fn log(ctx: &Context, account_id: i64, email_ids: &[i64], labeled: &Labeled) {
     if labeled.decisions.is_empty() || email_ids.is_empty() {

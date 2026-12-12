@@ -322,3 +322,63 @@ async fn a_doubtful_mail_about_an_unknown_parcel_goes_to_junk() {
     }
     assert!(b.mailbox("mini@a.test", MailboxRole::Junk).await.is_empty(), "a known parcel stays put");
 }
+
+/// A PayPal receipt shaped like a real one (docs/jmap-receipts.md), for the order `order`.
+fn paypal_receipt(from: &str, order: &str) -> String {
+    format!(
+        "From: PayPal <{from}>\r\nTo: mini@a.test\r\nSubject: =?UTF-8?Q?Beleg_f=C3=BCr_Ihre_Zahlung_an_fainz_Shop?=\r\n\
+         Message-ID: <receipt-{order}@paypal.example>\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+         <table><tr><td>Sie haben 26,00&nbsp;\u{20ac} EUR an fainz Shop gezahlt</td></tr></table>\r\n\
+         <table><tr><td>H\u{e4}ndler</td><td>fainz Shop<br>paypal@fainz.example</td></tr>\r\n\
+         <tr><td>Bestellnummer</td><td>{order}</td></tr></table>\r\n\
+         <table><tr><td>Gesamtbetrag</td><td>26,00 \u{20ac} EUR</td></tr></table>\r\n\
+         <p>Transaktionscode: 1AB23456CD7890123E</p>\r\n"
+    )
+}
+
+/// An authenticated PayPal receipt becomes a receipt at delivery and joins the shop's order that
+/// comes later; the same receipt from a sender nothing vouches for makes none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_receipt_is_noted_at_delivery_and_joins_its_order() {
+    let a = start("a.test", &["mini"], &[]).await;
+    let store = a.smtp.store();
+    let mini = store.account("mini@a.test").await.unwrap().unwrap().id;
+    for domain in ["paypal.example", "t.shopifyemail.com"] {
+        a.smtp.dns_cache().pin_txt(domain, "v=spf1 ip4:127.0.0.1 -all").unwrap();
+    }
+    for name in [
+        "_dmarc.paypal.example",
+        "_dmarc.t.shopifyemail.com",
+        "_dmarc.shopifyemail.com",
+        "unsigned.example",
+        "_dmarc.unsigned.example",
+        "relay.local",
+    ] {
+        a.smtp.dns_cache().pin_no_txt(name);
+    }
+
+    hand_in_from(&a, "service@unsigned.example", &paypal_receipt("service@unsigned.example", "136154FZ")).await;
+    a.wait_for_inbox("mini@a.test", 1).await;
+    assert!(store.receipts(mini, None).await.unwrap().is_empty(), "nothing vouches for the sender");
+
+    hand_in_from(&a, "service@paypal.example", &paypal_receipt("service@paypal.example", "136154FZ")).await;
+    let inbox = a.wait_for_inbox("mini@a.test", 2).await;
+    let receipts = store.receipts(mini, None).await.unwrap();
+    assert_eq!(receipts.len(), 1, "{receipts:?}");
+    assert_eq!((receipts[0].amount_minor, receipts[0].provider.as_deref()), (2600, Some("paypal")));
+    assert_eq!(receipts[0].order_ref.as_deref(), Some("136154FZ"));
+    assert!(inbox.iter().any(|mail| receipts[0].email_ids() == [mail.id]));
+    assert_eq!(receipts[0].shipment_id, None);
+
+    hand_in_from(&a, "store+1@t.shopifyemail.com", &fixture("shopify-order-confirmed")).await;
+    a.wait_for_inbox("mini@a.test", 3).await;
+    let shipments = store.shipments(mini, None).await.unwrap();
+    assert_eq!(shipments.len(), 1);
+    let receipts = store.receipts(mini, None).await.unwrap();
+    assert_eq!(receipts[0].shipment_id, Some(shipments[0].id), "the order found its receipt");
+    assert_eq!(shipments[0].receipts.len(), 1);
+
+    // Receipts keep their mail, but never keep the account from going.
+    store.delete_account("mini@a.test").await.unwrap();
+    assert!(store.account("mini@a.test").await.unwrap().is_none());
+}

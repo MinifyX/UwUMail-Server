@@ -38,6 +38,8 @@ sha2.workspace = true
 # `process`: Tesseract for OCR runs as a program of its own.
 tokio = { workspace = true, features = ["process"] }
 tracing.workspace = true
+# Receipt exports (docs/jmap-receipts.md): stored, no compression.
+zip.workspace = true
 url.workspace = true
 
 [dev-dependencies]

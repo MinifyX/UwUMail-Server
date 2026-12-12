@@ -3,6 +3,17 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- Receipts („Belege“, docs/jmap-receipts.md): payments, invoices and refunds from authenticated
+  PayPal, Stripe, Klarna and shop mail become receipts with amount, payee, method and numbers. A
+  shop's invoice and the payment for the same order are one receipt, and it joins the order's
+  shipment (`Shipment.receipts`). Receipts keep their mail and PDFs when the mail is deleted, can
+  be marked business (also for every new receipt of a payee), wait 30 days in the trash when they
+  are business, and export as CSV or ZIP with the PDFs (`Receipt/export`). Switched with
+  shipments; the look back for parcels reads receipts too, and every account's last 30 days are
+  read once after the update (migration 0113).
+
 ## 0.51.0
 
 - Sender logos: a company's logo shows only as far as the mail itself authenticated. Asked for one
