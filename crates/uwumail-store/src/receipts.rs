@@ -23,8 +23,11 @@ const MAX_PER_ACCOUNT: i64 = 20_000;
 const MAX_DOCUMENTS: usize = 20;
 /// A receipt and a shipment are one order when this close (days) without an order number.
 const JOIN_DAYS: i64 = 3;
-/// Receipts without a shipment look for one this long after they came (shipments live shorter).
+/// Receipts without a shipment look for one this long after they came (shipments live shorter),
+/// the newest [`OPEN_MAX`] of them: each shipment mail looks for them, so a flood of receipts
+/// must not make every delivery slow.
 const OPEN_SECS: i64 = 90 * 86_400;
+const OPEN_MAX: i64 = 50;
 const NAME_MAX_CHARS: usize = 200;
 const REF_MAX_CHARS: usize = 100;
 /// The kind of `shipment_ignored` for the mails of a destroyed receipt: they make none again
@@ -329,9 +332,10 @@ pub(crate) fn link_open(conn: &Connection, account_id: i64) -> Result<Option<i64
     let open: Vec<i64> = {
         let mut stmt = conn.prepare_cached(
             "SELECT id FROM receipts WHERE account_id = ?1 AND shipment_id IS NULL AND shipment_manual = 0
-               AND trashed_at IS NULL AND created_at >= ?2 ORDER BY id",
+               AND trashed_at IS NULL AND created_at >= ?2 ORDER BY id DESC LIMIT ?3",
         )?;
-        stmt.query_map(params![account_id, now() - OPEN_SECS], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
+        let rows = stmt.query_map(params![account_id, now() - OPEN_SECS, OPEN_MAX], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
     };
     let mut last = None;
     for id in open {
