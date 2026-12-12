@@ -72,6 +72,7 @@ mod public_ip;
 mod push;
 mod query;
 mod queue;
+mod receipts;
 mod reports;
 mod rules;
 mod sasl;
@@ -237,6 +238,9 @@ pub use push::{
 pub use query::{EmailFilter, EmailSort, EmailSortProperty};
 pub use queue::{
     NewQueueRecipient, QueueEntry, QueueRecipient, QueueRecipientStatus, QueuedMessage, RefusedDelivery, RefusedResend,
+};
+pub use receipts::{
+    RECEIPT_GRACE_DAYS, RECEIPT_RETENTION_YEARS, Receipt, ReceiptDocument, ReceiptMail, ReceiptSummary, ReceiptUpdate,
 };
 pub use reports::{
     CachedStsPolicy, DMARC_REPORT_ADDRESS, DmarcRow, DmarcSource, DmarcSummary, MtaStsMode, MtaStsSettings,
