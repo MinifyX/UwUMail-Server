@@ -92,6 +92,7 @@ const TYPES: &[&str] = &[
     "ProfilePicture",
     "AssistLabel",
     "Shipment",
+    "Receipt",
     "ContactEntry",
     "McpApproval",
     "NewsSource",
@@ -347,7 +348,7 @@ pub(crate) async fn type_states(
         if (shared && !SHARED_TYPES.contains(&kind.as_str())) || !wanted(kind) {
             continue;
         }
-        if kind == "Shipment" && !store.shipments_enabled(account_id).await.unwrap_or(false) {
+        if (kind == "Shipment" || kind == "Receipt") && !store.shipments_enabled(account_id).await.unwrap_or(false) {
             continue;
         }
         if kind.starts_with("News") && !store.news_allowed() {

@@ -21,6 +21,7 @@ mod principal;
 pub mod profile;
 mod push_subscription;
 mod query_changes;
+mod receipt;
 mod senders;
 mod settings;
 mod shipment;
@@ -43,8 +44,8 @@ use crate::api::requires;
 use crate::error::{MethodError, MethodResult};
 use crate::session::{
     ASSIST, AVAILABILITY, BACKUPS, BIRTHDAYS, CALENDARS, CALENDARS_PARSE, CONTACTS, CORE, IMAGETEXT, MAIL, MASKED, MCP,
-    NEWS, PRM, PROFILE, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SUBMISSION, SUGGEST, UNSUBSCRIBE, VACATION,
-    VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
+    NEWS, PRM, PROFILE, RECEIPTS, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SUBMISSION, SUGGEST, UNSUBSCRIBE,
+    VACATION, VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
 };
 use crate::sharing::{self, PRINCIPALS, SharedView};
 use crate::{Inner, MAX_OBJECTS_IN_GET, MAX_OBJECTS_IN_SET, ids};
@@ -76,12 +77,14 @@ pub const KNOWN_CAPABILITIES: &[&str] = &[
     SIGNATURES,
     VERIFICATION,
     SHIPMENTS,
+    RECEIPTS,
     PRM,
     MCP,
     NEWS,
 ];
 
 pub(crate) use calendar_event::event_for_alerts;
+pub(crate) use receipt::visible as visible_receipts;
 pub(crate) use shipment::allowed as allowed_shipments;
 
 /// The data types of calendars and address books: only for credentials with the `dav` scope.
@@ -263,6 +266,7 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         "SignatureSettings" => SIGNATURES,
         "VerificationCode" => VERIFICATION,
         "Shipment" => SHIPMENTS,
+        "Receipt" => RECEIPTS,
         "NewsSource" | "NewsCollection" | "NewsItem" | "NewsOpml" => NEWS,
         "ContactEntry" => PRM,
         "McpApproval" => MCP,
@@ -279,7 +283,8 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         ctx.check_account(&args)?;
     }
     // Parcels switched off, by the admin or for the account: as if the account had none.
-    if capability == SHIPMENTS && !ctx.jmap.store.shipments_enabled(ctx.account.id).await? {
+    // Receipts go with them (docs/jmap-receipts.md).
+    if (capability == SHIPMENTS || capability == RECEIPTS) && !ctx.jmap.store.shipments_enabled(ctx.account.id).await? {
         return Err(MethodError::new("accountNotSupportedByMethod", "shipments are switched off for this account"));
     }
     // Private notes on contacts live in the address books: off with CardDAV, like ContactCard.
@@ -354,6 +359,12 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "Shipment/rescan" => single(shipment::rescan(ctx, &args).await?),
         "Shipment/ignored" => single(shipment::ignored(ctx, &args).await?),
         "Shipment/refresh" => single(shipment::refresh(ctx, &args).await?),
+        "Receipt/get" => single(receipt::get(ctx, &args).await?),
+        "Receipt/changes" => single(changes(ctx, &args, "Receipt", 'r').await?),
+        "Receipt/query" => single(receipt::query(ctx, &args).await?),
+        "Receipt/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
+        "Receipt/set" => single(receipt::set(ctx, &args).await?),
+        "Receipt/export" => single(receipt::export(ctx, &args).await?),
         "NewsSource/get" => single(news::source_get(ctx, &args).await?),
         "NewsSource/changes" => single(changes(ctx, &args, "NewsSource", "ns").await?),
         "NewsSource/set" => single(news::source_set(ctx, &args).await?),

@@ -48,6 +48,12 @@ const SHARED_METHODS: &[&str] = &[
     "Shipment/query",
     "Shipment/queryChanges",
     "Shipment/set",
+    // Receipts the same way (methods/receipt.rs); exporting is for the owner only.
+    "Receipt/get",
+    "Receipt/changes",
+    "Receipt/query",
+    "Receipt/queryChanges",
+    "Receipt/set",
 ];
 
 /// What the logged-in account may see and do in someone else's account.
@@ -288,6 +294,10 @@ pub async fn filter_changes(
             let found = ctx.jmap.store.shipments(ctx.account.id, Some(ids)).await?;
             crate::methods::allowed_shipments(ctx, found, "r").await?.into_iter().map(|s| s.id).collect()
         }
+        "Receipt" => {
+            let ids: Vec<i64> = created.iter().chain(updated.iter()).copied().collect();
+            crate::methods::visible_receipts(ctx, ids).await?
+        }
         _ => HashSet::new(),
     };
     // Something created since the client's state that it may not see is nothing to it. Something
@@ -354,6 +364,7 @@ pub fn add_to_session(document: &mut Value, me: &Account, accounts: &[(i64, Stri
     document["primaryAccounts"][PRINCIPALS] = json!(own);
     let mail = document["accounts"][&own]["accountCapabilities"][crate::session::MAIL].clone();
     let shipments = document["accounts"][&own]["accountCapabilities"][crate::session::SHIPMENTS].clone();
+    let receipts = document["accounts"][&own]["accountCapabilities"][crate::session::RECEIPTS].clone();
     for (owner, login, read_only) in accounts {
         let mut capabilities = mail.clone();
         capabilities["mayCreateTopLevelMailbox"] = json!(false);
@@ -369,6 +380,10 @@ pub fn add_to_session(document: &mut Value, me: &Account, accounts: &[(i64, Stri
         if !shipments.is_null() {
             document["accounts"][ids::account(*owner)]["accountCapabilities"][crate::session::SHIPMENTS] =
                 shipments.clone();
+        }
+        if !receipts.is_null() {
+            document["accounts"][ids::account(*owner)]["accountCapabilities"][crate::session::RECEIPTS] =
+                receipts.clone();
         }
         // Unsubscribing for the owner takes the right to change messages, which a read-only share lacks.
         if !read_only {

@@ -21,6 +21,7 @@ mod pictures;
 mod prm;
 mod profile;
 mod query_changes;
+mod receipts;
 mod remote_images;
 mod sharing;
 mod shipments;
