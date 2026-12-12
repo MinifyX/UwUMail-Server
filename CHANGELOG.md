@@ -3,6 +3,17 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.47.0
+
+- Updates: a restart asked for from the portal (this machine or the gateway's VPS) is counted down
+  next to the machine, with a button that calls it off. Only the restart the portal asked for is
+  called off, never one an admin or unattended-upgrades planned; a try that fails says why right
+  there. Needs helper 7 (offered on the Updates page) and, for the VPS, gateway 0.47.0.
+- Web Push: a subscription with keys that names `EmailPreview` gets sender and subject of new mail
+  (encrypted, shortened), so the iOS notification extension can show a real notification while the
+  push service still reads nothing (docs/jmap-push.md).
+- Security review of the new code: docs/security-audit-0.47.0.md.
+
 ## 0.46.0
 
 - Webmail 0.41.0: right-clicking a mail in the list opens the full action menu (reply, reply all,
