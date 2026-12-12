@@ -233,6 +233,22 @@ impl Store {
     /// passes the original's mark; everything else (IMAP APPEND, JMAP import) false (security
     /// review 0.22 R2-L2).
     pub async fn ingest_marked(&self, request: IngestRequest, smtp_delivered: bool) -> Result<IngestedEmail> {
+        self.ingest_with(request, smtp_delivered, false).await
+    }
+
+    /// [`Store::ingest`] for a notice this server wrote itself (security notices, admin alerts,
+    /// reminders, bounces): marked `system_notice`, which the apps show with the UwUMail icon.
+    /// Only the server's own code calls this, never with a message from outside.
+    pub async fn ingest_system_notice(&self, request: IngestRequest) -> Result<IngestedEmail> {
+        self.ingest_with(request, false, true).await
+    }
+
+    async fn ingest_with(
+        &self,
+        request: IngestRequest,
+        smtp_delivered: bool,
+        system_notice: bool,
+    ) -> Result<IngestedEmail> {
         let IngestRequest { account_id, raw, mailboxes, keywords, received_at } = request;
         // Every way in (JMAP create, import and copy, IMAP APPEND and COPY, delivery, fetching,
         // moving, restoring) stores keywords here, so this is where a bad one is stopped
@@ -301,8 +317,8 @@ impl Store {
                 tx.execute(
                     "INSERT INTO emails (account_id, thread_id, blob_hash, size, received_at, sent_at, message_id,
                          in_reply_to, refs, subject, from_addr, sender_addr, to_addr, cc_addr, bcc_addr, reply_to_addr,
-                         preview, has_attachment, created_modseq, updated_modseq, smtp_delivered)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?19, ?20)",
+                         preview, has_attachment, created_modseq, updated_modseq, smtp_delivered, system_notice)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?19, ?20, ?21)",
                     params![
                         account_id,
                         thread_id,
@@ -324,6 +340,7 @@ impl Store {
                         meta.has_attachment,
                         modseq,
                         smtp_delivered,
+                        system_notice,
                     ],
                 )?;
                 let email_id = tx.last_insert_rowid();
@@ -556,6 +573,20 @@ mod tests {
         let records = store.emails_by_ids(id, vec![appended.id, delivered.id]).await.unwrap();
         let marks: Vec<(i64, bool)> = records.iter().map(|record| (record.id, record.smtp_delivered)).collect();
         assert!(marks.contains(&(appended.id, false)) && marks.contains(&(delivered.id, true)), "{marks:?}");
+    }
+
+    /// Only the server's own notices are marked as such, whatever the message says about itself.
+    #[tokio::test]
+    async fn only_the_servers_own_notices_are_marked() {
+        let (store, _dir) = store().await;
+        let id = account(&store).await;
+        let forged = message("postmaster@x", "", "Neues App-Passwort", "x");
+        let appended = store.ingest(inbox(id, forged.clone())).await.unwrap();
+        let delivered = store.ingest_marked(inbox(id, forged.clone()), true).await.unwrap();
+        let notice = store.ingest_system_notice(inbox(id, forged)).await.unwrap();
+        let records = store.emails_by_ids(id, vec![appended.id, delivered.id, notice.id]).await.unwrap();
+        let marked: Vec<i64> = records.iter().filter(|record| record.system_notice).map(|record| record.id).collect();
+        assert_eq!(marked, vec![notice.id]);
     }
 
     /// Every way a message is stored ends here, so this is where a message too deeply nested to

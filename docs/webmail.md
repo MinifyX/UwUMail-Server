@@ -56,6 +56,14 @@ environment variables win over the admin panel.
   The webmail cleans a second time in the browser and shows the result in a
   frame without scripts, so a mistake in one place still has two doors to get
   past.
+- **Telling its own notices apart.** `Email/get` offers `uwuSystemNotice`
+  under the same capability: true only for mail this server wrote and put into
+  the mailbox itself (security notices, admin alerts, reminders, bounces). It is
+  stored with the mail when the server delivers the notice (`emails.system_notice`),
+  never read from the message, so a header, the sender name "UwUMail" or
+  `postmaster@` can not fake it, and mail stored over IMAP, JMAP import, Email/copy
+  or a restore never has it. The webmail and the app show the UwUMail icon as the
+  sender's picture for such mail, and only on accounts of a UwUMail server.
 - **Building the message.** Sending goes through `Email/set` with a structured
   body, so the MIME is built here and not in a browser.
 - **Fetching pictures.** A mail's remote pictures, once the reader lets them

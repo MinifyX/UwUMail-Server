@@ -28,6 +28,7 @@ mod sieve;
 mod signatures;
 mod submission;
 mod suggestions;
+mod system_notice;
 mod tnef;
 mod tokens;
 mod unsubscribe;

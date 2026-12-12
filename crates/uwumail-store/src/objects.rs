@@ -41,6 +41,9 @@ pub struct EmailRecord {
     /// review 0.22 R2-L2). See [`Store::ingest_marked`].
     #[serde(skip)]
     pub smtp_delivered: bool,
+    /// This server wrote it and put it here itself ([`Store::ingest_system_notice`]).
+    #[serde(skip)]
+    pub system_notice: bool,
 }
 
 pub(crate) const EMAIL_COLUMNS: &str = "e.id, e.thread_id, e.blob_hash, e.size, e.received_at, e.sent_at, e.message_id,
@@ -48,7 +51,7 @@ pub(crate) const EMAIL_COLUMNS: &str = "e.id, e.thread_id, e.blob_hash, e.size, 
      e.preview, e.has_attachment,
      (SELECT json_group_array(keyword) FROM email_keywords WHERE email_id = e.id),
      (SELECT json_group_array(mailbox_id) FROM email_mailboxes WHERE email_id = e.id),
-     e.smtp_delivered";
+     e.smtp_delivered, e.system_notice";
 
 fn json<T: serde::de::DeserializeOwned + Default>(row: &Row<'_>, index: usize) -> rusqlite::Result<T> {
     Ok(serde_json::from_str(&row.get::<_, String>(index)?).unwrap_or_default())
@@ -83,6 +86,7 @@ pub(crate) fn email_from_row(row: &Row<'_>) -> rusqlite::Result<EmailRecord> {
         keywords,
         mailbox_ids,
         smtp_delivered: row.get(20)?,
+        system_notice: row.get(21)?,
     })
 }
 

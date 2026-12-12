@@ -318,7 +318,7 @@ impl Store {
                  ORDER BY e.id LIMIT ?3"
             ))?;
             let rows =
-                stmt.query_map(params![after_id, since, limit], |row| Ok((row.get(21)?, email_from_row(row)?)))?;
+                stmt.query_map(params![after_id, since, limit], |row| Ok((row.get(22)?, email_from_row(row)?)))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
         .await

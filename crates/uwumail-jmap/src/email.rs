@@ -671,6 +671,8 @@ pub fn to_json(
             ("sentAt", Some(r), _) => r.sent_at.map_or(Value::Null, |t| json!(dates::format(t))),
             ("hasAttachment", Some(r), _) => json!(r.has_attachment),
             ("preview", Some(r), _) => json!(r.preview),
+            // Only the server's own notices, never what a message says about itself.
+            ("uwuSystemNotice", r, _) => json!(r.is_some_and(|r| r.system_notice)),
             ("messageId", None, Some(m)) => m.message_id().map_or(Value::Null, |id| json!([id])),
             ("inReplyTo", None, Some(m)) => text_list(m.in_reply_to()),
             ("references", None, Some(m)) => text_list(m.references()),
