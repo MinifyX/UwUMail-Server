@@ -179,6 +179,9 @@ pub async fn set_enabled(
         return Err(ApiError::Rule("aiUnavailable", "this account cannot use AI assistants".into()));
     }
     web.store().set_mcp_enabled(session.account.id, switch.enabled).await?;
+    if !switch.enabled {
+        end_sessions(&web, &session.account).await?;
+    }
     audit(&web, &session, "account.mcp", &session.account.login, json!({ "enabled": switch.enabled })).await;
     Ok(Json(account_view(&web, &session.account).await?))
 }
@@ -241,6 +244,29 @@ pub struct ConnectionChanges {
     scopes: Option<Vec<String>>,
     folders: Option<McpFolders>,
     shared: Option<BTreeMap<i64, SharedAccess>>,
+    password: Option<String>,
+}
+
+/// How much of a shared mailbox an assistant sees, for telling whether a change widens it.
+fn reach(access: SharedAccess) -> u8 {
+    match access {
+        SharedAccess::Off => 0,
+        SharedAccess::Read => 1,
+        SharedAccess::Same => 2,
+    }
+}
+
+/// Whether new scopes or shared access give the connection more than it had.
+fn widens(old: &McpConnection, scopes: Option<&[String]>, shared: Option<&BTreeMap<i64, SharedAccess>>) -> bool {
+    let more_scopes = scopes.is_some_and(|scopes| scopes.iter().any(|scope| !old.scopes.contains(scope)));
+    // An owner missing from the map gets the member's own rights, like `shared_access` reads it.
+    let more_shared = shared.is_some_and(|shared| {
+        old.shared
+            .keys()
+            .chain(shared.keys())
+            .any(|owner| reach(shared.get(owner).copied().unwrap_or_default()) > reach(old.shared_access(*owner)))
+    });
+    more_scopes || more_shared
 }
 
 pub async fn update_connection(
@@ -260,10 +286,27 @@ pub async fn update_connection(
         Some(shared) => Some(checked_shared(&web, account, shared).await?),
         None => None,
     };
+    let old = web
+        .store()
+        .mcp_connection(account.id, id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("connection {id}")))?;
+    // More rights for an app need the same as a new token: AI access on and the password.
+    let widened = widens(&old, scopes.as_deref(), shared.as_ref());
+    if widened {
+        if !web.store().mcp_allowed(account).await? {
+            return Err(ApiError::Rule("aiAccessOff", "AI access is switched off".into()));
+        }
+        confirm_identity(&web, &session, changes.password.as_deref()).await?;
+    }
     let connection = web
         .store()
         .update_mcp_connection(account.id, id, McpConnectionUpdate { name: changes.name, scopes, folders, shared })
         .await?;
+    if widened {
+        let details = json!({ "connection": id, "scopes": connection.scopes, "shared": connection.shared });
+        audit(&web, &session, "account.mcpWiden", &account.login, details).await;
+    }
     let policy = web.store().mcp_policy().await?;
     Ok(Json(connection_json(&connection, &policy)))
 }
@@ -417,6 +460,11 @@ pub async fn admin_set_policy(
     Json(policy): Json<McpPolicy>,
 ) -> ApiResult<Json<McpPolicy>> {
     let saved = web.store().set_mcp_policy(policy).await?;
+    if !saved.enabled
+        && let Some(mcp) = web.mcp()
+    {
+        mcp.end_all_sessions();
+    }
     audit(&web, &session, "server.mcp", "mcp", json!(saved)).await;
     Ok(Json(saved))
 }
@@ -470,10 +518,47 @@ pub async fn admin_disconnect(
 /// The admin's switch for one account, from the person page (`PATCH /api/admin/people/{login}`).
 pub(crate) async fn set_admin_blocked(web: &Web, account: &Account, blocked: bool) -> ApiResult<()> {
     web.store().set_mcp_admin_blocked(account.id, blocked).await?;
-    if blocked && let Some(mcp) = web.mcp() {
+    if blocked {
+        end_sessions(web, account).await?;
+    }
+    Ok(())
+}
+
+/// Ends every open session of the account: an open stream would keep hearing of changes.
+async fn end_sessions(web: &Web, account: &Account) -> ApiResult<()> {
+    if let Some(mcp) = web.mcp() {
         for connection in web.store().mcp_connections(account.id).await? {
             mcp.end_sessions_of(connection.id);
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_more_scopes_or_shared_access_widen_a_connection() {
+        let old = McpConnection {
+            id: 1,
+            account_id: 1,
+            name: "Tool".into(),
+            kind: "token".into(),
+            scopes: vec!["mcp:mail.read".into()],
+            folders: McpFolders::default(),
+            shared: BTreeMap::from([(7, SharedAccess::Read)]),
+            created_at: 0,
+            last_used_at: None,
+            client_name: None,
+        };
+        let scopes = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert!(!widens(&old, None, None));
+        assert!(!widens(&old, Some(&scopes(&["mcp:mail.read"])), None));
+        assert!(widens(&old, Some(&scopes(&["mcp:mail.read", "mcp:mail.send"])), None));
+        assert!(!widens(&old, None, Some(&BTreeMap::from([(7, SharedAccess::Off)]))));
+        assert!(widens(&old, None, Some(&BTreeMap::from([(7, SharedAccess::Same)]))));
+        // Dropping an owner from the map gives it the member's own rights.
+        assert!(widens(&old, None, Some(&BTreeMap::new())));
+    }
 }

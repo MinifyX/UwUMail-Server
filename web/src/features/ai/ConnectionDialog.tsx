@@ -76,11 +76,14 @@ function ConnectionForm({
 
   const save = useMutation({
     mutationFn: (): Promise<AiConnection | AiTokenCreated> =>
-      connection
-        ? api<AiConnection>(`${ACCOUNT_AI}/connections/${connection.id}`, { method: "PATCH", body: draft })
-        : confirmed((password) =>
-            api<AiTokenCreated>(`${ACCOUNT_AI}/connections`, { method: "POST", body: { ...draft, password } }),
-          ),
+      confirmed<AiConnection | AiTokenCreated>((password) =>
+        connection
+          ? api<AiConnection>(`${ACCOUNT_AI}/connections/${connection.id}`, {
+              method: "PATCH",
+              body: { ...draft, password },
+            })
+          : api<AiTokenCreated>(`${ACCOUNT_AI}/connections`, { method: "POST", body: { ...draft, password } }),
+      ),
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: connectionsKey });
       if ("secret" in result) {
