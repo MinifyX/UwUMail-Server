@@ -73,8 +73,8 @@ export function ScopePicker({
           aria-selected={active}
           onClick={() => choose(key)}
           className={cx(
-            "flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-left text-[13px] hover:bg-pink-tint/60",
-            active && "font-semibold text-pink-ink",
+            "flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-left text-[13px] hover:bg-accent-tint/60",
+            active && "font-semibold text-accent-ink",
           )}
         >
           <Icon className="size-3.5 shrink-0 text-muted" aria-hidden />
@@ -82,7 +82,7 @@ export function ScopePicker({
           {count !== undefined && (
             <span className="text-[12px] text-muted tabular-nums">{formatNumber(count, i18n.language)}</span>
           )}
-          {active && <SuiteIcon icon={ICONS.done} className="size-3.5 text-pink-ink" aria-hidden />}
+          {active && <SuiteIcon icon={ICONS.done} className="size-3.5 text-accent-ink" aria-hidden />}
         </button>
       </li>
     );
@@ -97,7 +97,7 @@ export function ScopePicker({
         aria-controls={listId}
         aria-label={label}
         onClick={() => setOpen((current) => !current)}
-        className="flex h-10 w-full items-center gap-2 rounded-control border border-line bg-surface px-3 text-left text-sm hover:border-faint/60 focus:border-pink focus:shadow-focus focus:outline-none"
+        className="flex h-10 w-full items-center gap-2 rounded-control border border-line bg-surface px-3 text-left text-sm hover:border-faint/60 focus:border-accent focus:shadow-focus focus:outline-none"
       >
         <span className="min-w-0 flex-1 truncate">{scopeText(value, t)}</span>
         <SuiteIcon icon={ICONS.expand} className="size-4 shrink-0 text-muted" aria-hidden />

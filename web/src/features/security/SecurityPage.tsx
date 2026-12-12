@@ -210,7 +210,7 @@ function ActivityCard({ security }: { security: SecurityView }) {
           {security.events.length > events.length && (
             <button
               type="button"
-              className="mt-2 rounded-full text-[13px] font-semibold text-pink-ink hover:underline"
+              className="mt-2 rounded-full text-[13px] font-semibold text-accent-ink hover:underline"
               onClick={() => setAll(true)}
             >
               {t("security.activity.more", { count: security.events.length - events.length })}

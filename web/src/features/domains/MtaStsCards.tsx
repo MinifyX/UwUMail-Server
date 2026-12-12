@@ -12,7 +12,7 @@ type ModeChoice = MtaStsMode | "off";
 
 function Suggestion({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex gap-2.5 rounded-control bg-pink-tint/60 p-3 text-[13px] text-pink-ink">
+    <div className="flex gap-2.5 rounded-control bg-accent-tint/60 p-3 text-[13px] text-accent-ink">
       <Icon icon={ICONS.tip} className="mt-0.5 size-4 shrink-0" aria-hidden />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
         <div className="min-w-0 self-stretch">{children}</div>
@@ -195,7 +195,7 @@ export function ReportsCard({ domain }: { domain: DomainDetail }) {
                           <td className="py-1.5 pr-3">
                             <span className="font-mono text-[12px]">{source.ip || "?"}</span>
                             {source.ours && (
-                              <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-pink-tint px-2 text-[11px] font-semibold text-pink-ink">
+                              <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-accent-tint px-2 text-[11px] font-semibold text-accent-ink">
                                 <Icon icon={ICONS.securityCheck} className="size-3" aria-hidden />
                                 {t("domains.reports.ours")}
                               </span>

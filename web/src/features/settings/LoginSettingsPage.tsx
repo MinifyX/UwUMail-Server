@@ -72,7 +72,7 @@ function DomainsField({ form, settingKey }: { form: Form; settingKey: string }) 
           rows={2}
           disabled={locked}
           placeholder="example.com"
-          className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-pink focus:shadow-focus focus:outline-none disabled:opacity-60"
+          className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
           value={((form.value(settingKey) as string[] | null) ?? []).join("\n")}
           onChange={(event) =>
             form.set(
@@ -378,7 +378,7 @@ function DocsLink({ href, label }: { href: string; label: string }) {
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-pink-ink hover:underline"
+      className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-accent-ink hover:underline"
     >
       <Icon icon={ICONS.guide} className="size-4" aria-hidden />
       {label}

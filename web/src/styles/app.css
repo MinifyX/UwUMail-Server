@@ -1,18 +1,12 @@
 @import "tailwindcss";
 @import "@uwusuite/design/tailwind.css";
 
-/* Portal-only tokens: the chart fill and the phone tab bar. The focus ring follows the admin's
-   accent from /branding.css instead of the suite pink. */
+/* Portal-only tokens: the chart fill and the phone tab bar. The focus ring follows the accent
+   (an admin's /branding.css or the person's choice) instead of the suite pink. */
 :root {
-  --uwu-focus: 0 0 0 3px var(--uwu-pink-solid);
-  --uwu-chart: #ff4d8d;
-  --uwu-tabbar: #ffffff;
-}
-
-:root[data-theme="dark"] {
-  --uwu-focus: 0 0 0 3px var(--uwu-pink-solid);
-  --uwu-chart: #e8588a;
-  --uwu-tabbar: #1c171f;
+  --uwu-focus: 0 0 0 3px var(--uwu-accent-solid);
+  --uwu-chart: var(--uwu-accent);
+  --uwu-tabbar: var(--uwu-surface);
 }
 
 @theme inline {

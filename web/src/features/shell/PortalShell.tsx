@@ -65,7 +65,7 @@ function NavRow({ item, path, onNavigate }: { item: NavItem; path: string; onNav
       aria-current={active ? "page" : undefined}
       className={cx(
         "flex h-9 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors",
-        active ? "bg-pink-tint text-pink-ink" : "text-muted hover:bg-pink-tint/50 hover:text-ink",
+        active ? "bg-accent-tint text-accent-ink" : "text-muted hover:bg-accent-tint/50 hover:text-ink",
       )}
     >
       <item.icon className="size-[18px] shrink-0" strokeWidth={2} aria-hidden />
@@ -120,7 +120,7 @@ function ModeSwitch({ mode, onNavigate }: { mode: Mode; onNavigate: () => void }
           aria-current={mode === option.value ? "true" : undefined}
           className={cx(
             "flex h-8 flex-1 items-center justify-center rounded-full px-3 text-[13px] font-semibold whitespace-nowrap transition-colors",
-            mode === option.value ? "bg-surface text-pink-ink shadow-sm" : "text-muted hover:text-ink",
+            mode === option.value ? "bg-surface text-accent-ink shadow-sm" : "text-muted hover:text-ink",
           )}
         >
           {option.label}
@@ -266,7 +266,7 @@ function UserMenu({
           aria-haspopup={props["aria-haspopup"]}
           aria-expanded={props["aria-expanded"]}
           aria-controls={props["aria-controls"]}
-          className="relative flex min-h-[52px] w-full items-center gap-3 rounded-xl border border-hairline p-2 text-left transition-colors hover:bg-pink-tint/50"
+          className="relative flex min-h-[52px] w-full items-center gap-3 rounded-xl border border-hairline p-2 text-left transition-colors hover:bg-accent-tint/50"
         >
           <span aria-hidden className="flex size-8 shrink-0 overflow-hidden rounded-full">
             {picture ? (
@@ -312,7 +312,7 @@ function TabBar({ items, onMore, moreOpen }: { items: TabItem[]; onMore: () => v
               <span
                 className={cx(
                   "flex h-7 w-14 items-center justify-center rounded-full transition-colors",
-                  item.current && "bg-pink-tint",
+                  item.current && "bg-accent-tint",
                 )}
               >
                 <item.icon className="size-[22px]" strokeWidth={item.current ? 2.3 : 2} aria-hidden />
@@ -322,7 +322,7 @@ function TabBar({ items, onMore, moreOpen }: { items: TabItem[]; onMore: () => v
           );
           const className = cx(
             "flex min-h-14 w-full flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 text-[11px] font-semibold",
-            item.current ? "text-pink-ink" : "text-muted",
+            item.current ? "text-accent-ink" : "text-muted",
           );
           return (
             <li key={item.label} className="flex-1">

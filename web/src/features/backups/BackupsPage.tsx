@@ -71,7 +71,7 @@ function StatusCard({ view }: { view: BackupsView }) {
     <Card title={t("backups.status.title")}>
       <div className="flex flex-col gap-3">
         {view.running ? (
-          <p className="rounded-control bg-pink-tint px-3 py-2 text-[13px] text-pink-ink">
+          <p className="rounded-control bg-accent-tint px-3 py-2 text-[13px] text-accent-ink">
             {t("backups.status.running")}
           </p>
         ) : status.lastSuccessAt ? (
@@ -568,7 +568,7 @@ function RestoreCard({ view }: { view: BackupsView }) {
     <Card title={t("backups.restore.title")}>
       <div className="flex flex-col gap-3">
         {busy && (
-          <p className="rounded-control bg-pink-tint px-3 py-2 text-[13px] text-pink-ink">
+          <p className="rounded-control bg-accent-tint px-3 py-2 text-[13px] text-accent-ink">
             {t("backups.restore.fetching", {
               snapshot: fetching.snapshot,
               size: formatBytes(fetching.totalBytes, i18n.language),
@@ -581,7 +581,7 @@ function RestoreCard({ view }: { view: BackupsView }) {
           </p>
         )}
         {restore.staged && (
-          <p className="rounded-control bg-pink-tint px-3 py-2 text-[13px] text-pink-ink">
+          <p className="rounded-control bg-accent-tint px-3 py-2 text-[13px] text-accent-ink">
             {t("backups.restore.staged", {
               hostname: restore.staged.hostname,
               time: formatDateTime(restore.staged.createdAt, i18n.language),

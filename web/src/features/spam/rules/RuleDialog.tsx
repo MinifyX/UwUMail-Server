@@ -141,7 +141,7 @@ export function RuleDialog({
                 aria-checked={list === option}
                 onClick={() => setList(option)}
                 className={`flex items-start gap-3 rounded-control border px-3.5 py-3 text-left transition-colors ${
-                  list === option ? "border-pink bg-pink-tint/50" : "border-line hover:border-faint/60"
+                  list === option ? "border-accent bg-accent-tint/50" : "border-line hover:border-faint/60"
                 }`}
               >
                 {option === "block" ? (

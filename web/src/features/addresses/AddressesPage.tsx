@@ -251,7 +251,7 @@ function StorageCard({ storage }: { storage: StorageView }) {
                     ? "h-full rounded-full bg-danger"
                     : share > 0.75
                       ? "h-full rounded-full bg-warning"
-                      : "h-full rounded-full bg-pink"
+                      : "h-full rounded-full bg-accent"
                 }
                 style={{ width: `${Math.max(share * 100, 2)}%` }}
               />
@@ -288,7 +288,7 @@ function StorageCard({ storage }: { storage: StorageView }) {
               </div>
               <div className="ml-6 h-1.5 overflow-hidden rounded-full bg-canvas" aria-hidden>
                 <div
-                  className="h-full rounded-full bg-pink/70"
+                  className="h-full rounded-full bg-accent/70"
                   style={{ width: `${(mailbox.sizeBytes / largest) * 100}%` }}
                 />
               </div>

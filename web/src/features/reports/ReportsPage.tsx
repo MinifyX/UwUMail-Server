@@ -104,14 +104,14 @@ function DomainCard({ domain, days }: { domain: DomainReports; days: number }) {
             <button
               type="button"
               onClick={() => setShowing(true)}
-              className="self-start text-[13px] font-semibold text-pink-ink hover:underline"
+              className="self-start text-[13px] font-semibold text-accent-ink hover:underline"
             >
               {t("reports.showSingle")}
             </button>
           ))}
         <Link
           to={`/admin/domains/${encodeURIComponent(domain.name)}`}
-          className="text-[13px] font-semibold text-pink-ink hover:underline"
+          className="text-[13px] font-semibold text-accent-ink hover:underline"
         >
           {t("reports.toDomain")}
         </Link>

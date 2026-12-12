@@ -43,7 +43,7 @@ export function MicrosoftBanner() {
           )}
           <Link
             to="/admin/delivery/microsoft"
-            className="inline-flex items-center gap-0.5 font-semibold text-pink-ink hover:underline"
+            className="inline-flex items-center gap-0.5 font-semibold text-accent-ink hover:underline"
           >
             {t("microsoft.banner.open")}
             <Icon icon={ICONS.next} className="size-3.5" aria-hidden />

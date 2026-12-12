@@ -369,7 +369,7 @@ function CertificateSection({ domain, view }: { domain: string; view: BimiView }
             rows={4}
             spellCheck={false}
             placeholder="-----BEGIN CERTIFICATE-----"
-            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[12px] focus:border-pink focus:shadow-focus focus:outline-none"
+            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[12px] focus:border-accent focus:shadow-focus focus:outline-none"
             value={pem}
             onChange={(event) => setPem(event.target.value)}
           />

@@ -10,7 +10,7 @@ import { emptyRow, mergeCsv, type EditRow } from "./moves";
 const COLUMNS: (keyof EditRow)[] = ["oldAddress", "login", "password", "name", "target", "quotaMb", "aliases"];
 
 const cellClass =
-  "h-9 w-full min-w-[9rem] rounded-control border border-line bg-surface px-2.5 text-[13px] text-ink placeholder:text-faint focus:border-pink focus:shadow-focus focus:outline-none";
+  "h-9 w-full min-w-[9rem] rounded-control border border-line bg-surface px-2.5 text-[13px] text-ink placeholder:text-faint focus:border-accent focus:shadow-focus focus:outline-none";
 
 /** The words for a row's problem: the field and what is wrong with it. */
 export function useProblemText() {
@@ -58,7 +58,7 @@ function CsvImport({
         <p className="text-[12px] text-muted">{t("moves.csv.explain")}</p>
         <textarea
           aria-label={t("moves.csv.paste")}
-          className="min-h-28 w-full rounded-control border border-line bg-surface p-2.5 font-mono text-[12px] focus:border-pink focus:outline-none"
+          className="min-h-28 w-full rounded-control border border-line bg-surface p-2.5 font-mono text-[12px] focus:border-accent focus:outline-none"
           placeholder={
             "Alte Adresse;Passwort;Name;Neue Adresse;Quota;Aliase\nmini@example.com;…;Mini;;2 GB;info@example.com"
           }

@@ -150,20 +150,20 @@ const brand = (): Brand => {
 function mockPalette(color: string) {
   return {
     light: {
-      "--uwu-pink": color,
-      "--uwu-pink-solid": color,
-      "--uwu-pink-solid-hover": color,
-      "--uwu-pink-ink": color,
-      "--uwu-pink-tint": `color-mix(in oklch, ${color} 12%, white)`,
-      "--uwu-pink-tint-strong": `color-mix(in oklch, ${color} 22%, white)`,
+      "--uwu-accent": color,
+      "--uwu-accent-solid": color,
+      "--uwu-accent-solid-hover": color,
+      "--uwu-accent-ink": color,
+      "--uwu-accent-tint": `color-mix(in oklch, ${color} 12%, white)`,
+      "--uwu-accent-tint-strong": `color-mix(in oklch, ${color} 22%, white)`,
     },
     dark: {
-      "--uwu-pink": color,
-      "--uwu-pink-solid": color,
-      "--uwu-pink-solid-hover": color,
-      "--uwu-pink-ink": `color-mix(in oklch, ${color} 70%, white)`,
-      "--uwu-pink-tint": `color-mix(in oklch, ${color} 25%, #1c171f)`,
-      "--uwu-pink-tint-strong": `color-mix(in oklch, ${color} 35%, #1c171f)`,
+      "--uwu-accent": color,
+      "--uwu-accent-solid": color,
+      "--uwu-accent-solid-hover": color,
+      "--uwu-accent-ink": `color-mix(in oklch, ${color} 70%, white)`,
+      "--uwu-accent-tint": `color-mix(in oklch, ${color} 25%, #1c171f)`,
+      "--uwu-accent-tint-strong": `color-mix(in oklch, ${color} 35%, #1c171f)`,
     },
   };
 }

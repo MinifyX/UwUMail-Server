@@ -1,4 +1,4 @@
-import { Segmented, Select, Dialog, SettingRow } from "@uwusuite/design";
+import { AccentPicker, Segmented, Select, Dialog, SettingRow } from "@uwusuite/design";
 import { LANGUAGE_NAMES, LANGUAGES, useT } from "@/i18n";
 import { useBrand } from "@/state/brand";
 import { useSavePrefs } from "@/features/session/session";
@@ -69,6 +69,15 @@ export function AppearanceDialog({ open, onClose }: { open: boolean; onClose: ()
                 value,
                 label: t(`appearance.theme.${value}`),
               }))}
+            />
+          )}
+        </SettingRow>
+        <SettingRow className="border-b-0 pt-0 pb-0" label={t("appearance.accent")}>
+          {() => (
+            <AccentPicker
+              label={t("appearance.accent")}
+              value={prefs.accent}
+              onChange={(accent) => save.mutate({ accent })}
             />
           )}
         </SettingRow>

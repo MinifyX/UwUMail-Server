@@ -10,7 +10,7 @@ import { ExpiryField } from "./ExpiryField";
 import { ScopePicker } from "./ScopePicker";
 
 const textareaClass =
-  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] text-ink placeholder:text-faint focus:border-pink focus:shadow-focus focus:outline-none";
+  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] text-ink placeholder:text-faint focus:border-accent focus:shadow-focus focus:outline-none";
 
 /** How many lines a pasted text or a file may have; the server says the same. */
 const MAX_LINES = 20_000;

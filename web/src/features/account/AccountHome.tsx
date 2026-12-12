@@ -61,7 +61,7 @@ function AddressList({ addresses }: { addresses: string[] }) {
       {hidden > 0 && (
         <button
           type="button"
-          className="mt-3 flex items-center gap-1 text-[13px] font-semibold text-pink-ink hover:underline"
+          className="mt-3 flex items-center gap-1 text-[13px] font-semibold text-accent-ink hover:underline"
           onClick={() => setExpanded(!expanded)}
           aria-expanded={expanded}
         >
@@ -159,7 +159,7 @@ function NextRow({
     "flex min-h-[52px] w-full items-center gap-3 rounded-xl border border-hairline px-3 py-2 text-left hover:bg-elevated";
   const body = (
     <>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-pink-tint text-pink-ink">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-accent-tint text-accent-ink">
         <Icon className="size-4" aria-hidden />
       </span>
       <span className="flex min-w-0 flex-1 flex-col leading-tight">

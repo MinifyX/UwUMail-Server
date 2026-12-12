@@ -53,10 +53,10 @@ function QuickAction({
   onClick?: () => void;
 }) {
   const className =
-    "flex items-center gap-3 rounded-card border border-hairline bg-surface p-4 text-sm font-semibold transition-colors hover:border-pink/40 hover:bg-pink-tint/30";
+    "flex items-center gap-3 rounded-card border border-hairline bg-surface p-4 text-sm font-semibold transition-colors hover:border-accent/40 hover:bg-accent-tint/30";
   const content = (
     <>
-      <span className="flex size-8 items-center justify-center rounded-full bg-pink-tint text-pink-ink">
+      <span className="flex size-8 items-center justify-center rounded-full bg-accent-tint text-accent-ink">
         <Icon className="size-4" aria-hidden />
       </span>
       <span className="flex-1 text-left">{label}</span>
@@ -154,7 +154,7 @@ export function SimpleHome() {
                     {item.link && (
                       <Link
                         to={item.link}
-                        className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-pink-ink hover:underline"
+                        className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-accent-ink hover:underline"
                       >
                         {t("health.open")}
                         <SuiteIcon icon={ICONS.next} className="size-3.5" aria-hidden />

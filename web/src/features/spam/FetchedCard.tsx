@@ -65,7 +65,7 @@ export function FetchedCard({ verdicts, days }: { verdicts: FetchedVerdicts; day
             total={verdicts.total}
             label={t("spam.fetched.weCaught")}
             hint={t("spam.fetched.weCaughtHint")}
-            tone="bg-pink"
+            tone="bg-accent"
           />
           <Row
             count={verdicts.weLetThrough}

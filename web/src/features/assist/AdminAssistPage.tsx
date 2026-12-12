@@ -332,7 +332,7 @@ function UsageCard() {
               label={(entry) => (
                 <button
                   type="button"
-                  className="text-left font-semibold break-all hover:text-pink-ink hover:underline"
+                  className="text-left font-semibold break-all hover:text-accent-ink hover:underline"
                   onClick={() => setPerson(entry.login)}
                 >
                   {entry.login}

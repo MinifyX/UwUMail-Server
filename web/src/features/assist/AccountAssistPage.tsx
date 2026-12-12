@@ -476,7 +476,7 @@ function BackgroundCard({ view, webmail }: { view: AccountAssistView; webmail: b
           {webmail && (
             <a
               href="/mail"
-              className="inline-flex items-center gap-1 self-start font-semibold text-pink-ink hover:underline"
+              className="inline-flex items-center gap-1 self-start font-semibold text-accent-ink hover:underline"
             >
               <Icon icon={ICONS.openExternal} className="size-3.5" aria-hidden />
               {t("assist.background.openWebmail")}
@@ -618,7 +618,7 @@ function PrivacyCard() {
       <ul className="flex flex-col gap-2 text-[13px] text-muted">
         {(["server", "sent", "never", "limits"] as const).map((key) => (
           <li key={key} className="flex items-start gap-2">
-            <Icon icon={ICONS.securityCheck} className="mt-0.5 size-4 shrink-0 text-pink" aria-hidden />
+            <Icon icon={ICONS.securityCheck} className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
             {t(`assist.privacy.${key}`)}
           </li>
         ))}

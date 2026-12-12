@@ -1,9 +1,9 @@
-import type { ContrastSetting, MotionSetting, ThemeSetting } from "@uwusuite/design";
+import { ACCENTS, type Accent, type ContrastSetting, type MotionSetting, type ThemeSetting } from "@uwusuite/design";
 import { create } from "zustand";
 
 export type LanguageSetting = "system" | "de" | "en" | "fr" | "nl" | "ja" | "zh";
 export type Tone = "playful" | "neutral";
-export type { ContrastSetting, MotionSetting, ThemeSetting };
+export type { Accent, ContrastSetting, MotionSetting, ThemeSetting };
 
 export interface Prefs {
   language: LanguageSetting;
@@ -11,6 +11,7 @@ export interface Prefs {
   theme: ThemeSetting;
   contrast: ContrastSetting;
   motion: MotionSetting;
+  accent: Accent;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -19,6 +20,7 @@ export const DEFAULT_PREFS: Prefs = {
   theme: "system",
   contrast: "system",
   motion: "system",
+  accent: "pink",
 };
 
 const ALLOWED: { [K in keyof Prefs]: readonly Prefs[K][] } = {
@@ -27,6 +29,7 @@ const ALLOWED: { [K in keyof Prefs]: readonly Prefs[K][] } = {
   theme: ["system", "light", "dark"],
   contrast: ["system", "normal", "high"],
   motion: ["system", "on", "off"],
+  accent: ACCENTS,
 };
 
 /** Also read by /boot.js (vite.config.ts) before the first paint. */
@@ -63,8 +66,8 @@ export const usePrefs = create<PrefsState>((set) => ({
     set((state) => {
       const next = { ...state, ...sanitize(prefs) };
       try {
-        const { language, tone, theme, contrast, motion } = next;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ language, tone, theme, contrast, motion }));
+        const { language, tone, theme, contrast, motion, accent } = next;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ language, tone, theme, contrast, motion, accent }));
       } catch {
         // Private windows may refuse storage; the preferences still apply for now.
       }

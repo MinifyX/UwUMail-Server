@@ -133,6 +133,7 @@
       "light": "浅色",
       "dark": "深色"
     },
+    "accent": "强调色",
     "contrast": {
       "label": "高对比度",
       "system": "跟随系统",

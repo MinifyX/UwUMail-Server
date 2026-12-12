@@ -23,7 +23,7 @@ const LEVELS: Record<LineLevel, { icon: LucideIcon; className: string }> = {
 export function SubHeading({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return (
     <h3 className="flex items-center gap-2 text-sm font-bold">
-      <Icon className="size-4 text-pink-ink" aria-hidden />
+      <Icon className="size-4 text-accent-ink" aria-hidden />
       {children}
     </h3>
   );
@@ -77,7 +77,7 @@ export function CheckedAt({ check }: { check: { checkedAt: number } }) {
 export function Checking() {
   const { t } = useT();
   return (
-    <p className="flex items-center gap-2.5 rounded-control bg-pink-tint/60 px-3 py-2.5 text-[13px] text-pink-ink">
+    <p className="flex items-center gap-2.5 rounded-control bg-accent-tint/60 px-3 py-2.5 text-[13px] text-accent-ink">
       <span
         className="size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent"
         aria-hidden
@@ -244,7 +244,7 @@ export function TestMailPanel({ login, explain }: { login: string; explain: bool
           ) : slow ? (
             <Result ok={false}>
               {t("setup.testMail.slow")}{" "}
-              <Link to="/admin/queue" className="font-semibold text-pink-ink underline-offset-2 hover:underline">
+              <Link to="/admin/queue" className="font-semibold text-accent-ink underline-offset-2 hover:underline">
                 {t("nav.queue")}
               </Link>
             </Result>

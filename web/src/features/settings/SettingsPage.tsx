@@ -387,7 +387,7 @@ export function SettingsPage({ tab = "general" }: { tab?: SettingsTab }) {
 
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-control bg-canvas px-3 py-2 text-[13px] text-muted">
             {t("settings.spamHint")}
-            <Link to="/admin/spam" className="font-semibold text-pink-ink hover:underline">
+            <Link to="/admin/spam" className="font-semibold text-accent-ink hover:underline">
               {t("settings.spamLink")}
             </Link>
           </p>
@@ -485,7 +485,7 @@ export function SettingsPage({ tab = "general" }: { tab?: SettingsTab }) {
                       id={id}
                       rows={3}
                       disabled={form.locked("smtp.trusted_relays")}
-                      className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-pink focus:shadow-focus focus:outline-none disabled:opacity-60"
+                      className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
                       value={((form.value("smtp.trusted_relays") as string[] | null) ?? []).join("\n")}
                       onChange={(event) =>
                         form.set(
@@ -636,7 +636,7 @@ function NewsFields({ form }: { form: Form }) {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-pink focus:shadow-focus focus:outline-none disabled:opacity-60"
+            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
             value={((form.value("news.allowlist") as string[] | null) ?? []).join("\n")}
             onChange={(event) =>
               form.set(
@@ -680,7 +680,7 @@ function ParcelLookupFields({ form }: { form: Form }) {
               <span key={name}>
                 {index > 0 && " · "}
                 <a
-                  className="font-semibold text-pink-ink underline"
+                  className="font-semibold text-accent-ink underline"
                   href={url}
                   target="_blank"
                   rel="noreferrer noopener"
@@ -889,7 +889,7 @@ export function SpamFields({ form }: { form: Form }) {
                 id={id}
                 rows={2}
                 disabled={form.locked("spam.traps")}
-                className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-pink focus:shadow-focus focus:outline-none disabled:opacity-60"
+                className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
                 value={((form.value("spam.traps") as string[] | null) ?? []).join("\n")}
                 onChange={(event) =>
                   form.set(
@@ -956,9 +956,9 @@ export function DeliveryFields({
           it, direct or by relay. Without this line the page reads "Direct" and invites a change
           that would not do what it looks like. */}
       {throughGateway && !relayOnly && (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-control bg-pink-tint/50 px-3 py-2 text-[13px]">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-control bg-accent-tint/50 px-3 py-2 text-[13px]">
           {t("settings.delivery.gatewayNote")}
-          <Link to="/admin/settings/vpn" className="font-semibold text-pink-ink hover:underline">
+          <Link to="/admin/settings/vpn" className="font-semibold text-accent-ink hover:underline">
             {t("settings.delivery.gatewayLink")}
           </Link>
         </p>

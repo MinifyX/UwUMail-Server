@@ -86,7 +86,7 @@ function Finding({ finding }: { finding: HealthFinding }) {
       {finding.link && finding.level !== "ok" && (
         <Link
           to={finding.link}
-          className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-pink-ink hover:underline"
+          className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-accent-ink hover:underline"
         >
           {t("health.open")}
           <SuiteIcon icon={ICONS.next} className="size-3.5" aria-hidden />

@@ -185,7 +185,7 @@ export function OAuthConsentPage({ session }: { session: Session }) {
                 const Icon = SCOPE_ICONS[scope];
                 return (
                   <li key={scope} className="flex items-start gap-3 border-b border-hairline py-2.5 last:border-b-0">
-                    <Icon className="mt-0.5 size-4 shrink-0 text-pink-ink" aria-hidden />
+                    <Icon className="mt-0.5 size-4 shrink-0 text-accent-ink" aria-hidden />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-semibold">{t(`oauth.scopes.${scope}.title`)}</span>
                       <span className="block text-[12px] text-muted">{t(`oauth.scopes.${scope}.hint`)}</span>
@@ -227,7 +227,7 @@ export function OAuthConsentPage({ session }: { session: Session }) {
         <p className="mt-4 text-center text-[13px] text-muted">
           <button
             type="button"
-            className="rounded-full font-semibold text-pink-ink hover:underline disabled:opacity-60"
+            className="rounded-full font-semibold text-accent-ink hover:underline disabled:opacity-60"
             disabled={switchAccount.isPending || decide.isPending}
             onClick={() => switchAccount.mutate()}
           >

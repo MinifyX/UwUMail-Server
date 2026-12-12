@@ -3,15 +3,15 @@ import { useT } from "@/i18n";
 import type { MoveMailboxState, MoveState } from "@/lib/api";
 
 const MOVE_STYLES: Record<MoveState, string> = {
-  active: "bg-pink-tint text-pink-ink",
+  active: "bg-accent-tint text-accent-ink",
   paused: "bg-warning-tint text-warning-ink",
-  finishing: "bg-pink-tint text-pink-ink",
+  finishing: "bg-accent-tint text-accent-ink",
   done: "bg-success-tint text-success-ink",
 };
 
 const MAILBOX_STYLES: Record<MoveMailboxState, string> = {
   queued: "border border-line text-muted",
-  running: "bg-pink-tint text-pink-ink",
+  running: "bg-accent-tint text-accent-ink",
   paused: "bg-warning-tint text-warning-ink",
   synced: "bg-success-tint text-success-ink",
   done: "bg-success-tint text-success-ink",

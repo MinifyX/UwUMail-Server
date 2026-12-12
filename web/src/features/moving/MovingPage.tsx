@@ -32,7 +32,7 @@ function ProviderHint({ address }: { address: string }) {
   const provider = providerOf(address);
   if (!provider) return null;
   return (
-    <p className="rounded-control bg-pink-tint px-3 py-2 text-[13px] text-pink-ink">{t(`moving.hints.${provider}`)}</p>
+    <p className="rounded-control bg-accent-tint px-3 py-2 text-[13px] text-accent-ink">{t(`moving.hints.${provider}`)}</p>
   );
 }
 
@@ -151,7 +151,7 @@ function StartCard({ view }: { view: MovingView }) {
         ) : (
           <button
             type="button"
-            className="self-start text-[13px] font-semibold text-pink-ink hover:underline"
+            className="self-start text-[13px] font-semibold text-accent-ink hover:underline"
             onClick={() => setManual(true)}
           >
             {t("moving.form.manual")}
@@ -200,7 +200,7 @@ function StateLine({ job }: { job: MoveJob }) {
     );
   }
   return (
-    <p className="text-[13px] text-pink-ink">
+    <p className="text-[13px] text-accent-ink">
       {job.state === "running" ? t("moving.job.running") : t("moving.job.queued")}
     </p>
   );
@@ -366,7 +366,7 @@ export function MovingPage() {
             <Icon icon={ICONS.calendar} className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
               {t("moving.about.calendars")}{" "}
-              <Link to="/account/calendars" className="font-semibold text-pink-ink hover:underline">
+              <Link to="/account/calendars" className="font-semibold text-accent-ink hover:underline">
                 {t("moving.about.calendarsLink")}
               </Link>
             </span>

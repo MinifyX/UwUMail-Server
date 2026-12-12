@@ -125,7 +125,7 @@ export function LogsPage() {
                 </span>
                 <span className="min-w-0 break-words">
                   {line.source === "gateway" && (
-                    <span className="mr-2 rounded bg-pink-tint px-1.5 py-px font-sans text-[11px] font-semibold text-pink-ink">
+                    <span className="mr-2 rounded bg-accent-tint px-1.5 py-px font-sans text-[11px] font-semibold text-accent-ink">
                       {t("logs.gateway")}
                     </span>
                   )}

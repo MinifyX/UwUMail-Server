@@ -55,7 +55,7 @@ const TONES: Record<Tone, { icon: LucideIcon; className: string }> = {
   good: { icon: ICONS.success, className: "bg-success-tint text-success-ink" },
   trouble: { icon: ICONS.warning, className: "bg-warning-tint text-warning-ink" },
   neutral: { icon: ICONS.help, className: "bg-elevated text-muted" },
-  busy: { icon: ICONS.loading, className: "bg-pink-tint text-pink-ink" },
+  busy: { icon: ICONS.loading, className: "bg-accent-tint text-accent-ink" },
 };
 
 function State({ tone, children }: { tone: Tone; children: ReactNode }) {
@@ -69,7 +69,7 @@ function State({ tone, children }: { tone: Tone; children: ReactNode }) {
 }
 
 const textareaClass =
-  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-pink focus:shadow-focus focus:outline-none";
+  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-accent focus:shadow-focus focus:outline-none";
 
 /** Where the portal can say where a provider hides the key; the rest get the general hint. */
 const KEY_HINTS = new Set(["nordvpn", "mullvad", "protonvpn", "surfshark", "ivpn", "airvpn", "windscribe"]);
@@ -654,7 +654,7 @@ function VpnCard({ view }: { view: VpnView }) {
         )}
         <button
           type="button"
-          className="self-start text-[13px] font-semibold text-pink-ink hover:underline"
+          className="self-start text-[13px] font-semibold text-accent-ink hover:underline"
           onClick={() => setAdvanced((current) => !current)}
         >
           {advanced ? t("vpn.form.lessOptions") : t("vpn.form.moreOptions")}

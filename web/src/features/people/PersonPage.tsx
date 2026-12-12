@@ -65,7 +65,7 @@ function Banner({
     <div
       className={cx(
         "flex flex-wrap items-center justify-between gap-3 rounded-card px-4 py-3 text-sm font-medium",
-        tone === "pink" && "bg-pink-tint text-pink-ink",
+        tone === "pink" && "bg-accent-tint text-accent-ink",
         tone === "warning" && "bg-warning-tint text-warning-ink",
         tone === "danger" && "bg-danger-tint text-danger-ink",
       )}
@@ -755,7 +755,7 @@ function SecurityInfo({ person, isMe }: { person: Person; isMe: boolean }) {
           </div>
         )}
         {isMe && (
-          <Link to="/account/security" className="self-start text-[13px] font-semibold text-pink-ink hover:underline">
+          <Link to="/account/security" className="self-start text-[13px] font-semibold text-accent-ink hover:underline">
             {t("people.security.yours")}
           </Link>
         )}

@@ -460,7 +460,7 @@ function RemoteDialog({ view, onClose, footerSlot }: Props & { view: CalendarsVi
           ) : (
             <button
               type="button"
-              className="self-start text-[13px] font-semibold text-pink-ink hover:underline"
+              className="self-start text-[13px] font-semibold text-accent-ink hover:underline"
               onClick={() => setShowServer(true)}
             >
               {t("calendars.remote.showServer")}

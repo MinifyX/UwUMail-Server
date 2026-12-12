@@ -28,7 +28,7 @@ function Step({ number, title, children }: { number: number; title: string; chil
     <Card
       title={
         <span className="flex items-center gap-2">
-          <span className="inline-flex size-6 items-center justify-center rounded-full bg-pink-tint text-[12px] font-bold text-pink-ink">
+          <span className="inline-flex size-6 items-center justify-center rounded-full bg-accent-tint text-[12px] font-bold text-accent-ink">
             {number}
           </span>
           {title}
@@ -155,7 +155,7 @@ export function NewMovePage() {
     <div className="flex flex-col gap-5">
       <Link
         to={movesPath}
-        className="inline-flex items-center gap-1.5 self-start text-[13px] font-semibold text-pink-ink"
+        className="inline-flex items-center gap-1.5 self-start text-[13px] font-semibold text-accent-ink"
       >
         <Icon icon={ICONS.back} className="size-4" aria-hidden />
         {t("moves.wizard.back")}

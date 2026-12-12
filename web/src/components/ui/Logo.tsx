@@ -35,7 +35,7 @@ export function LogoSymbol({ className, title, mood, hop = 0, mascot: override }
       <Icon
         icon={ICONS.mail}
         key={hop}
-        className={cx("text-pink", hop > 0 && "nyu-logo-hop origin-bottom", className)}
+        className={cx("text-accent", hop > 0 && "nyu-logo-hop origin-bottom", className)}
         strokeWidth={2.2}
         role={title ? "img" : undefined}
         aria-label={title}

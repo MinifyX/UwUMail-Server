@@ -70,7 +70,7 @@ function DnsCard({ domain }: { domain: DomainDetail }) {
             <CloudflarePanel domain={domain.name} report={report} explain={!pro} />
           </>
         ) : (
-          <p className="rounded-control bg-pink-tint px-3 py-2.5 text-[13px] text-pink-ink">
+          <p className="rounded-control bg-accent-tint px-3 py-2.5 text-[13px] text-accent-ink">
             {t("domains.detail.neverChecked")}
           </p>
         )}
@@ -154,8 +154,8 @@ function KeysCard({ domain }: { domain: DomainDetail }) {
           ))}
         </ul>
         {pending ? (
-          <div className="flex flex-col gap-2 rounded-control bg-pink-tint/60 p-3">
-            <p className="text-[13px] text-pink-ink">{t("domains.detail.rotateSteps")}</p>
+          <div className="flex flex-col gap-2 rounded-control bg-accent-tint/60 p-3">
+            <p className="text-[13px] text-accent-ink">{t("domains.detail.rotateSteps")}</p>
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="primary"
@@ -215,7 +215,7 @@ export function DomainPage({ name }: { name: string }) {
         {t("domains.detail.back")}
       </Link>
       <header className="flex flex-wrap items-center gap-4">
-        <span className="flex size-14 items-center justify-center rounded-full bg-pink-tint text-pink-ink">
+        <span className="flex size-14 items-center justify-center rounded-full bg-accent-tint text-accent-ink">
           <Icon icon={ICONS.website} className="size-7" aria-hidden />
         </span>
         <div className="min-w-0 flex-1">

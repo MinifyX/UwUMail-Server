@@ -110,7 +110,7 @@ function MetricsFields({ form }: { form: Form }) {
             rows={2}
             disabled={networksLocked}
             placeholder="192.0.2.0/24"
-            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-pink focus:shadow-focus focus:outline-none disabled:opacity-60"
+            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
             value={networks.join("\n")}
             onChange={(event) => form.set("metrics.allowed_networks", parseNetworks(event.target.value))}
           />

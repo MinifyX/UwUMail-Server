@@ -35,6 +35,8 @@ const PREFERENCES: &[(&str, &[&str])] = &[
     ("theme", &["system", "light", "dark"]),
     ("contrast", &["system", "normal", "high"]),
     ("motion", &["system", "on", "off"]),
+    // The accent colour of buttons, selection and focus (@uwusuite/design ACCENTS).
+    ("accent", &["pink", "violet", "blue", "teal", "graphite"]),
     ("mailConversations", &["on", "off"]),
     ("mailDensity", &["relaxed", "compact"]),
     ("mailRemoteImages", &["ask", "always"]),

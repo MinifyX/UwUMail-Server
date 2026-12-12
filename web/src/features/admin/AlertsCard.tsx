@@ -65,7 +65,7 @@ function AlertRow({ alert }: { alert: AdminAlert }) {
   });
   const { text: sentence, hint } = text(alert);
   const resolved = alert.resolvedAt !== null;
-  const dot = resolved ? LEVELS.ok.dot : alert.level === "info" ? "bg-pink" : LEVELS[LEVEL_OF[alert.level]].dot;
+  const dot = resolved ? LEVELS.ok.dot : alert.level === "info" ? "bg-accent" : LEVELS[LEVEL_OF[alert.level]].dot;
   return (
     <li className="flex flex-wrap items-start gap-3 border-b border-hairline py-3 last:border-b-0">
       <span className={cx("mt-1.5 size-2.5 shrink-0 rounded-full", dot)} aria-hidden />
@@ -84,7 +84,7 @@ function AlertRow({ alert }: { alert: AdminAlert }) {
         {!resolved && alert.link && (
           <Link
             to={alert.link}
-            className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-pink-ink hover:underline"
+            className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-accent-ink hover:underline"
           >
             {t("health.open")}
             <Icon icon={ICONS.next} className="size-3.5" aria-hidden />
@@ -134,7 +134,7 @@ export function AlertsCard() {
     <Card
       title={
         <span className="flex items-center gap-2">
-          <Icon icon={ICONS.reminder} className="size-4 text-pink-ink" aria-hidden />
+          <Icon icon={ICONS.reminder} className="size-4 text-accent-ink" aria-hidden />
           {t("alerts.title")}
         </span>
       }

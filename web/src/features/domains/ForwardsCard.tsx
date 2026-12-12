@@ -6,7 +6,7 @@ import { useErrorText } from "@/lib/errors";
 import { useRemoveForwardAddress, useSetForwardAddress } from "./queries";
 
 const textareaClass =
-  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] text-ink placeholder:text-faint focus:border-pink focus:shadow-focus focus:outline-none disabled:opacity-60";
+  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] text-ink placeholder:text-faint focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60";
 
 /** Addresses without a mailbox that pass their mail on, here or to other servers. */
 export function ForwardsCard({ domain }: { domain: DomainDetail }) {

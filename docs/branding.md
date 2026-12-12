@@ -37,8 +37,8 @@ The logo is only set in the portal. It is kept in the database, so it is part of
 
 ### How it works
 
-- `GET /branding.css` is a stylesheet with the accent tokens (`--uwu-pink`, `--uwu-pink-solid`,
-  `--uwu-pink-ink`, `--uwu-pink-tint`, …) for `html:root` and `html:root[data-theme="dark"]`.
+- `GET /branding.css` is a stylesheet with the accent tokens (`--uwu-accent`, `--uwu-accent-solid`,
+  `--uwu-accent-ink`, `--uwu-accent-tint`, …) for `html:root` and `html:root[data-theme="dark"]`.
   The portal and the webmail both link it, so they always change together.
 - `GET /branding/logo` hands out the logo. It is checked by its content when uploaded, and served
   with `Content-Security-Policy: sandbox` and `nosniff`, so an SVG cannot run scripts even when

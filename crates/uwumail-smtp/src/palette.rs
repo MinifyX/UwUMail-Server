@@ -1,6 +1,6 @@
 //! The colours of a brand, worked out from one accent colour.
 //!
-//! The portal and the webmail share their design tokens (`--uwu-pink`, `--uwu-pink-solid`, …). An
+//! The portal and the webmail share their design tokens (`--uwu-accent`, `--uwu-accent-solid`, …). An
 //! admin picks one colour; this derives the rest for the light and the dark theme in OKLCH, where
 //! "lighter" and "darker" look the way they sound, and moves each until its text is readable
 //! (WCAG contrast 4.5:1 for buttons and links). Without a chosen colour nothing is overridden and
@@ -141,13 +141,13 @@ pub fn palette(accent: Rgb) -> Palette {
     let solid = readable_behind(at(lightness.min(0.62), chroma), WHITE, -0.01);
     let solid_lch = oklch(solid);
     let light: Tokens = vec![
-        ("--uwu-pink", accent.hex()),
-        ("--uwu-pink-solid", solid.hex()),
-        ("--uwu-pink-solid-hover", rgb(Oklch(solid_lch.0 - 0.06, solid_lch.1, hue)).hex()),
-        ("--uwu-on-pink", "#ffffff".into()),
-        ("--uwu-pink-ink", readable_behind(at(lightness.min(0.5), chroma), rgb(at(0.95, 0.03)), -0.01).hex()),
-        ("--uwu-pink-tint", rgb(at(0.95, chroma.min(0.035))).hex()),
-        ("--uwu-pink-tint-strong", rgb(at(0.91, chroma.min(0.06))).hex()),
+        ("--uwu-accent", accent.hex()),
+        ("--uwu-accent-solid", solid.hex()),
+        ("--uwu-accent-solid-hover", rgb(Oklch(solid_lch.0 - 0.06, solid_lch.1, hue)).hex()),
+        ("--uwu-on-accent", "#ffffff".into()),
+        ("--uwu-accent-ink", readable_behind(at(lightness.min(0.5), chroma), rgb(at(0.95, 0.03)), -0.01).hex()),
+        ("--uwu-accent-tint", rgb(at(0.95, chroma.min(0.035))).hex()),
+        ("--uwu-accent-tint-strong", rgb(at(0.91, chroma.min(0.06))).hex()),
         ("--uwu-account-pink", accent.hex()),
         ("--uwu-focus", format!("0 0 0 3px rgb({} / 0.35)", accent.rgb_triplet())),
         ("--uwu-toast-accent", dark_accent.hex()),
@@ -155,13 +155,13 @@ pub fn palette(accent: Rgb) -> Palette {
 
     let dark_lch = oklch(dark_accent);
     let dark: Tokens = vec![
-        ("--uwu-pink", dark_accent.hex()),
-        ("--uwu-pink-solid", dark_accent.hex()),
-        ("--uwu-pink-solid-hover", rgb(Oklch(dark_lch.0 + 0.05, dark_lch.1, hue)).hex()),
-        ("--uwu-on-pink", INK.hex()),
-        ("--uwu-pink-ink", readable_behind(at(lightness.max(0.82), chroma), DARK_SURFACE, 0.01).hex()),
-        ("--uwu-pink-tint", rgb(at(0.28, chroma.min(0.05))).hex()),
-        ("--uwu-pink-tint-strong", rgb(at(0.33, chroma.min(0.065))).hex()),
+        ("--uwu-accent", dark_accent.hex()),
+        ("--uwu-accent-solid", dark_accent.hex()),
+        ("--uwu-accent-solid-hover", rgb(Oklch(dark_lch.0 + 0.05, dark_lch.1, hue)).hex()),
+        ("--uwu-on-accent", INK.hex()),
+        ("--uwu-accent-ink", readable_behind(at(lightness.max(0.82), chroma), DARK_SURFACE, 0.01).hex()),
+        ("--uwu-accent-tint", rgb(at(0.28, chroma.min(0.05))).hex()),
+        ("--uwu-accent-tint-strong", rgb(at(0.33, chroma.min(0.065))).hex()),
         ("--uwu-focus", format!("0 0 0 3px rgb({} / 0.4)", dark_accent.rgb_triplet())),
     ];
     Palette { light, dark }
@@ -215,13 +215,13 @@ mod tests {
         // Light, dark, saturated and grey accents alike.
         for hex in ["#ff4d8d", "#ffee00", "#00ff00", "#0000ff", "#1c1420", "#f8f4f6", "#808080", "#0ea5e9"] {
             let p = palette(parse_hex(hex).unwrap());
-            let light_solid = token(&p.light, "--uwu-pink-solid");
+            let light_solid = token(&p.light, "--uwu-accent-solid");
             assert!(contrast(light_solid, WHITE) >= 4.5, "{hex}: light button");
-            let light_ink = token(&p.light, "--uwu-pink-ink");
+            let light_ink = token(&p.light, "--uwu-accent-ink");
             assert!(contrast(light_ink, WHITE) >= 4.5, "{hex}: light link");
-            let dark_solid = token(&p.dark, "--uwu-pink-solid");
+            let dark_solid = token(&p.dark, "--uwu-accent-solid");
             assert!(contrast(dark_solid, INK) >= 4.5, "{hex}: dark button");
-            let dark_ink = token(&p.dark, "--uwu-pink-ink");
+            let dark_ink = token(&p.dark, "--uwu-accent-ink");
             assert!(contrast(dark_ink, DARK_SURFACE) >= 4.5, "{hex}: dark link");
         }
     }
@@ -231,7 +231,7 @@ mod tests {
         let css = palette(parse_hex("#0ea5e9").unwrap()).css();
         assert!(css.starts_with("html:root {"));
         assert!(css.contains("html:root[data-theme=\"dark\"]"));
-        assert!(css.contains("--uwu-pink: #0ea5e9;"));
+        assert!(css.contains("--uwu-accent: #0ea5e9;"));
         assert!(css.contains("--uwu-toast-accent: #"));
     }
 }

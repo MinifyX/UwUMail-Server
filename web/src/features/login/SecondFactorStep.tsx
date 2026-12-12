@@ -126,7 +126,7 @@ export function SecondFactorStep({
             {challenge.recoveryCodes && (challenge.totp || challenge.passkey) && (
               <button
                 type="button"
-                className="rounded-full font-semibold text-pink-ink hover:underline"
+                className="rounded-full font-semibold text-accent-ink hover:underline"
                 onClick={() => {
                   setRecovery((value) => !value);
                   setCode("");

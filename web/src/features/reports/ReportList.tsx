@@ -29,7 +29,7 @@ function DmarcRowCard({ row }: { row: DmarcReportRow }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-[12px]">{row.sourceIp || "?"}</span>
         {row.ours && (
-          <span className="rounded-full bg-pink-tint px-2 text-[11px] font-semibold text-pink-ink">
+          <span className="rounded-full bg-accent-tint px-2 text-[11px] font-semibold text-accent-ink">
             {t("reports.ours")}
           </span>
         )}
@@ -175,7 +175,7 @@ export function ReportList({ domain }: { domain: string }) {
               <button
                 type="button"
                 onClick={() => setOpen(entry.id)}
-                className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-control border-b border-hairline px-2 py-2 text-left hover:bg-pink-tint/40"
+                className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-control border-b border-hairline px-2 py-2 text-left hover:bg-accent-tint/40"
               >
                 <span className="min-w-0 flex-1 text-[13px] font-semibold">{entry.organization}</span>
                 <span className="text-[12px] text-muted">{formatDate(entry.endAt, i18n.language)}</span>

@@ -13,7 +13,7 @@
     "dev:mock": "vite --mode mock",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . && uwu-lint",
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
@@ -47,5 +47,16 @@
     "typescript-eslint": "^8.72.2",
     "vite": "^8.3.3",
     "vitest": "^5.1.0"
+  },
+  "uwuLint": {
+    "ignore": [
+      "**/*.test.ts",
+      "**/*.test.tsx",
+      "src/dev/**",
+      "src/features/settings/BrandingPage.tsx",
+      "src/features/domains/BimiCard.tsx",
+      "src/features/moves/LinksCard.tsx",
+      "src/features/security/SecurityBits.tsx"
+    ]
   }
 }

@@ -216,7 +216,7 @@ function VacationForm({ vacation }: { vacation: VacationView }) {
             rows={6}
             maxLength={10_000}
             placeholder={t("mailbox.vacation.textPlaceholder")}
-            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 text-sm focus:border-pink focus:shadow-focus focus:outline-none"
+            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 text-sm focus:border-accent focus:shadow-focus focus:outline-none"
             value={text}
             onChange={(event) => setText(event.target.value)}
           />

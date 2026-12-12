@@ -143,7 +143,7 @@ function Tile({
   return (
     <Link
       to={to}
-      className="group flex items-center gap-3 rounded-[14px] border border-hairline bg-surface p-3.5 transition-colors hover:border-pink/40"
+      className="group flex items-center gap-3 rounded-[14px] border border-hairline bg-surface p-3.5 transition-colors hover:border-accent/40"
     >
       <span className={cx("flex size-9 shrink-0 items-center justify-center rounded-full", tones[tone])}>
         <Icon className="size-4" aria-hidden />
@@ -154,7 +154,7 @@ function Tile({
         </span>
         <span className="block text-[12px] leading-tight text-muted">{label}</span>
       </span>
-      <SuiteIcon icon={ICONS.next} className="size-4 text-faint group-hover:text-pink-ink" aria-hidden />
+      <SuiteIcon icon={ICONS.next} className="size-4 text-faint group-hover:text-accent-ink" aria-hidden />
     </Link>
   );
 }
@@ -307,7 +307,7 @@ function Overview({ view, settings }: { view: AdminSpamView; settings: SettingsV
           aside={
             <Link
               to={rulesLink(rulesPath, { sort: "hits", desc: true })}
-              className="text-[13px] font-semibold text-pink-ink hover:underline"
+              className="text-[13px] font-semibold text-accent-ink hover:underline"
             >
               {t("spam.overview.more")}
             </Link>
@@ -343,7 +343,7 @@ function Overview({ view, settings }: { view: AdminSpamView; settings: SettingsV
           <Card
             title={t("spam.overview.stateTitle")}
             aside={
-              <Link to={PATHS.settings} className="text-[13px] font-semibold text-pink-ink hover:underline">
+              <Link to={PATHS.settings} className="text-[13px] font-semibold text-accent-ink hover:underline">
                 {t("spam.overview.change")}
               </Link>
             }
@@ -369,7 +369,7 @@ function Overview({ view, settings }: { view: AdminSpamView; settings: SettingsV
           <Card
             title={t("spam.bayes.title")}
             aside={
-              <Link to={PATHS.learning} className="text-[13px] font-semibold text-pink-ink hover:underline">
+              <Link to={PATHS.learning} className="text-[13px] font-semibold text-accent-ink hover:underline">
                 {t("spam.overview.more")}
               </Link>
             }

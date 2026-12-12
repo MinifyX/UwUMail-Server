@@ -32,7 +32,7 @@ export function OAuthGrantRow({ grant, onRevoke }: { grant: OAuthGrantInfo; onRe
             .map((scope) => (
               <span
                 key={scope}
-                className="rounded-full bg-pink-tint px-2 text-[11px] leading-5 font-semibold text-pink-ink"
+                className="rounded-full bg-accent-tint px-2 text-[11px] leading-5 font-semibold text-accent-ink"
               >
                 {t(`security.appPasswords.scopeShort.${scope}`)}
               </span>

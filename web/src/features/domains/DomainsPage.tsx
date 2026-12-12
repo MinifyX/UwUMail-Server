@@ -143,11 +143,11 @@ export function DomainsPage() {
                 className={
                   pro
                     ? "flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-elevated"
-                    : "flex h-full flex-col gap-3 rounded-card border border-hairline bg-surface p-4 transition-colors hover:border-pink-tint-strong hover:bg-pink-tint/30"
+                    : "flex h-full flex-col gap-3 rounded-card border border-hairline bg-surface p-4 transition-colors hover:border-accent-tint-strong hover:bg-accent-tint/30"
                 }
               >
                 <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-pink-tint text-pink-ink">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-tint text-accent-ink">
                     <Icon icon={ICONS.website} className="size-[18px]" aria-hidden />
                   </span>
                   <span className="truncate font-semibold">{domain.name}</span>

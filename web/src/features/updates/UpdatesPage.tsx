@@ -77,13 +77,13 @@ function News({ view }: { view: UpdatesView }) {
           <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
             {release.name}
             {release.prerelease && (
-              <span className="rounded-full bg-pink-tint px-2 text-[11px] text-pink-ink">{t("updates.beta")}</span>
+              <span className="rounded-full bg-accent-tint px-2 text-[11px] text-accent-ink">{t("updates.beta")}</span>
             )}
             <a
               href={release.url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-[12px] font-normal text-pink-ink hover:underline"
+              className="inline-flex items-center gap-1 text-[12px] font-normal text-accent-ink hover:underline"
             >
               {t("updates.onGitHub")}
               <Icon icon={ICONS.openExternal} className="size-3" aria-hidden />
@@ -102,7 +102,7 @@ type RunControl = ReturnType<typeof useUpdateRun>;
 
 const STEP_TONE: Record<UpdateStep["state"], string> = {
   pending: "bg-canvas text-muted",
-  running: "bg-pink-tint text-pink-ink",
+  running: "bg-accent-tint text-accent-ink",
   done: "bg-success-tint text-success-ink",
   failed: "bg-danger-tint text-danger-ink",
   skipped: "bg-canvas text-muted",
