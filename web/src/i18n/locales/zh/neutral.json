@@ -3194,6 +3194,9 @@
     },
     "one": "更新",
     "restart": "重启",
+    "cancelRestart": "取消重启",
+    "restartIn": "{{time}} 后重启",
+    "restartAt": "将于 {{time}} 重启",
     "steps": {
       "gatewaySystem": "网关 VPS：系统更新",
       "gateway": "网关",
@@ -3201,7 +3204,9 @@
       "helper": "助手",
       "server": "UwUMail Server",
       "gatewayReboot": "重启网关 VPS",
-      "hostReboot": "重启这台机器"
+      "hostReboot": "重启这台机器",
+      "gatewayRebootCancel": "取消网关 VPS 的重启",
+      "hostRebootCancel": "取消这台机器的重启"
     },
     "stepStates": {
       "pending": "等待中",

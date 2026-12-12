@@ -3322,6 +3322,9 @@
     },
     "one": "Mettre à jour",
     "restart": "Redémarrer",
+    "cancelRestart": "Annuler le redémarrage",
+    "restartIn": "Redémarrage dans {{time}}",
+    "restartAt": "Redémarrage à {{time}}",
     "steps": {
       "gatewaySystem": "VPS de la passerelle : mises à jour système",
       "gateway": "Passerelle",
@@ -3329,7 +3332,9 @@
       "helper": "Assistant",
       "server": "UwUMail Server",
       "gatewayReboot": "Redémarrer le VPS de la passerelle",
-      "hostReboot": "Redémarrer cette machine"
+      "hostReboot": "Redémarrer cette machine",
+      "gatewayRebootCancel": "Annuler le redémarrage du VPS de la passerelle",
+      "hostRebootCancel": "Annuler le redémarrage de cette machine"
     },
     "stepStates": {
       "pending": "en attente",

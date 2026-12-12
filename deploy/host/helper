@@ -45,7 +45,7 @@ config="${UWUMAIL_HOST_CONFIG:-/etc/uwumail-host/host.conf}"
 machine_file="$bridge/machine.json"
 jobs_file="$bridge/jobs.jsonl"
 # What this helper is willing to do at all.
-verbs="os-update reboot uwumail-update helper-update vpn-apply vpn-stop vpn-remove"
+verbs="os-update reboot reboot-cancel uwumail-update helper-update vpn-apply vpn-stop vpn-remove"
 # Where a new UwUMail and a new helper come from. Fixed here, never taken from the server.
 releases="https://github.com/MinifyX/UwUMail-Server/releases/latest/download"
 # A job older than this was meant for a different day; the server asks again if it still wants it.
@@ -247,7 +247,7 @@ cmd_machine() {
 }
 
 helper_version() {
-  printf '%s' "${UWUMAIL_HOST_HELPER_VERSION:-6}"
+  printf '%s' "${UWUMAIL_HOST_HELPER_VERSION:-7}"
 }
 
 # ── the VPN for the pictures ──────────────────────────────────────────────────────────────────
@@ -635,6 +635,7 @@ run_job() {
     case "$verb" in
       os-update) do_os_update "$id" ;;
       reboot) do_reboot "$id" ;;
+      reboot-cancel) do_reboot_cancel "$id" ;;
       vpn-apply) do_vpn_apply "$id" ;;
       vpn-stop) do_vpn_stop "$id" ;;
       vpn-remove) do_vpn_remove "$id" ;;
@@ -688,13 +689,52 @@ do_reboot() {
   # In the foreground and with what it says kept: a restart that did not get scheduled used to
   # look done in the portal. Where logind did not take it, systemd itself gets a timer for it.
   if { said=$(shutdown -r +1 "UwUMail: update" 2>&1) && [ -e /run/systemd/shutdown/scheduled ]; } ||
-    said="$said"$'\n'$(systemd-run --quiet --on-active=1min systemctl start reboot.target 2>&1); then
+    said="$said"$'\n'$(systemctl reset-failed uwumail-reboot.timer uwumail-reboot.service >/dev/null 2>&1
+      systemd-run --quiet --unit=uwumail-reboot --on-active=1min systemctl start reboot.target 2>&1); then
+    note_reboot
     printf 'the machine restarts in a minute\n%s\n' "$said" | job_log "$id"
     job_state "$id" "done"
     say "restarting on request from the portal"
   else
     printf '%s\n' "$said" | job_log "$id"
     job_state "$id" failed "the machine did not take the restart"
+  fi
+}
+
+# When the restart is due, for the portal's countdown: what logind wrote down, or a minute from now
+# for the systemd timer. Written before the job is done, so the answer that says "done" carries it.
+note_reboot() {
+  local usec due
+  usec=$(sed -n 's/^USEC=\([0-9]\{1,18\}\)$/\1/p' /run/systemd/shutdown/scheduled 2>/dev/null | head -1)
+  if [ -n "$usec" ]; then due=$((10#$usec / 1000000)); else due=$(($(date +%s) + 60)); fi
+  jq -n --argjson at "$due" '{at: $at}' 2>/dev/null | safe_write "$bridge/reboot.json.tmp" &&
+    mv -fT "$bridge/reboot.json.tmp" "$bridge/reboot.json"
+}
+
+# Calls off a restart asked for from the portal: logind's, and the timer that stands in for it.
+do_reboot_cancel() {
+  local id="$1" said=""
+  # Only the restart this helper scheduled: logind's file belongs to root and names its message,
+  # so a restart an admin or unattended-upgrades planned is never called off from the portal.
+  local planned=/run/systemd/shutdown/scheduled
+  if [ -e "$planned" ]; then
+    if grep -qx 'MODE=reboot' "$planned" && grep -qxF 'WALL_MESSAGE=UwUMail: update' "$planned"; then
+      said=$(shutdown -c 2>&1)
+    else
+      printf 'the planned shutdown was not asked for from the portal\n' | job_log "$id"
+      job_state "$id" failed "this restart was not asked for here"
+      return 1
+    fi
+  fi
+  systemctl stop uwumail-reboot.timer >/dev/null 2>&1
+  if [ -e /run/systemd/shutdown/scheduled ] || systemctl is-active --quiet uwumail-reboot.timer; then
+    printf '%s\n' "$said" | job_log "$id"
+    job_state "$id" failed "the restart could not be called off"
+  else
+    rm -f -- "$bridge/reboot.json"
+    printf 'the restart is called off\n%s\n' "$said" | job_log "$id"
+    job_state "$id" "done"
+    say "restart called off on request from the portal"
   fi
 }
 

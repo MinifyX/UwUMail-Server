@@ -29,13 +29,15 @@ const REPORT: &str = "machine.json";
 const BANS: &str = "bans.jsonl";
 const TRUSTED: &str = "trusted";
 const JOBS: &str = "jobs.jsonl";
+/// Written by the helper when it scheduled a restart, removed when it called it off.
+const REBOOT: &str = "reboot.json";
 
 /// The most of a task's output, in bytes, that is passed on to the portal at once. JSON escaping can
 /// grow it sixfold (control characters), and the frame must stay under the tunnel's 64 KiB.
 const LOG_MAX: usize = 8 * 1024;
 /// The verbs the gateway will pass on. The helper checks them again -- it is the side with the
 /// rights -- but a word the gateway has never heard of never reaches a file at all.
-const VERBS: [&str; 3] = ["os-update", "reboot", "gateway-update"];
+const VERBS: [&str; 4] = ["os-update", "reboot", "reboot-cancel", "gateway-update"];
 
 /// Past this the report is too old to mean anything: the helper runs far more often, so an older
 /// file says its timer stopped rather than that all is well.
@@ -86,7 +88,16 @@ impl Machine {
             trusted: self.trusted(),
             checked_at: report.map(|report| report.written_at).unwrap_or_default(),
             job: self.job(),
+            reboot_at: self.reboot_at(),
         }
+    }
+
+    /// When the restart asked for is due, while it is still ahead. One from the past happened (or
+    /// never did), so there is nothing to count down to.
+    fn reboot_at(&self) -> Option<i64> {
+        let bytes = std::fs::read(self.dir.join(REBOOT)).ok()?;
+        let due: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        due["at"].as_i64().filter(|at| *at > unix_now())
     }
 
     /// Whether a helper is installed at all. Without one the portal keeps showing the commands.
@@ -464,6 +475,19 @@ mod tests {
         let stale = serde_json::json!({ "writtenAt": unix_now() - REPORT_STALE_SECS - 60, "system": { "updates": 1 } });
         std::fs::write(dir.path().join(REPORT), stale.to_string()).unwrap();
         assert!(machine.status(String::new()).system.is_none(), "a stopped helper must not look reassuring");
+    }
+
+    #[test]
+    fn a_restart_is_counted_down_only_while_it_is_ahead() {
+        let dir = tempfile::tempdir().unwrap();
+        let machine = Machine::new(dir.path());
+        assert_eq!(machine.status(String::new()).reboot_at, None);
+        let due = unix_now() + 60;
+        std::fs::write(dir.path().join(REBOOT), format!("{{\"at\":{due}}}")).unwrap();
+        assert_eq!(machine.status(String::new()).reboot_at, Some(due));
+        std::fs::write(dir.path().join(REBOOT), r#"{"at":1}"#).unwrap();
+        assert_eq!(machine.status(String::new()).reboot_at, None, "a restart from the past is over");
+        assert!(machine.ask("abc1", "reboot-cancel", None), "calling it off is a verb of its own");
     }
 
     #[test]

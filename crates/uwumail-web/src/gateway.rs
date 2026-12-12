@@ -65,6 +65,8 @@ pub struct GatewayMachine {
     pub checked_at: i64,
     /// The job the portal asked for last, while there is one.
     pub job: Option<GatewayJob>,
+    /// Unix time a restart asked for from the portal is due, while it is still ahead.
+    pub reboot_at: Option<i64>,
 }
 
 /// A job the gateway's machine is carrying out, or has.
@@ -122,7 +124,7 @@ pub trait GatewayBackend: Send + Sync + 'static {
     fn pair<'a>(&'a self, code: &'a str) -> GatewayFuture<'a>;
     /// Disconnects and forgets the gateway; mail leaves from this server again.
     fn forget(&self) -> GatewayFuture<'_>;
-    /// Asks the gateway's machine for `os-update`, `reboot` or `gateway-update`; the version is
+    /// Asks the gateway's machine for `os-update`, `reboot`, `reboot-cancel` or `gateway-update`; the version is
     /// only for the last one. Returns the id of the job, to follow it with [`GatewayBackend::view`].
     ///
     /// Fails when the tunnel is down or the gateway is too old to listen. It has to: an ask that

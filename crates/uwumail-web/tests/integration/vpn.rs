@@ -28,6 +28,8 @@ pub(crate) struct FakeHost {
     pub(crate) options: Mutex<Vec<String>>,
     /// State and error of the job asked for last, once the test let the helper answer.
     pub(crate) job: Mutex<Option<(&'static str, &'static str)>>,
+    /// When the restart the helper scheduled is due.
+    pub(crate) reboot_at: Mutex<Option<i64>>,
 }
 
 impl HostBackend for FakeHost {
@@ -45,7 +47,15 @@ impl HostBackend for FakeHost {
             error: error.into(),
             at: 0,
         });
-        HostView { available: true, machine: Some(machine), job, log: "the job's log".into(), ..HostView::default() }
+        let reboot_at = *self.reboot_at.lock().unwrap();
+        HostView {
+            available: true,
+            machine: Some(machine),
+            job,
+            log: "the job's log".into(),
+            reboot_at,
+            ..HostView::default()
+        }
     }
 
     fn ask<'a>(&'a self, verb: &'a str, options: &'a [(&'static str, &'a str)]) -> HostFuture<'a> {
@@ -140,6 +150,7 @@ pub(crate) fn portal_on(store: Store, verbs: &[&str]) -> (Router, Arc<FakeHost>)
         asked: Mutex::default(),
         options: Mutex::default(),
         job: Mutex::default(),
+        reboot_at: Mutex::default(),
     });
     web.set_host(host.clone());
     (web.router(), host)

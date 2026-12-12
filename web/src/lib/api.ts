@@ -618,6 +618,8 @@ export interface HostView {
   machine: HostMachine | null;
   job: { id: string; state: string; error: string; at: number } | null;
   log: string;
+  /** Unix time a restart asked for from here is due, while it is still ahead (helper 7). */
+  rebootAt?: number | null;
   command: string;
 }
 
@@ -833,7 +835,15 @@ export interface UpdateSettings {
 
 /** In the order a run takes them. Restarts are never part of "everything". */
 export type UpdateStepKind =
-  "gatewaySystem" | "gateway" | "hostSystem" | "helper" | "server" | "gatewayReboot" | "hostReboot";
+  | "gatewaySystem"
+  | "gateway"
+  | "hostSystem"
+  | "helper"
+  | "server"
+  | "gatewayReboot"
+  | "hostReboot"
+  | "gatewayRebootCancel"
+  | "hostRebootCancel";
 
 export interface UpdateStep {
   kind: UpdateStepKind;
@@ -2191,6 +2201,8 @@ export interface GatewayMachine {
   checkedAt: number;
   /** What the portal last asked this machine for, while there is something. */
   job: GatewayJob | null;
+  /** Unix time a restart asked for from here is due, while it is still ahead. */
+  rebootAt?: number | null;
 }
 
 export interface GatewayJob {

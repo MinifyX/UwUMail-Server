@@ -36,11 +36,17 @@ pub enum StepKind {
     Server,
     GatewayReboot,
     HostReboot,
+    /// Calls off a restart that was asked for and has not happened yet.
+    GatewayRebootCancel,
+    HostRebootCancel,
 }
 
 impl StepKind {
     fn on_gateway(self) -> bool {
-        matches!(self, StepKind::GatewaySystem | StepKind::Gateway | StepKind::GatewayReboot)
+        matches!(
+            self,
+            StepKind::GatewaySystem | StepKind::Gateway | StepKind::GatewayReboot | StepKind::GatewayRebootCancel
+        )
     }
 
     /// The helper's word for it.
@@ -48,6 +54,7 @@ impl StepKind {
         match self {
             StepKind::GatewaySystem | StepKind::HostSystem => "os-update",
             StepKind::GatewayReboot | StepKind::HostReboot => "reboot",
+            StepKind::GatewayRebootCancel | StepKind::HostRebootCancel => "reboot-cancel",
             StepKind::Gateway => "gateway-update",
             StepKind::Helper => "helper-update",
             StepKind::Server => "uwumail-update",
@@ -179,6 +186,12 @@ impl Web {
 
         add(StepKind::GatewayReboot, system.is_some(), false);
         add(StepKind::HostReboot, can("reboot"), false);
+        // Only while a restart is ahead; the gateway's status may be a little old, so look again.
+        let ahead = |at: Option<i64>| at.is_some_and(|at| at > unix_now());
+        let gateway_due = gateway.as_ref().and_then(|view| view.machine.as_ref()).and_then(|machine| machine.reboot_at);
+        add(StepKind::GatewayRebootCancel, system.is_some() && ahead(gateway_due), false);
+        let host_due = self.host().and_then(|host| host.view().reboot_at);
+        add(StepKind::HostRebootCancel, can("reboot-cancel") && ahead(host_due), false);
         (plan, possible)
     }
 

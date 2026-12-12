@@ -3266,6 +3266,9 @@
     },
     "one": "Bijwerken",
     "restart": "Opnieuw starten",
+    "cancelRestart": "Herstart annuleren",
+    "restartIn": "Herstart over {{time}}",
+    "restartAt": "Herstart om {{time}}",
     "steps": {
       "gatewaySystem": "Gateway-VPS: systeemupdates",
       "gateway": "Gateway",
@@ -3273,7 +3276,9 @@
       "helper": "Helper",
       "server": "UwUMail Server",
       "gatewayReboot": "Gateway-VPS opnieuw starten",
-      "hostReboot": "Deze machine opnieuw starten"
+      "hostReboot": "Deze machine opnieuw starten",
+      "gatewayRebootCancel": "Herstart van de gateway-VPS annuleren",
+      "hostRebootCancel": "Herstart van deze machine annuleren"
     },
     "stepStates": {
       "pending": "wacht",

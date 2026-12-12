@@ -136,6 +136,8 @@ fn machine_view(status: uwumail_tunnel::proto::GatewayStatus) -> uwumail_web::ga
             at: job.at,
             log: job.log,
         }),
+        // The gateway is trusted less than the helper: only a time within the next day gets through.
+        reboot_at: status.reboot_at.filter(|at| (unix_now() + 1..=unix_now() + 86_400).contains(at)),
     }
 }
 

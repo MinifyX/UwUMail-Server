@@ -91,6 +91,10 @@ fail2ban-client() {
   cmd_machine
   check "gateway: machine.json is not chmodded through a symlink" canary_intact
 
+  new_canary
+  note_reboot
+  check "gateway: the restart's time is not written through a symlink" canary_intact
+
   # After a boot the report is asked for at once instead of up to two hours later.
   systemctl() { printf '%s\n' "$*" >>"$work/systemctl"; }
   rm -f -- "$report_file"; printf "{}" >"$report_file"; touch -d @1 "$report_file"
@@ -212,7 +216,7 @@ fail2ban-client() {
 
   vpn_status() { printf '{"configured":true,"provider":"nordvpn","type":"wireguard","state":"running","health":"healthy","always":true}'; }
   refresh_vpn_status
-  vpn_written() { [ "$(jq -r '.vpn.provider + " " + (.verbs | join(","))' "$machine_file")" = "nordvpn os-update,reboot,uwumail-update,helper-update,vpn-apply,vpn-stop,vpn-remove" ] && made_as_before "$machine_file"; }
+  vpn_written() { [ "$(jq -r '.vpn.provider + " " + (.verbs | join(","))' "$machine_file")" = "nordvpn os-update,reboot,reboot-cancel,uwumail-update,helper-update,vpn-apply,vpn-stop,vpn-remove" ] && made_as_before "$machine_file"; }
   check "host: the VPN's state is written into machine.json without asking apt" vpn_written
 
   COMPOSE_DIR="$work/compose"
@@ -288,6 +292,16 @@ fail2ban-client() {
   new_canary
   refresh_vpn_status
   check "host: the VPN's state is not written through a symlink" canary_intact
+
+  new_canary
+  note_reboot
+  check "host: the restart's time is not written through a symlink" canary_intact
+  shutdown() { :; }
+  systemctl() { return 1; }
+  rm -f -- "$bridge/reboot.json"; printf '{"at":1}' >"$bridge/reboot.json"
+  run_job ijkl reboot-cancel
+  check "host: calling the restart off takes its time away" test ! -e "$bridge/reboot.json"
+  unset -f shutdown systemctl
 
   do_reboot() {
     printf 'first\n' | job_log "$1"
