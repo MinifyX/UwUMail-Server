@@ -136,6 +136,7 @@ fn machine_view(status: uwumail_tunnel::proto::GatewayStatus) -> uwumail_web::ga
             at: job.at,
             log: job.log,
         }),
+        reboot_at: status.reboot_at,
     }
 }
 

@@ -3194,6 +3194,9 @@
     },
     "one": "更新",
     "restart": "再起動",
+    "cancelRestart": "再起動を取り消す",
+    "restartIn": "{{time}} 後に再起動",
+    "restartAt": "{{time}} に再起動",
     "steps": {
       "gatewaySystem": "ゲートウェイ VPS：システム更新",
       "gateway": "ゲートウェイ",
@@ -3201,7 +3204,9 @@
       "helper": "ヘルパー",
       "server": "UwUMail Server",
       "gatewayReboot": "ゲートウェイ VPS を再起動",
-      "hostReboot": "このマシンを再起動"
+      "hostReboot": "このマシンを再起動",
+      "gatewayRebootCancel": "ゲートウェイ VPS の再起動を取り消す",
+      "hostRebootCancel": "このマシンの再起動を取り消す"
     },
     "stepStates": {
       "pending": "待機中",

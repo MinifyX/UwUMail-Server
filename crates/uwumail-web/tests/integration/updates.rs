@@ -93,6 +93,40 @@ async fn a_run_takes_the_steps_in_order_and_stops_where_one_fails() {
 }
 
 #[tokio::test]
+async fn a_restart_can_be_called_off_while_it_is_ahead() {
+    let (app, host, _dir) = portal(&["os-update", "reboot", "reboot-cancel"]).await;
+    let auth = login(&app).await;
+    let path = "/api/admin/updates";
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+
+    // Nothing to call off yet, and a helper that cannot is never offered it.
+    let (_, view) = call(&app, "GET", path, None, &auth).await;
+    assert!(!view["possible"].as_array().unwrap().contains(&json!("hostRebootCancel")));
+
+    *host.reboot_at.lock().unwrap() = Some(now + 50);
+    let (_, view) = call(&app, "GET", path, None, &auth).await;
+    assert_eq!(view["host"]["rebootAt"], now + 50, "the portal counts down to it");
+    assert!(view["possible"].as_array().unwrap().contains(&json!("hostRebootCancel")));
+    assert!(!view["plan"].as_array().unwrap().contains(&json!("hostRebootCancel")), "never part of everything");
+
+    let body = json!({ "steps": ["hostRebootCancel"] });
+    let (_, view) = call(&app, "POST", "/api/admin/updates/run", Some(body), &auth).await;
+    assert_eq!(states(&view), [("hostRebootCancel", "running")]);
+    assert_eq!(host.asked.lock().unwrap().as_slice(), ["reboot-cancel"]);
+    *host.job.lock().unwrap() = Some(("done", ""));
+    *host.reboot_at.lock().unwrap() = None;
+    let (_, view) = call(&app, "GET", path, None, &auth).await;
+    assert!(view["run"]["finishedAt"].is_i64());
+    assert!(view["host"]["rebootAt"].is_null());
+
+    // Once the time has passed there is nothing left to call off.
+    *host.reboot_at.lock().unwrap() = Some(now - 5);
+    let body = json!({ "steps": ["hostRebootCancel"] });
+    let (status, _) = call(&app, "POST", "/api/admin/updates/run", Some(body), &auth).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
 async fn a_new_process_takes_the_run_over_and_a_silent_step_times_out() {
     let verbs = ["os-update", "reboot", "uwumail-update", "helper-update"];
     let (app, _host, dir) = portal(&verbs).await;

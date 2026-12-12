@@ -12,7 +12,7 @@ use std::pin::Pin;
 use serde::{Deserialize, Serialize};
 
 /// The helper this server was released with. An older one is offered an update in the portal.
-pub const HELPER_VERSION: u32 = 6;
+pub const HELPER_VERSION: u32 = 7;
 
 /// What the helper wrote down about the machine.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -94,6 +94,8 @@ pub struct HostView {
     pub log: String,
     /// The command to run by hand, for a machine without a helper.
     pub command: String,
+    /// Unix time a restart asked for from the portal is due, while it is still ahead (helper 7).
+    pub reboot_at: Option<i64>,
 }
 
 pub type HostFuture<'a> = Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>;
@@ -101,8 +103,8 @@ pub type HostFuture<'a> = Pin<Box<dyn Future<Output = Result<String, String>> + 
 /// The helper on the machine, as the portal may use it.
 pub trait HostBackend: Send + Sync + 'static {
     fn view(&self) -> HostView;
-    /// Asks for one of the helper's verbs: `os-update`, `reboot`, `uwumail-update`, `helper-update`,
-    /// `vpn-apply`, `vpn-stop` or `vpn-remove`. Returns the id of the job, to follow it with
+    /// Asks for one of the helper's verbs: `os-update`, `reboot`, `reboot-cancel`, `uwumail-update`,
+    /// `helper-update`, `vpn-apply`, `vpn-stop` or `vpn-remove`. Returns the id of the job, to follow it with
     /// [`HostBackend::view`].
     ///
     /// `options` go along with `uwumail-update` only, and only from a fixed list too: `channel`

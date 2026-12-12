@@ -121,14 +121,28 @@ impl HostBackend for HostBridge {
                 None => text,
             })
             .unwrap_or_default();
-        HostView { available: true, machine, job, log, command: String::new() }
+        // Written by the helper when it scheduled a restart, gone when it called it off. One from
+        // the past is a restart that happened (or never did): nothing to count down to.
+        let reboot_at = self
+            .read("reboot.json")
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|due| due["at"].as_i64())
+            .filter(|at| *at > unix_now());
+        HostView { available: true, machine, job, log, command: String::new(), reboot_at }
     }
 
     fn ask<'a>(&'a self, verb: &'a str, options: &'a [(&'static str, &'a str)]) -> HostFuture<'a> {
         Box::pin(async move {
             if !matches!(
                 verb,
-                "os-update" | "reboot" | "uwumail-update" | "helper-update" | "vpn-apply" | "vpn-stop" | "vpn-remove"
+                "os-update"
+                    | "reboot"
+                    | "reboot-cancel"
+                    | "uwumail-update"
+                    | "helper-update"
+                    | "vpn-apply"
+                    | "vpn-stop"
+                    | "vpn-remove"
             ) {
                 return Err(format!("this server does not ask for {verb}"));
             }
@@ -209,6 +223,13 @@ mod tests {
         assert!(bridge.ask("reboot-everything", &[]).await.is_err(), "only known verbs");
         assert!(bridge.ask("uwumail-update", &[("channel", "latest; reboot")]).await.is_err(), "only known options");
         assert!(bridge.ask("reboot", &[("channel", "beta")]).await.is_err(), "options are for the update alone");
+
+        assert_eq!(bridge.view().reboot_at, None, "no restart asked for");
+        let due = unix_now() + 60;
+        std::fs::write(dir.path().join("reboot.json"), format!("{{\"at\":{due}}}")).unwrap();
+        assert_eq!(bridge.view().reboot_at, Some(due));
+        std::fs::write(dir.path().join("reboot.json"), "{\"at\":1}").unwrap();
+        assert_eq!(bridge.view().reboot_at, None, "a restart from the past is over");
         bridge.ask("uwumail-update", &[("channel", "beta"), ("compose", "keep")]).await.unwrap();
         let asked = std::fs::read_to_string(dir.path().join("jobs.jsonl")).unwrap();
         let line: serde_json::Value = serde_json::from_str(asked.lines().last().unwrap()).unwrap();

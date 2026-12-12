@@ -247,6 +247,8 @@ pub struct GatewayStatus {
     /// having a message of its own: the status is already sent regularly and already kept by the
     /// server, and the gateway simply reports more often while something is running.
     pub job: Option<TaskState>,
+    /// Unix time a restart asked for from the portal is due, while it is still ahead.
+    pub reboot_at: Option<i64>,
 }
 
 /// The operating system of the VPS and what it waits for.

@@ -1,6 +1,6 @@
 import { Button, Field, Segmented, Toggle, Card, ICONS, Icon, Dialog, cx } from "@uwusuite/design";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { RotateCw } from "lucide-react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton, PageHeader } from "@/components/ui/Page";
@@ -16,7 +16,7 @@ import {
   type UpdatesView,
 } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatTime } from "@/lib/format";
 import { toast } from "@/state/toasts";
 import { runActive, updatesKey, useUpdateRun, useUpdates } from "./queries";
 
@@ -241,6 +241,57 @@ function Warning({ children }: { children: ReactNode }) {
   return <p className="rounded-control bg-warning-tint px-3 py-2 text-[13px] text-warning-ink">{children}</p>;
 }
 
+/**
+ * A restart asked for from here, counted down, with the button that calls it off. Screen readers
+ * hear the time once, not every second; the failure of the last try stays next to the button.
+ */
+function RebootCountdown({
+  at,
+  kind,
+  view,
+  control,
+}: {
+  at: number | null | undefined;
+  kind: "hostRebootCancel" | "gatewayRebootCancel";
+  view: UpdatesView;
+  control: RunControl;
+}) {
+  const { t, i18n } = useT();
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  const ahead = typeof at === "number" && at > now;
+  useEffect(() => {
+    if (!ahead) return;
+    const timer = window.setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => window.clearInterval(timer);
+  }, [ahead]);
+  if (!ahead) return null;
+
+  const left = Math.ceil(at - now);
+  const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  const failed = view.run?.steps.find((step) => step.kind === kind && step.state === "failed");
+  return (
+    <div className="flex flex-col gap-2 rounded-control bg-warning-tint px-3 py-2 text-[13px] text-warning-ink">
+      <p role="status">
+        <span aria-hidden="true">{t("updates.restartIn", { time: clock })}</span>
+        <span className="sr-only">{t("updates.restartAt", { time: formatTime(at, i18n.language) })}</span>
+      </p>
+      {view.possible.includes(kind) && (
+        <Button
+          size="sm"
+          icon={ICONS.close}
+          className="self-start"
+          busy={control.start.isPending}
+          disabled={runActive(view) || control.start.isPending}
+          onClick={() => control.start.mutate([kind])}
+        >
+          {t("updates.cancelRestart")}
+        </Button>
+      )}
+      {failed && <p className="font-semibold text-danger-ink">{failed.error || t("updates.stepStates.failed")}</p>}
+    </div>
+  );
+}
+
 /** Everything there is to update, the one button for all of it, and a button for each. */
 function ComponentsCard({ view, control }: { view: UpdatesView; control: RunControl }) {
   const { t } = useT();
@@ -398,9 +449,10 @@ function ComponentsCard({ view, control }: { view: UpdatesView; control: RunCont
               {machine.newRelease && (
                 <p className="text-[13px] text-muted">{t("updates.newRelease", { release: machine.newRelease })}</p>
               )}
+              <RebootCountdown at={host.rebootAt} kind="hostRebootCancel" view={view} control={control} />
               <div className="flex flex-wrap gap-2">
                 {machine.updates > 0 && act("hostSystem", t("updates.one"))}
-                {machine.rebootRequired && act("hostReboot", t("updates.restart"), true)}
+                {machine.rebootRequired && !host.rebootAt && act("hostReboot", t("updates.restart"), true)}
               </div>
               <p className="text-[12px] text-muted">{t("host.liability")}</p>
             </Row>
@@ -439,9 +491,17 @@ function ComponentsCard({ view, control }: { view: UpdatesView; control: RunCont
                 {system.newRelease && (
                   <p className="text-[13px] text-muted">{t("updates.newRelease", { release: system.newRelease })}</p>
                 )}
+                <RebootCountdown
+                  at={gateway.machine?.rebootAt}
+                  kind="gatewayRebootCancel"
+                  view={view}
+                  control={control}
+                />
                 <div className="flex flex-wrap gap-2">
                   {system.updates > 0 && act("gatewaySystem", t("updates.one"))}
-                  {system.rebootRequired && act("gatewayReboot", t("updates.restart"), true)}
+                  {system.rebootRequired &&
+                    !gateway.machine?.rebootAt &&
+                    act("gatewayReboot", t("updates.restart"), true)}
                 </div>
               </Row>
             )}

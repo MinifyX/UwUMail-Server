@@ -711,16 +711,23 @@ function updatesView(): UpdatesView {
     server: !done("server"),
     gatewayReboot: false,
     hostReboot: false,
+    gatewayRebootCancel: false,
+    hostRebootCancel: false,
   };
+  // A restart that was asked for counts down until it is called off.
+  const lastReboot = run?.steps.findLast((s) => s.kind === "hostReboot" || s.kind === "hostRebootCancel");
+  const rebootAt = lastReboot?.kind === "hostReboot" && lastReboot.state === "done" ? mockStepAt / 1000 + 60 : null;
   if (host.machine && done("hostSystem")) host.machine = { ...host.machine, updates: 0, securityUpdates: 0 };
   const connected = gatewayNow.software !== null;
   return {
     ...mockUpdates,
     info: done("server") ? { ...mockUpdates.info, releases: [] } : mockUpdates.info,
-    host,
+    host: { ...host, rebootAt },
     gateway: connected ? gatewayNow : null,
     plan: STEP_KINDS.filter((kind) => waits[kind]),
-    possible: STEP_KINDS.filter((kind) => connected || !kind.startsWith("gateway")),
+    possible: STEP_KINDS.filter(
+      (kind) => (connected || !kind.startsWith("gateway")) && (kind !== "hostRebootCancel" || rebootAt !== null),
+    ),
   };
 }
 
@@ -732,6 +739,8 @@ const STEP_KINDS: UpdateStepKind[] = [
   "server",
   "gatewayReboot",
   "hostReboot",
+  "gatewayRebootCancel",
+  "hostRebootCancel",
 ];
 
 const mockBackups: BackupsView = {
