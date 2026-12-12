@@ -242,6 +242,32 @@ by bytes, and the windows looked at are short, so no input makes the matching sl
 With AI labels on, a shipping mail the rules could not read in full goes to the model once; only
 numbers it finds word for word in the mail count ([jmap-shipments.md](jmap-shipments.md#the-model)).
 
+## Receipts
+
+`uwumail_labels::receipt` reads the receipt a mail is: a payment (PayPal, Stripe, Klarna or a shop's
+payment confirmation), an invoice or a refund. Pure like the rest; not yet stored or shown (the
+`Belege` feature, planned: link to the order's shipment, mark as business, export, deletion guard).
+
+- **Only authenticated senders** (`from_trusted`, the same rule as shipments and codes). PayPal,
+  Stripe and Klarna by their own domains only (`paypal.de`, `stripe.com` …, `<name>.example` in
+  tests), never a lookalike.
+- **Kind** from the subject: refund words (`Rückzahlung`, `Erstattung`, `Gutschrift`, `refund`),
+  payment words or a payment service as sender, invoice words or a PDF named like an invoice.
+- **Amount** only right after a word such as `Gesamtbetrag`, `Rechnungsbetrag`, `amount paid`,
+  the surest first, so a split payment's parts and a subtotal never count. Table cells run together
+  in the text (`Gesamtbetrag26,00 €`), so a label counts where it starts a word. In minor units,
+  negative for a refund; `EUR`, `USD`, `GBP`, `CHF`.
+- **Payee**: for a payment service from its subject (`Zahlung an …`, `receipt from …`; a cut-off
+  `…` dropped), for Stripe else the sender's name, else the shop as for shipments. PayPal's
+  merchant address after `Händler` is kept to match the shop's order.
+- **Method** after `bezahlt mit`, `payment method` …: every way in order, a card with its last
+  four digits (`Mastercard ••1234 + PayPal-Guthaben`); PayPal or Klarna when none is named.
+- **Transaction id, order and invoice number, day** after their labels (`Transaktionscode`,
+  `Bestellnummer`, `Rechnungsnummer`, `Transaktionsdatum` …). Order numbers may hold `/`.
+
+Never a receipt: money the person received, payment requests, reminders and overdue notices,
+quotes, failed payments, a mass mail with two sales words, a mail without a labelled amount.
+
 ## Learned senders
 
 For each label and From address the server counts how often the person gave a mail from that
