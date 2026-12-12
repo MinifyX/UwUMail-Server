@@ -3,6 +3,7 @@
 mod classifier;
 mod corpus;
 mod detectors;
+mod receipts;
 mod rules;
 mod shipments;
 
