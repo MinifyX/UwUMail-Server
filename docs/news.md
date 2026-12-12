@@ -46,9 +46,13 @@ Anyone can subscribe to any address, so the server must not become a way into it
   NAT64 forms included (`uwumail_store::is_public_ip`, the check the rest of the server uses).
 - The connection goes to the address that was checked, not the name: the egress dialer gets the IP
   itself, so a name that answers differently a second time (DNS rebinding) gets nowhere.
-- The same on every redirect: each hop is a new request through the same check.
+- Public addresses only on ports 80 and 443, so no request reaches a mail, SSH or admin port.
+- The same on every redirect: each hop is a new request through the same check. Only permanent
+  redirects (301, 308) move a feed to its new address; after a temporary one it stays where it was.
 - The admin's allowlist (hosts by name, or addresses and networks like `10.0.0.0/8`) lets intranet feeds
-  in. A host on it may resolve anywhere but to unspecified or multicast addresses.
+  in, on any port. A host on it may resolve anywhere but to unspecified or multicast addresses.
+- Looking up feeds (`NewsSource/discover`, creating a source by address) is limited to 30 per account in
+  10 minutes, besides the 60 seconds per request.
 
 ## Full text (`crates/uwumail-news/src/fulltext.rs`)
 
@@ -292,7 +296,7 @@ A saved view over sources: worked out on every query, so changed rules apply at 
 | `hasFullText` | Boolean | |
 | `isRead`, `isStarred` | Boolean | per person |
 | `starredAt` | UTCDate\|null | |
-| `contentHtml` | String | the feed's HTML, cleaned; only when asked for in `properties` |
+| `contentHtml` | String | the feed's HTML, cleaned; only when asked for in `properties`, for at most 20 ids per call (`requestTooLarge`) |
 | `fullTextHtml` | String\|null | the article page's main content, cleaned; only when asked for |
 
 - `NewsItem/get`: `ids` is required (null is `requestTooLarge`); ids come from `/query`.
