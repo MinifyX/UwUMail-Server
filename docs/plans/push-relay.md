@@ -1,6 +1,6 @@
 # Push-Relay für iOS/macOS (Entwurf)
 
-Stand: Entwurf vom 12.12.2026. Nichts gebaut. Offene Entscheidungen stehen am Ende.
+Stand 12.12.2026: entschieden, Relay in eigenem Repo gebaut. Am Server ändert sich nichts.
 
 ## Ziel
 
@@ -35,11 +35,11 @@ iPhone ──(5) holt Neues selbst über JMAP─────────▶ eige
 2. Pro Konto auf einem Server mit `urn:ietf:params:jmap:webpush-vapid`:
    `POST https://<relay>/v1/register`
    ```json
-   { "token": "<apns hex>", "env": "production", "app": "ios",
+   { "token": "<apns hex>", "env": "production",
      "vapid": "<applicationServerKey des Servers, base64url>" }
    ```
 3. Relay antwortet `{ "url": "https://<relay>/v1/p/<blob>" }`. `blob` = AES-256-GCM mit
-   dem Relay-Schlüssel über `{ver, key_id, env, app, apns_token, vapid_pub, created}`
+   dem Relay-Schlüssel über `{ver, env, vapid_pub, apns_token}`
    (rund 180 Zeichen base64url). Nur das Relay kann ihn lesen.
 4. App erzeugt selbst die Web-Push-Schlüssel (P-256 + 16 Byte auth), legt sie in die
    Keychain-Gruppe, die App und Notification Service Extension (NSE) teilen, und gibt
@@ -54,8 +54,7 @@ iPhone ──(5) holt Neues selbst über JMAP─────────▶ eige
   aus der Session ihres Servers kennt. Das Relay prüft bei jedem Push die VAPID-Signatur
   (`Authorization: vapid t=…, k=…`) gegen genau diesen Schlüssel und `aud` gegen die eigene
   Origin. Wer nur die URL kennt, kann nichts schicken.
-- **Nur unsere App.** Das APNs-Topic ist im Relay fest (Bundle-ID), `app` wählt nur zwischen
-  ihnen. Ein fremdes Token schlägt bei Apple fehl.
+- **Nur unsere App.** Das APNs-Topic ist im Relay fest (Bundle-ID `app.uwumail`, iOS und Mac App Store). Ein fremdes Token schlägt bei Apple fehl.
 - **App Attest: nicht in Version 1.** Ein Angreifer, der sich Endpoints holt, kann damit nur
   Geräte anpushen, deren Token er schon hat, und braucht dann noch einen passenden VAPID-Schlüssel.
   Registrierung kostet das Relay nichts (zustandslos). Nachrüstbar, falls Missbrauch auftaucht.
@@ -150,17 +149,9 @@ Hauptkosten sind Bauzeit (unten).
 | **UwUMail-Server** | nichts Pflicht. Optional: Doku `docs/jmap-push.md` um Abschnitt „iOS über das UwUMail-Relay“ | Doku |
 | **Webmail** | nichts | – |
 
-## Offene Entscheidungen (mit Empfehlung)
+## Entscheidungen (Mini, 12.12.2026)
 
-1. **Wo liegt der Relay-Code?** Empfehlung: eigenes kleines Repo `MinifyX/UwUPush-Relay`
-   (eigener Release-Takt, eigenes Image). Alternative: Crate im Server-Workspace.
-2. **Domain + Cloudflare:** Empfehlung `push.minifyx.de` **ohne** Cloudflare-Proxy (graue Wolke,
-   Zertifikat über Caddy), damit kein Dritter Server-IPs und Zeitpunkte sieht.
-3. **Was zeigt die Mitteilung?** Empfehlung: Stufe 1 (generisch + Kontoname) zuerst, Stufe 2
-   (Absender + Betreff) direkt danach, abschaltbar wie unter Android.
-4. **macOS:** Empfehlung: später. Der Mac-Client läuft meist ohnehin und hält EventSource offen.
-5. **Andere JMAP-Server** (z. B. Stalwart mit Web Push) dürfen das Relay mitbenutzen?
-   Empfehlung: ja, kostet nichts extra, die VAPID-Bindung reicht als Schutz.
-6. **`PushVerification`-Mitteilung:** Empfehlung: NSE bestätigt selbst und ersetzt die Mitteilung
-   durch „Push für <Konto> ist an“ (einmal je Konto, alle 7 Tage gibt es keine neue, weil
-   Verlängern keine Verifikation auslöst).
+Eigenes Repo [MinifyX/UwUPush-Relay](https://github.com/MinifyX/UwUPush-Relay) (dort `docs/design.md`
+als fortgeschriebene Fassung), `push.minifyx.de` auf mfxdocker2 ohne Cloudflare-Proxy, erst
+generische Mitteilung, dann Absender/Betreff abschaltbar, macOS (App-Store-Build) gleich mit,
+andere JMAP-Server dürfen mitnutzen.
