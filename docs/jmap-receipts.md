@@ -1,0 +1,144 @@
+# JMAP extension: receipts („Belege“)
+
+Payments, invoices and refunds read from the mail people get anyway (PayPal, Stripe, Klarna, shops'
+invoices): amount, payee, how it was paid, numbers. A receipt joins the order's
+[shipment](jmap-shipments.md) when they belong together (order + invoice + payment + parcel = one
+entry). Receipts can be marked as business, exported per month or year (CSV, ZIP with PDFs) and are
+protected against loss: deleting a business receipt keeps it 30 days, and its mail stays readable for
+the receipt even when the mail itself is deleted.
+
+Everything happens on the server and without AI, with the rules in
+[labels.md](labels.md#receipts), only for mail whose sender is authenticated (the same rule as
+shipments and codes: DKIM pass aligned with the From domain, DMARC where the domain publishes it,
+only the server's own Authentication-Results). Links are never opened.
+
+> Status: contract for the „Belege“ feature (Dec 2026). Server, Webmail and the app implement it.
+
+## Capability
+
+`urn:uwumail:jmap:receipts` in `capabilities` (empty object) and in the `accountCapabilities` of
+the person's own account:
+
+```json
+"urn:uwumail:jmap:receipts": { "graceDays": 30, "retentionYears": 10, "exportFormats": ["csv", "zip"] }
+```
+
+Switched on with shipments (`shipments.enabled` for the server, the account's shipment setting):
+receipts are part of the same „Pakete & Belege“ setting.
+
+## Receipt
+
+```json
+{
+  "id": "r12",
+  "kind": "payment",
+  "amount": 2600,
+  "currency": "EUR",
+  "payee": "Beispielhandel-Nord",
+  "payeeAddress": "paypal@shop.example",
+  "provider": "paypal",
+  "method": "Mastercard ••1234 + PayPal-Guthaben",
+  "transactionId": "1AB23456CD7890123E",
+  "orderRef": "GEWE0000/GEWA10000000001",
+  "invoiceRef": null,
+  "date": "2026-12-12",
+  "business": false,
+  "merchantRemembered": false,
+  "shipmentId": "s7",
+  "emailIds": ["e42"],
+  "documents": [{ "emailId": "e42", "blobId": "B…", "name": "Rechnung_RE-1.pdf", "type": "application/pdf", "size": 48211 }],
+  "trashedAt": null,
+  "purgeAfter": null,
+  "created": "2026-12-12T12:01:00Z",
+  "updated": "2026-12-12T12:01:00Z"
+}
+```
+
+| Property | |
+| --- | --- |
+| `kind` | `payment`, `invoice` or `refund` |
+| `amount` | minor units (cents), negative for a refund |
+| `currency` | ISO 4217 (`EUR`, `USD`, `GBP`, `CHF`) |
+| `payee`, `payeeAddress` | who was paid, as the mail names them; the payee's address when a payment service names it |
+| `provider` | `paypal`, `stripe`, `klarna` or `null` |
+| `method` | how it was paid, as shown text, or `null` |
+| `transactionId`, `orderRef`, `invoiceRef` | as read, upper case, or `null` |
+| `date` | `YYYY-MM-DD`: the day the mail names, else the day it arrived (person's time zone) |
+| `business` | marked as business (by hand, or because `merchantRemembered`) |
+| `merchantRemembered` | new receipts of this payee are marked business by themselves |
+| `shipmentId` | the shipment it belongs to, or `null` |
+| `emailIds` | its mails, oldest first (a payment and the shop's invoice for the same order are one receipt) |
+| `documents` | the PDF attachments of its mails; kept with the receipt even when the mail is deleted |
+| `trashedAt`, `purgeAfter` | set while a deleted business receipt waits in the trash (UTC dates) |
+
+### How mails become receipts
+
+- One mail is one receipt at most; reading it again (rescan, the same mail in two folders) only fills
+  in what is missing.
+- Two receipts are one when their order numbers match (compared upper case, letters and digits
+  only; a number with `/` matches each of its parts), or their transaction ids match. A shop's invoice
+  and the PayPal payment for the same order are thus one receipt with two mails; the payment's
+  amount and method win, the invoice's number and PDF are added. A refund stays its own receipt and
+  links the same shipment.
+- **Joining a shipment**: by order number first; else the payee is the shipment's shop (the same
+  shop-name rule as shipments) or the payee address's domain is the domain of a mail of the
+  shipment, and the receipt's date is at most 3 days from the shipment's first mail. With two
+  candidates it stays on its own. A shipment that arrives later finds its receipt the same way.
+- A receipt keeps its mails' message blobs and PDF attachments: deleting a mail (also emptying the
+  trash, IMAP expunge) removes the mail as usual, but the receipt still exports it. These blobs are
+  released when the receipt itself goes.
+
+## Shipment
+
+Shipments gain `receipts` (since this feature; apps that do not know it lose nothing):
+
+```json
+"receipts": [{ "id": "r12", "kind": "payment", "amount": 2600, "currency": "EUR", "method": "PayPal", "invoice": true }]
+```
+
+`invoice` is `true` when the receipt has a PDF document.
+
+## Methods
+
+| Method | |
+| --- | --- |
+| `Receipt/get`, `Receipt/changes` | as in RFC 8620 |
+| `Receipt/query` | filter and sort, below |
+| `Receipt/queryChanges` | always `cannotCalculateChanges` |
+| `Receipt/set` | update, destroy, below (no create) |
+| `Receipt/export` | CSV or ZIP as a blob to download |
+
+Changes come as the data type `Receipt` like `Shipment`. Shared accounts: as for shipments (seen when
+all its mails are readable), `Receipt/export` only on the person's own account.
+
+### Receipt/query
+
+`filter` conditions: `after`, `before` (`YYYY-MM-DD`, inclusive / exclusive, on `date`), `business`
+(bool), `kind`, `text` (in payee, payee address, numbers, method), `emailId` (the receipt of one mail,
+for the card above a mail), `shipmentId`, `trashed` (bool; default `false`: trashed receipts only when
+asked). `sort` by `date` (default, newest first) or `amount`.
+
+### Receipt/set
+
+- **update**: `business` (bool), `merchantRemembered` (bool: remember or forget the payee),
+  `shipmentId` (link by hand, or `null` to unlink), `restore: true` (back from the trash).
+- **destroy**: a receipt that is not business is deleted at once, its blobs released. A business
+  receipt goes to the trash: `trashedAt` now, `purgeAfter` now + `graceDays`; it is deleted for good
+  by the server after `purgeAfter`. Destroying a receipt that is already in the trash is `forbidden`
+  until `purgeAfter` (the description names the date). Apps confirm twice and say that business
+  receipts must be kept up to 10 years (GoBD); the server does not lock them for that long.
+
+### Receipt/export
+
+`{ "accountId", "after": "2026-01-01", "before": "2027-01-01", "business": true, "format": "zip" }`
+answers `{ "accountId", "blobId", "type", "size", "name" }` for download (`belege-2026.zip`).
+`business` omitted exports all. At most 2000 receipts and 200 MB per export
+(`requestTooLarge` beyond).
+
+- **CSV** (`text/csv`, UTF-8 with BOM, `;`, German header as the portal's CSV exports): Datum, Art,
+  Empfänger, Betrag (`26,00`), Währung, Zahlungsart, Transaktions-ID, Bestellnummer, Rechnungsnummer,
+  Geschäftlich, Dateien, Betreff.
+- **ZIP** (stored, no compression): `belege.csv` and per receipt its PDF documents as
+  `YYYY-MM-DD_Empfänger_26,00EUR.pdf` (`_2`, `_3` … for more), a receipt without a PDF as its mail
+  `….eml`. Names are cut to 100 characters and stripped of path characters. (Rendering a mail as PDF
+  on the server is left for later.)
