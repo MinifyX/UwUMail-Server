@@ -114,6 +114,7 @@ fn machine_view(status: uwumail_tunnel::proto::GatewayStatus) -> uwumail_web::ga
             name: system.name,
             updates: system.updates,
             security_updates: system.security_updates,
+            phased_updates: system.phased_updates,
             reboot_required: system.reboot_required,
             automatic_security: system.automatic_security,
             new_release: system.new_release,

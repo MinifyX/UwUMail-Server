@@ -618,6 +618,7 @@ function hostView(): HostView {
       name: "Ubuntu 24.04.1 LTS",
       updates: 7,
       securityUpdates: 3,
+      phasedUpdates: ["gpgv", "libldap2"],
       rebootRequired: true,
       rebootPackages: ["linux-image-generic", "libssl3"],
       // The mock shows the case worth showing: this machine is not UwUMail's alone.

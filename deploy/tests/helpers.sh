@@ -330,4 +330,56 @@ fail2ban-client() {
   exit "$failed"
 ) || failed=1
 
+# ── phased updates ────────────────────────────────────────────────────────────────────────────
+# Ubuntu holds some updates back from a machine for a while (phasing). They are not waiting updates:
+# the job could not install them, and counting them left the portal asking forever. Fixtures are what
+# `apt full-upgrade` and `apt-get -s dist-upgrade` print on Ubuntu 26.04.
+apt_full_upgrade_output='Hit:1 http://security.ubuntu.com/ubuntu resolute-security InRelease
+12 packages can be upgraded. Run '"'"'apt list --upgradable'"'"' to see them.
+Not upgrading yet due to phasing:
+  dirmngr  gnupg  gnupg-l10n  gnupg-utils  gpg  gpg-agent  gpg-wks-client  gpgconf  gpgsm  gpgv  libldap-common  libldap2
+
+Summary:
+  Upgrading: 0, Installing: 0, Removing: 0, Not Upgrading: 12'
+apt_get_simulation='Reading package lists...
+Calculating upgrade...
+The following upgrades have been deferred due to phasing:
+  gpgv
+The following packages will be upgraded:
+  apt tar
+2 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.
+Inst apt [3.2.1ubuntu0.1] (3.2.2ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])
+Inst tar [1.35+dfsg-4ubuntu0.4] (1.35+dfsg-4ubuntu0.5 Ubuntu:26.04/resolute-security [amd64])
+Conf apt (3.2.2ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])
+Conf tar (1.35+dfsg-4ubuntu0.5 Ubuntu:26.04/resolute-security [amd64])'
+only_phased='The following upgrades have been deferred due to phasing:
+  gpgv libldap2
+0 upgraded, 0 newly installed, 0 to remove and 2 not upgraded.'
+for side in gateway/hardening host; do
+  (
+    export UWUMAIL_GATEWAY_STATE="$work/phased-gw" UWUMAIL_GATEWAY_PRIVATE="$work/phased-gwp"
+    export UWUMAIL_HOST_STATE="$work/phased-host" UWUMAIL_HOST_CONFIG="$work/no-such-host.conf"
+    mkdir -p "$UWUMAIL_GATEWAY_STATE" "$UWUMAIL_HOST_STATE/bridge"
+    # shellcheck source=/dev/null
+    . "$deploy/$side/helper"
+    name=${side%%/*}
+    names() { phased_packages <<<"$1" | tr '\n' ' '; }
+    check "$name: phased packages from apt's summary" \
+      test "$(names "$apt_full_upgrade_output")" = "dirmngr gnupg gnupg-l10n gnupg-utils gpg gpg-agent gpg-wks-client gpgconf gpgsm gpgv libldap-common libldap2 "
+    check "$name: phased packages from apt-get's simulation" test "$(names "$apt_get_simulation")" = "gpgv "
+    check "$name: phased updates are not counted as waiting" test "$(count_updates <<<"$apt_get_simulation" | cut -d' ' -f1)" = 2
+    # The security count comes from apt-check where the machine has it, and never exceeds the total.
+    check "$name: nothing waits when all of it is phased" test "$(count_updates <<<"$only_phased" | tr -d '\n')" = "0 0"
+    exit "$failed"
+  ) || failed=1
+done
+(
+  export UWUMAIL_GATEWAY_STATE="$work/phased-gw" UWUMAIL_GATEWAY_PRIVATE="$work/phased-gwp"
+  . "$deploy/gateway/hardening/helper"
+  jq -n '{writtenAt: 1, system: {name: "Ubuntu 26.04 LTS", updates: 0, securityUpdates: 0, phasedUpdates: ["gpgv", "gpg"]}}' >"$report_file"
+  held_back_reported() { cmd_report | grep -q '2 more Ubuntu holds back for now (phased update)' && cmd_report | grep -q 'Everything is up to date.'; }
+  check "gateway: the report names held-back updates and still says up to date" held_back_reported
+  exit "$failed"
+) || failed=1
+
 exit "$failed"

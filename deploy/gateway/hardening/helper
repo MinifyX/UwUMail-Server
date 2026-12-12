@@ -232,21 +232,36 @@ report_after_boot() {
   return 0
 }
 
-# How many updates wait, and whether any of them is a security update. Ubuntu ships apt-check for
-# exactly this; the fallback keeps the report useful on a machine without update-notifier.
+# What `apt-get dist-upgrade` would do right now, in apt's own (English) words: the same command the
+# os-update job runs, so what the portal counts is exactly what a job installs.
+apt_plan() {
+  LC_ALL=C apt-get -s -o Debug::NoLocking=true dist-upgrade 2>/dev/null
+}
+
+# The packages Ubuntu still holds back from this machine (phased updates), one per line, from a plan
+# on stdin. apt-get says "The following upgrades have been deferred due to phasing:", apt says "Not
+# upgrading yet due to phasing:", and both list the names indented below. Never worked around: they
+# arrive on their own once the rollout reaches this machine.
+phased_packages() {
+  awk '/due to phasing:$/ { on = 1; next } on && /^ / { for (i = 1; i <= NF; i++) print $i; next } { on = 0 }' |
+    grep -E '^[a-z0-9][a-z0-9.+:-]{0,99}$' | head -n 500
+}
+
+# How many updates wait and how many of those are security updates, from a plan on stdin. Held-back
+# phased updates are not among them. Ubuntu's apt-check only tells the security updates apart; the
+# total is what the plan installs, and the security count never exceeds it.
 count_updates() {
-  local all=0 security=0
+  local plan all security=0
+  plan=$(cat)
+  all=$(grep -c '^Inst ' <<<"$plan")
   if [ -x /usr/lib/update-notifier/apt-check ]; then
-    local counted
-    counted=$(/usr/lib/update-notifier/apt-check 2>&1)
-    all=${counted%%;*}
-    security=${counted##*;}
+    security=$(/usr/lib/update-notifier/apt-check 2>&1 | sed -n 's/^[0-9]*;\([0-9]*\)$/\1/p')
   else
-    all=$(apt-get -s -o Debug::NoLocking=true dist-upgrade 2>/dev/null | grep -c '^Inst ')
-    security=$(apt-get -s -o Debug::NoLocking=true dist-upgrade 2>/dev/null | grep '^Inst ' | grep -ci security)
+    security=$(grep '^Inst ' <<<"$plan" | grep -ci security)
   fi
   [[ "$all" =~ ^[0-9]+$ ]] || all=0
   [[ "$security" =~ ^[0-9]+$ ]] || security=0
+  [ "$security" -le "$all" ] || security=$all
   printf '%s %s\n' "$all" "$security"
 }
 
@@ -556,8 +571,10 @@ cmd_machine() {
   # apart from the security updates unattended-upgrades handles on its own.
   apt-get update -qq >/dev/null 2>&1
 
-  local updates security name reboot release
-  read -r updates security < <(count_updates)
+  local updates security name reboot release plan phased
+  plan=$(apt_plan)
+  read -r updates security < <(count_updates <<<"$plan")
+  phased=$(phased_packages <<<"$plan" | tr '\n' ' ')
   name=$(. /etc/os-release 2>/dev/null && printf '%s' "${PRETTY_NAME:-Linux}")
   reboot=false
   [ -f /var/run/reboot-required ] && reboot=true
@@ -602,6 +619,7 @@ cmd_machine() {
     --arg name "$name" \
     --argjson updates "$updates" \
     --argjson security "$security" \
+    --arg phased "$phased" \
     --argjson reboot "$reboot" \
     --argjson automatic "$automatic" \
     --arg release "$release" \
@@ -615,7 +633,8 @@ cmd_machine() {
     '{
       writtenAt: $writtenAt,
       system: {
-        name: $name, updates: $updates, securityUpdates: $security, rebootRequired: $reboot,
+        name: $name, updates: $updates, securityUpdates: $security,
+        phasedUpdates: ($phased | split(" ") | map(select(. != ""))), rebootRequired: $reboot,
         automaticSecurity: $automatic, newRelease: (if $release == "" then null else $release end),
         command: $command
       },
@@ -646,7 +665,7 @@ cmd_report() {
   [ "${1:-}" = "--motd" ] && motd=true
   [ -f "$report_file" ] || { $motd || echo "No report yet. Run: uwumail-gateway-helper machine"; return 0; }
 
-  local name updates security reboot automatic release command
+  local name updates security phased reboot automatic release command
   # The gateway can replace machine.json, and this prints it into the root login banner. Only what a
   # report may say gets through: names of a few plain characters, counts of digits, true or false.
   # Stripping control bytes alone left the C1 controls UTF-8 can spell (a lone CSI) and the counts
@@ -654,6 +673,7 @@ cmd_report() {
   name=$(jq -r '.system.name // "Linux"' "$report_file" 2>/dev/null | shown)
   updates=$(jq -r '.system.updates // 0' "$report_file" 2>/dev/null | count)
   security=$(jq -r '.system.securityUpdates // 0' "$report_file" 2>/dev/null | count)
+  phased=$(jq -r '.system.phasedUpdates // [] | length' "$report_file" 2>/dev/null | count)
   reboot=$(jq -r '.system.rebootRequired // false' "$report_file" 2>/dev/null)
   automatic=$(jq -r '.system.automaticSecurity // false' "$report_file" 2>/dev/null)
   release=$(jq -r '.system.newRelease // ""' "$report_file" 2>/dev/null | shown)
@@ -674,6 +694,7 @@ cmd_report() {
   else
     printf '  %s updates wait, %s of them security updates.\n' "$updates" "$security"
   fi
+  [ "$phased" = 0 ] || printf '  %s more Ubuntu holds back for now (phased update); they come on their own.\n' "$phased"
   [ "$automatic" = true ] && printf '  Security updates install themselves.\n'
   [ "$reboot" = true ] && printf '  A restart is needed. Mail senders get "try again later" while it runs.\n'
   [ -n "$release" ] && printf '  A newer version of the system waits: %s (do-release-upgrade)\n' "$release"

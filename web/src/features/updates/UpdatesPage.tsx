@@ -343,6 +343,15 @@ function ComponentsCard({ view, control }: { view: UpdatesView; control: RunCont
     );
   const waiting = (count: number, security: number) =>
     count === 0 ? t("host.upToDate") : t("host.waiting", { count, security });
+  // Held back by Ubuntu's phased rollout: nothing to do here, so a note and not a waiting update.
+  const phased = (packages: string[] = []) =>
+    packages.length > 0 && (
+      <p className="text-[13px] text-muted">
+        {t("host.phased", {
+          packages: packages.slice(0, 8).join(", ") + (packages.length > 8 ? ` +${packages.length - 8}` : ""),
+        })}
+      </p>
+    );
 
   return (
     <Card title={t("updates.all.title")}>
@@ -451,6 +460,7 @@ function ComponentsCard({ view, control }: { view: UpdatesView; control: RunCont
                     : t("host.cannotTell")}
                 </p>
               )}
+              {phased(machine.phasedUpdates)}
               {machine.newRelease && (
                 <p className="text-[13px] text-muted">{t("updates.newRelease", { release: machine.newRelease })}</p>
               )}
@@ -493,6 +503,7 @@ function ComponentsCard({ view, control }: { view: UpdatesView; control: RunCont
                 }
               >
                 {system.rebootRequired && <Warning>{t("host.rebootNeeded")}</Warning>}
+                {phased(system.phasedUpdates)}
                 {system.newRelease && (
                   <p className="text-[13px] text-muted">{t("updates.newRelease", { release: system.newRelease })}</p>
                 )}
