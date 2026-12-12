@@ -167,3 +167,12 @@ else's (shared) account `forbidden`.
   `….eml`. Names are cut to 100 characters (extension included) and stripped of path characters
 (`/ \ : * ? " < > |`), control characters and leading dots; names are unique without regard to case. (Rendering a mail as PDF
   on the server is left for later.)
+
+## Backups and moves
+
+Receipts live in the database and hold their blobs with a reference (`blobs.refs`), so every server
+backup carries them, with the mails and PDFs of deleted mail, and a full restore brings them back.
+Restoring one mailbox from a snapshot brings back mail only; the receipts it already had stay as
+they are. A move from another server ([moving.md](moving.md)) brings mail, not receipts: the look back
+(`Shipment/rescan`, up to 90 days) reads the moved mail for receipts. Older receipts of moved mail
+are not read by themselves (known gap).
