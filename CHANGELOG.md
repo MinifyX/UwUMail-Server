@@ -3,6 +3,34 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.45.0
+
+Security audit and review from 12.12.2026. Nothing critical or high was found; these are the fixes.
+
+- Spam traps: the known-sender exemption only counts a DKIM/DMARC-proven From, so a forged contact
+  address no longer skips the trap list. Authenticated mail no longer puts the sending network
+  (/24) on the list, and link hosts of brands from the phishing table are never listed.
+- IMAP honeypot: at most 50 commands are logged per decoy session.
+- Contacts (PRM): at most 100 addresses per mail are recorded; ContactEntry answers
+  `accountNotSupportedByMethod` when CardDAV is switched off.
+- Shipments: a shared view only shows a shipment when all of its mails are readable; new index
+  on `shipments (account_id, merged_into)` (migration 0111); `Shipment/get` without ids returns at
+  most `maxObjectsInGet`.
+- News: feed lookups are limited to 30 per account per 10 minutes; `NewsItem/get` with
+  `contentHtml`/`fullTextHtml` takes at most 20 ids; public feeds only on ports 80/443 (other
+  ports via the allowlist); a temporary redirect no longer moves a feed's URL for good; a news
+  round starts no new feeds after 4 minutes; `NewsItem/query` uses the indexes.
+- AI connections (MCP): widening an existing connection's scopes or shared mailboxes asks for the
+  password and is written to the audit log; switching MCP off for a person or server-wide ends
+  open sessions. Pending-approval reads no longer open a write transaction.
+- Updates: the gateway is only offered a newer version, never a downgrade; new tests for takeover,
+  timeout and stop of an update run.
+- Supply chain: cargo-audit pinned in CI, release checkout without persisted credentials, ClamAV
+  and gluetun images pinned by digest; serde 1.0.230, pin-project-lite 0.2.19.
+- Webmail 0.40.0: shop logos no longer come through general mail services (SendGrid, Mailgun …),
+  links in feed articles go through the link check, the unread-news count loads no articles,
+  approvals are only polled with AI access on.
+
 ## 0.44.0
 
 - Admin and account portal, from a UI check on phone and desktop in light and dark: the new-move
