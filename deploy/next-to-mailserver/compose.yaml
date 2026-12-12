@@ -71,7 +71,7 @@ services:
   # can. COMPOSE_PROFILES=antivirus in .env brings it along with every up -d.
   # The whole story: docs/antivirus.md.
   clamav:
-    image: clamav/clamav:1.5_base-debian13-slim
+    image: clamav/clamav:1.5_base-debian13-slim@sha256:8dbaccaf163cccbfc556114c373d5af4a4ea9e9840bbe7780f9a3e46b19bffd4
     container_name: uwumail-clamav
     profiles:
       - antivirus

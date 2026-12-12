@@ -21,6 +21,8 @@ const TICK: Duration = Duration::from_secs(60);
 const PER_ROUND: usize = 200;
 /// Feeds asked for at the same time.
 const PARALLEL: usize = 4;
+/// How long a round starts feeds.
+const ROUND_TIME: Duration = Duration::from_secs(4 * 60);
 /// Article pages fetched per feed and round; more wait for no one, they are only skipped.
 const FULLTEXT_PER_FEED: usize = 20;
 /// Time for all article pages of one feed and round; what is left then is skipped.
@@ -74,8 +76,15 @@ pub async fn round(store: &Store, fetcher: &Fetcher, min_interval: Duration) -> 
             return 0;
         }
     };
-    let count = due.len();
+    // Slow feeds hold their slot up to TIMEOUT plus FULLTEXT_TIME: past the deadline no more feeds
+    // start, the rest stay due and come first next round.
+    let deadline = Instant::now() + ROUND_TIME;
+    let started = std::sync::atomic::AtomicUsize::new(0);
     let announce: Vec<Vec<(i64, i64)>> = stream::iter(due)
+        .take_while(|_| std::future::ready(Instant::now() < deadline))
+        .inspect(|_| {
+            started.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        })
         .map(|feed| fetch_one(store, fetcher, feed, min_interval))
         .buffer_unordered(PARALLEL)
         .collect()
@@ -83,7 +92,7 @@ pub async fn round(store: &Store, fetcher: &Fetcher, min_interval: Duration) -> 
     if let Err(err) = store.announce_news(announce.into_iter().flatten().collect()).await {
         tracing::warn!(%err, "announcing new news items failed");
     }
-    count
+    started.into_inner()
 }
 
 fn unix_now() -> i64 {

@@ -82,7 +82,8 @@ async fn redirects_are_followed_a_few_times() {
     let Fetched::Feed { url, .. } = fetcher.fetch(&fake.url("/r0"), &Validators::default()).await.unwrap() else {
         panic!("a feed after redirects");
     };
-    assert_eq!(url, fake.url("/feed"));
+    // The last hop was temporary: the feed stays where the permanent ones led.
+    assert_eq!(url, fake.url("/r3"));
     // /r10 goes on for good.
     let err = fetcher.fetch(&fake.url("/r10"), &Validators::default()).await.unwrap_err();
     assert!(matches!(err, Error::Redirects), "{err:?}");

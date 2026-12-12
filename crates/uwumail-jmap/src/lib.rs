@@ -125,6 +125,8 @@ pub(crate) struct Inner {
     pub backups: Option<uwumail_backup::Backups>,
     /// The event streams and WebSockets open per account.
     pub push_connections: push::Connections,
+    /// News feed lookups: the fetcher and each account's recent lookups.
+    pub news: methods::news::NewsLookups,
 }
 
 /// Where remote pictures (`images`) and what OCR read in pictures (`ocr`) are kept: `cache/…` in the
@@ -171,6 +173,7 @@ impl Jmap {
                 assist: None,
                 backups: None,
                 push_connections: Default::default(),
+                news: Default::default(),
             }),
         }
     }
@@ -183,7 +186,8 @@ impl Jmap {
         let avatars = Arc::new(Avatars::new(Arc::new(LiveNet::new(egress.clone()))));
         let push = inner.push.clone().with_egress(egress.clone());
         let remote_images = RemoteImages::new(egress.clone(), cache_dir(&inner.store, "images"));
-        Jmap { inner: Arc::new(Inner { egress, remote_images, pictures, avatars, push, ..inner }) }
+        let news = Default::default();
+        Jmap { inner: Arc::new(Inner { egress, remote_images, pictures, avatars, push, news, ..inner }) }
     }
 
     /// Reads text in pictures as `config` says (the `[ocr]` section, docs/jmap-image-text.md). Called

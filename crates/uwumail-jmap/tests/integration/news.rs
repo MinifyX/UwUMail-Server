@@ -112,6 +112,20 @@ async fn switched_off_there_is_no_news() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn feed_lookups_are_limited_per_account() {
+    let server = server().await;
+    switch_on(&server, 500);
+    let account = server.account_id(MINI).await;
+    // Addresses that fail before anything is fetched still count.
+    let calls: Vec<Value> = (0..31)
+        .map(|n| json!(["NewsSource/discover", { "accountId": account, "url": "not an address" }, n.to_string()]))
+        .collect();
+    let responses = server.api_using(MINI, &USING, Value::Array(calls)).await;
+    assert_eq!(responses[29][1]["type"], "feedNotFound", "{}", responses[29]);
+    assert_eq!(responses[30][1]["type"], "rateLimit", "{}", responses[30]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn sources_items_collections_and_opml() {
     let server = server().await;
     switch_on(&server, 2);
@@ -172,6 +186,17 @@ async fn sources_items_collections_and_opml() {
     let html = got["list"][1]["contentHtml"].as_str().unwrap();
     assert!(html.contains(&format!("/jmap/image/{account}?url=https%3A%2F%2Fimg.example.com%2Fk.png")), "{html}");
     assert!(!html.contains("script"), "{html}");
+    // Bodies only for a few items per call.
+    let many: Vec<String> = (1..=21).map(|n| format!("ni{n}")).collect();
+    let responses = server
+        .api_using(
+            MINI,
+            &USING,
+            json!([["NewsItem/get", { "accountId": account, "ids": many, "properties": ["contentHtml"] }, "0"]]),
+        )
+        .await;
+    assert_eq!(responses[0][0], "error");
+    assert_eq!(responses[0][1]["type"], "requestTooLarge");
 
     // Starred, filtered, marked all read with the ids to undo it.
     let set =

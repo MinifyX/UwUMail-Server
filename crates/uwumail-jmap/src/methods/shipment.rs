@@ -201,7 +201,8 @@ pub async fn get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     match get_ids(args)? {
         None => {
             let all = allowed(ctx, ctx.jmap.store.shipments(ctx.account.id, None).await?, "r").await?;
-            list.extend(all.iter().map(|shipment| pick(to_json(shipment, tz), &properties)));
+            // shortcut: ids null returns the first MAX_OBJECTS_IN_GET shipments, page with /query beyond.
+            list.extend(all.iter().take(MAX_OBJECTS_IN_GET).map(|shipment| pick(to_json(shipment, tz), &properties)));
         }
         Some(requested) => {
             if requested.len() > MAX_OBJECTS_IN_GET {

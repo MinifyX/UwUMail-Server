@@ -2,8 +2,9 @@
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
+use uwumail_store::Store;
 
-use super::vpn::{call, login, portal};
+use super::vpn::{call, login, portal, portal_on};
 
 fn states(view: &Value) -> Vec<(&str, &str)> {
     view["run"]["steps"]
@@ -89,4 +90,36 @@ async fn a_run_takes_the_steps_in_order_and_stops_where_one_fails() {
     let (status, _) = call(&app, "POST", "/api/admin/updates/run", Some(body), &auth).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(host.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_new_process_takes_the_run_over_and_a_silent_step_times_out() {
+    let verbs = ["os-update", "reboot", "uwumail-update", "helper-update"];
+    let (app, _host, dir) = portal(&verbs).await;
+    let auth = login(&app).await;
+    let (_, view) = call(&app, "POST", "/api/admin/updates/run", Some(json!({})), &auth).await;
+    assert_eq!(states(&view), [("hostSystem", "running"), ("helper", "pending")]);
+    drop(app);
+
+    // The server was replaced: the next one finds the saved run and follows the same job.
+    let store = Store::open(dir.path()).await.unwrap();
+    let (app, host) = portal_on(store.clone(), &verbs);
+    let auth = login(&app).await;
+    *host.job.lock().unwrap() = Some(("done", ""));
+    let (_, view) = call(&app, "GET", "/api/admin/updates", None, &auth).await;
+    assert_eq!(states(&view), [("hostSystem", "done"), ("helper", "running")]);
+    assert_eq!(host.asked.lock().unwrap().as_slice(), ["helper-update"]);
+
+    // A helper that never answers does not hold the run for ever.
+    let mut run: Value = serde_json::from_str(&store.setting("updates.run").await.unwrap().unwrap()).unwrap();
+    run["steps"][1]["startedAt"] = json!(1);
+    store.set_setting("updates.run", &run.to_string()).await.unwrap();
+    let (_, view) = call(&app, "GET", "/api/admin/updates", None, &auth).await;
+    assert_eq!(states(&view)[1], ("helper", "failed"));
+    assert_eq!(view["run"]["steps"][1]["reason"], "timeout");
+
+    // Stop gives the rest up and ends the run.
+    let (_, view) = call(&app, "POST", "/api/admin/updates/run/step", Some(json!({ "action": "stop" })), &auth).await;
+    assert_eq!(states(&view), [("hostSystem", "done"), ("helper", "skipped")]);
+    assert!(view["run"]["finishedAt"].is_i64());
 }

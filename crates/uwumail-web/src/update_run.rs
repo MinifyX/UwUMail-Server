@@ -66,7 +66,7 @@ pub enum StepState {
     Skipped,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Step {
     pub kind: StepKind,
@@ -91,7 +91,7 @@ pub struct Step {
     pub compose: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     pub started_at: i64,
@@ -223,9 +223,9 @@ impl Web {
         let _turn = self.update_turn().lock().await;
         let mut run = self.update_run().await?;
         if run.finished_at.is_none() {
-            let before = serde_json::to_string(&run).ok();
+            let before = run.clone();
             self.walk(&mut run).await;
-            if serde_json::to_string(&run).ok() != before {
+            if run != before {
                 self.save_run(&run).await;
             }
         }

@@ -169,10 +169,14 @@ impl Allowlist {
         })
     }
 
-    /// Whether `ip`, one of the addresses of `host`, may be connected to.
-    fn allows(&self, host_allowed: bool, ip: IpAddr) -> bool {
+    /// Whether `ip`, one of the addresses of `host`, may be connected to on `port`. Out on the
+    /// internet only web ports: no GETs to mail, SSH or admin ports, nor probing them. What the
+    /// admin named may use any port.
+    fn allows(&self, host_allowed: bool, ip: IpAddr, port: u16) -> bool {
         let ip = ip.to_canonical();
-        !ip.is_unspecified() && !ip.is_multicast() && (is_public(ip) || host_allowed || self.allows_ip(ip))
+        !ip.is_unspecified()
+            && !ip.is_multicast()
+            && (host_allowed || self.allows_ip(ip) || (is_public(ip) && matches!(port, 80 | 443)))
     }
 }
 
@@ -232,9 +236,9 @@ impl Connector {
         };
         let host_allowed = self.allow.allows_host(host);
         let checked: Vec<IpAddr> =
-            found.into_iter().filter(|ip| self.allow.allows(host_allowed, *ip)).take(MAX_ADDRESSES).collect();
+            found.into_iter().filter(|ip| self.allow.allows(host_allowed, *ip, port)).take(MAX_ADDRESSES).collect();
         if checked.is_empty() {
-            return Err(denied("the address leads into a private network"));
+            return Err(denied("the address leads into a private network or to a port other than 80 and 443"));
         }
         let dialer = self.egress.dialer(Purpose::Pictures);
         let mut last = None;
@@ -314,16 +318,22 @@ impl Fetcher {
 
     /// One GET, following redirects, with the validators if there are any.
     pub async fn get(&self, url: &str, accept: &str, validators: &Validators) -> Result<Got> {
+        Ok(self.get_lasting(url, accept, validators).await?.0)
+    }
+
+    /// [`Fetcher::get`], and the address to keep asking: where permanent redirects (301, 308) led,
+    /// not past a temporary one.
+    async fn get_lasting(&self, url: &str, accept: &str, validators: &Validators) -> Result<(Got, String)> {
         tokio::time::timeout(self.timeout, self.follow(url, accept, validators)).await.map_err(|_| Error::Timeout)?
     }
 
     /// Fetches and parses a feed.
     pub async fn fetch(&self, url: &str, validators: &Validators) -> Result<Fetched> {
-        match self.get(url, FEED_ACCEPT, validators).await? {
-            Got::NotModified(timing) => Ok(Fetched::NotModified(timing)),
-            Got::Fresh(Answer { url, body, validators, timing, .. }) => {
+        match self.get_lasting(url, FEED_ACCEPT, validators).await? {
+            (Got::NotModified(timing), _) => Ok(Fetched::NotModified(timing)),
+            (Got::Fresh(Answer { url: base, body, validators, timing, .. }), url) => {
                 // Parsing walks the whole document: work for a thread of its own, not the runtime's.
-                let (feed, url) = tokio::task::spawn_blocking(move || parse(&body, Some(&url)).map(|feed| (feed, url)))
+                let feed = tokio::task::spawn_blocking(move || parse(&body, Some(&base)))
                     .await
                     .map_err(|err| Error::NotAFeed(err.to_string()))??;
                 Ok(Fetched::Feed { feed, url, validators, timing })
@@ -331,8 +341,11 @@ impl Fetcher {
         }
     }
 
-    async fn follow(&self, url: &str, accept: &str, validators: &Validators) -> Result<Got> {
+    async fn follow(&self, url: &str, accept: &str, validators: &Validators) -> Result<(Got, String)> {
         let mut current = web_url(url)?;
+        // A temporary redirect (a login, a rate limit, a signed CDN address) does not move the feed.
+        let mut lasting = current.to_string();
+        let mut temporary = false;
         for _ in 0..=MAX_REDIRECTS {
             let mut request = Request::get(current.as_str()).header(USER_AGENT, AGENT).header(ACCEPT, accept);
             // Validators that are not valid header values were never sent by a server; they are dropped.
@@ -356,11 +369,16 @@ impl Fetcher {
                 let location = header(LOCATION).ok_or(Error::Status { status: status.as_u16(), retry_after: None })?;
                 let next = current.join(location).map_err(|err| Error::Url(err.to_string()))?;
                 current = web_url(next.as_str())?;
+                let permanent = matches!(status, StatusCode::MOVED_PERMANENTLY | StatusCode::PERMANENT_REDIRECT);
+                temporary |= !permanent;
+                if !temporary {
+                    lasting = current.to_string();
+                }
                 continue;
             }
             let timing = Timing::of(headers);
             if status == StatusCode::NOT_MODIFIED {
-                return Ok(Got::NotModified(timing));
+                return Ok((Got::NotModified(timing), lasting));
             }
             if !status.is_success() {
                 return Err(Error::Status { status: status.as_u16(), retry_after: timing.retry_after });
@@ -384,13 +402,8 @@ impl Fetcher {
                 }
                 collected.extend_from_slice(&data);
             }
-            return Ok(Got::Fresh(Answer {
-                url: current.to_string(),
-                content_type,
-                body: collected,
-                validators,
-                timing,
-            }));
+            let answer = Answer { url: current.to_string(), content_type, body: collected, validators, timing };
+            return Ok((Got::Fresh(answer), lasting));
         }
         Err(Error::Redirects)
     }
@@ -465,21 +478,23 @@ mod tests {
         let allow = Allowlist::parse(&["intranet.example.com", "10.0.0.0/8", "fd00::/8", "192.0.2.7"]).unwrap();
         let ip = |text: &str| text.parse::<IpAddr>().unwrap();
         assert!(allow.allows_host("Intranet.Example.com."));
-        assert!(allow.allows(false, ip("10.1.2.3")));
-        assert!(allow.allows(false, ip("::ffff:10.1.2.3")));
-        assert!(allow.allows(false, ip("fd12::1")));
-        assert!(allow.allows(false, ip("192.0.2.7")));
-        assert!(!allow.allows(false, ip("192.0.2.8")));
-        assert!(!allow.allows(false, ip("127.0.0.1")));
-        assert!(allow.allows(true, ip("127.0.0.1")));
-        assert!(!allow.allows(true, ip("0.0.0.0")));
-        assert!(!allow.allows(true, ip("224.0.0.1")));
+        assert!(allow.allows(false, ip("10.1.2.3"), 80));
+        assert!(allow.allows(false, ip("::ffff:10.1.2.3"), 80));
+        assert!(allow.allows(false, ip("fd12::1"), 80));
+        assert!(allow.allows(false, ip("192.0.2.7"), 80));
+        assert!(!allow.allows(false, ip("192.0.2.8"), 80));
+        assert!(!allow.allows(false, ip("127.0.0.1"), 80));
+        assert!(allow.allows(true, ip("127.0.0.1"), 80));
+        assert!(!allow.allows(true, ip("0.0.0.0"), 80));
+        assert!(!allow.allows(true, ip("224.0.0.1"), 80));
+        assert!(allow.allows(false, ip("10.1.2.3"), 25), "named networks keep their ports");
+        assert!(!allow.allows(false, ip("192.0.2.8"), 25));
         assert!(Allowlist::parse(&["10.0.0.0/33"]).is_err());
         assert!(Allowlist::parse(&["http://x"]).is_err());
         let nothing = Allowlist::default();
         for inside in ["127.0.0.1", "::1", "169.254.169.254", "fe80::1", "fc00::1", "100.64.0.1", "::ffff:192.168.0.1"]
         {
-            assert!(!nothing.allows(false, ip(inside)), "{inside}");
+            assert!(!nothing.allows(false, ip(inside), 80), "{inside}");
         }
     }
 }

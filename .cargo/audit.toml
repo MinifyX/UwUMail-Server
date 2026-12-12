@@ -20,4 +20,8 @@ ignore = [
     "RUSTSEC-2026-0546",
     "RUSTSEC-2026-0547",
     "RUSTSEC-2026-0548",
+    # chrono and chrono-tz are marked unmaintained, with no maintained successor to move to yet.
+    # A notice only, no vulnerability; look again when one appears.
+    "RUSTSEC-2026-0543",
+    "RUSTSEC-2026-0555",
 ]
