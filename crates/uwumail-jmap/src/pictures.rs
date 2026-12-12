@@ -4,7 +4,8 @@
 //! `pictureUrl` looks, in this order, for the reader's own contact photo, the picture of a person
 //! here, a Face that came with DMARC-aligned mail, the sender's Libravatar picture, the logo of one of
 //! our domains, and a company's logo. Masked addresses never get a picture from anyone but the
-//! reader's own address book.
+//! reader's own address book. Asked for one mail, a company's logo shows only as far as that mail
+//! authenticated (docs/sender-logos.md).
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -18,7 +19,9 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use uwumail_assist::{LogoGate, logo_gate};
 use uwumail_smtp::avatars::libravatar_hashes;
+use uwumail_smtp::pictures::{PictureSource, picture_domain};
 use uwumail_smtp::profile_pictures::{self, contact_photo_type};
 use uwumail_store::{AddressPicture, ContactPhoto, PictureOwner, Store, contact_photo};
 
@@ -29,18 +32,27 @@ use crate::{Inner, Jmap};
 pub(crate) enum Found {
     /// A person's picture (steps a to d): fills the circle, and changes whenever they change it.
     Person { media_type: String, bytes: Vec<u8> },
-    /// A logo (steps e and f), with its kind and the domain it stands for.
-    Logo { media_type: String, bytes: Vec<u8>, kind: &'static str, domain: Option<String> },
+    /// A logo (steps e and f), with its kind, the domain it stands for and, for a company's, where
+    /// it came from (`bimi` or `website`).
+    Logo {
+        media_type: String,
+        bytes: Vec<u8>,
+        kind: &'static str,
+        domain: Option<String>,
+        source: Option<&'static str>,
+    },
 }
 
 /// The picture for `email` as `account_id` sees it. `logo_only` looks only for logos; `offline`
-/// asks nobody outside and takes only what is known already.
+/// asks nobody outside and takes only what is known already. `gate`, for a sender asked about for one
+/// mail, says which company logos that mail may show; `None` asks for none in particular.
 pub(crate) async fn resolve(
     inner: &Inner,
     account_id: i64,
     email: &str,
     logo_only: bool,
     offline: bool,
+    gate: Option<LogoGate>,
 ) -> Option<Found> {
     let store = &inner.store;
     // a. The reader's own contact photo, even for a masked address: it is their own card.
@@ -93,16 +105,59 @@ pub(crate) async fn resolve(
     // e. The logo of one of our domains.
     if let AddressPicture::Logo(logo) = local {
         let domain = email.rsplit_once('@').map(|(_, domain)| domain.trim().to_ascii_lowercase());
-        return Some(Found::Logo { media_type: logo.media_type, bytes: logo.bytes, kind: "logo", domain });
+        return Some(Found::Logo {
+            media_type: logo.media_type,
+            bytes: logo.bytes,
+            kind: "logo",
+            domain,
+            source: None,
+        });
     }
-    // f. A company's logo or website icon, as before.
+    // f. A company's logo or website icon, for one mail only as far as it authenticated; a mail
+    //    that allows neither asks nobody.
+    if gate.is_some_and(|gate| !gate.bimi && !gate.website) {
+        return None;
+    }
     let found = if offline { inner.pictures.cached(email) } else { inner.pictures.get(email).await };
-    found.map(|picture| Found::Logo {
-        media_type: picture.media_type.to_owned(),
-        bytes: picture.bytes.to_vec(),
-        kind: picture.kind.as_str(),
-        domain: Some(picture.domain),
-    })
+    found
+        .filter(|picture| {
+            gate.is_none_or(|gate| match picture.source {
+                PictureSource::Bimi => gate.bimi,
+                PictureSource::Website => gate.website,
+            })
+        })
+        .map(|picture| Found::Logo {
+            media_type: picture.media_type.to_owned(),
+            bytes: picture.bytes.to_vec(),
+            kind: picture.kind.as_str(),
+            domain: Some(picture.domain),
+            source: Some(picture.source.as_str()),
+        })
+}
+
+/// Which company logos mail `id` (a JMAP email id) of the account lets `email` have
+/// (docs/sender-logos.md). Nothing for a mail the account doesn't have, or for an address that is
+/// neither the mail's From nor one of its Reply-To. A shop's address in Reply-To of a mail a sending
+/// service sent (the webmail's `pictureAddress`) gets its logo only when the service's own DKIM
+/// signature held: nothing else speaks for the mail.
+pub(crate) async fn message_gate(inner: &Inner, account_id: i64, id: &str, email: &str) -> LogoGate {
+    let Some(id) = id.strip_prefix('e').and_then(|number| number.parse::<i64>().ok()) else {
+        return LogoGate::default();
+    };
+    let Ok(record) = inner.store.email(account_id, id).await else { return LogoGate::default() };
+    let wanted = picture_domain(email);
+    if wanted.is_none() {
+        return LogoGate::default();
+    }
+    let brand = record.from.first().and_then(|from| picture_domain(&from.email)) != wanted;
+    if brand && !record.reply_to.iter().any(|reply| reply.email.trim().eq_ignore_ascii_case(email.trim())) {
+        return LogoGate::default();
+    }
+    let Ok(raw) = inner.store.blob(&record.blob).await else { return LogoGate::default() };
+    let hostname = inner.smtp.hostname().to_owned();
+    // The headers are the sender's text, read off the async runtime (security review SPAM-4).
+    let gate = tokio::task::spawn_blocking(move || logo_gate(&record, &raw, &hostname)).await.unwrap_or_default();
+    if brand { LogoGate { bimi: gate.website, website: gate.website } } else { gate }
 }
 
 /// The ETag of a person's picture: it changes with the picture.

@@ -490,3 +490,43 @@ fn image_size(bytes: &[u8]) -> u32 {
     }
     panic!("not a picture");
 }
+
+/// docs/sender-logos.md: asked for one mail, a company's logo needs that mail's own authentication;
+/// a mail without this server's verdict (here: not stored by its SMTP) gets none and asks nobody
+/// for one, while a person's picture is still found.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_company_logo_needs_the_mail_to_authenticate() {
+    let picture = sample(128, 128, "png");
+    let mut net = FakeNet::default();
+    net.srv.insert("_avatars-sec._tcp.elsewhere.example".into(), vec![(0, 0, 443, "avatars.elsewhere.example".into())]);
+    net.pages.insert(
+        format!("https://avatars.elsewhere.example:443/avatar/{}?s=128&d=404", libravatar_hash(FRIEND)),
+        picture,
+    );
+    let pictures = pictures(net).await;
+    let mini = "mini@example.org";
+    let forged = pictures
+        .server
+        .deliver(
+            mini,
+            "From: Shop <news@shop.example>\nReply-To: help@brand.example\nTo: mini@example.org\nSubject: Sale\n\nHi\n",
+        )
+        .await;
+    for (email, message) in [
+        ("news@shop.example", forged.as_str()),
+        ("help@brand.example", forged.as_str()),
+        // Neither its From nor its Reply-To, a mail of nobody, not a mail id at all.
+        ("news@other.example", forged.as_str()),
+        ("news@shop.example", "e999999"),
+        ("news@shop.example", "x"),
+    ] {
+        let found = pictures.picture(mini, email, &format!("&message={message}")).await;
+        assert_eq!(found.status, StatusCode::NOT_FOUND, "{email} for {message}");
+    }
+    let from_friend = pictures
+        .server
+        .deliver(mini, &format!("From: Friend <{FRIEND}>\nTo: mini@example.org\nSubject: Hi\n\nHi\n"))
+        .await;
+    let found = pictures.picture(mini, FRIEND, &format!("&message={from_friend}")).await;
+    assert_eq!((found.status, kind(&found)), (StatusCode::OK, "photo"), "people's pictures are not gated");
+}

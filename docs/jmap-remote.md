@@ -175,6 +175,8 @@ senders reads fifty rows, not every vCard.
 Two query parameters narrow it, appended to the filled-in template:
 
 - `source=logo`: only steps 5 and 6, for "take the company logo".
+- `message=<emailId>`: the sender as shown for this mail; a company's logo (step
+  6) only as far as the mail authenticated ([sender-logos.md](sender-logos.md)).
 - `local=1`: nothing that needs a request to another server: contact photos
   carried in the card, people here, Faces, local logos and whatever is already
   known from earlier. For readers who switched sender pictures off.
@@ -193,7 +195,8 @@ Only the registrable domain of the address is asked (`news.mail.shop.example`
 becomes `shop.example`), and never for addresses at mail providers such as
 gmail.com or web.de, which belong to people. The server looks for:
 
-1. the SVG logo of a BIMI record (`default._bimi.<domain>` in DNS),
+1. the SVG logo of a BIMI record (`default._bimi.<domain>` in DNS), under an
+   enforced DMARC policy and cleaned to SVG Tiny PS,
 2. the icons the website's start page links (`apple-touch-icon` first, then the
    largest `icon`), at `https://<domain>/` or `https://www.<domain>/`,
 3. `/favicon.ico`.
@@ -201,7 +204,7 @@ gmail.com or web.de, which belong to people. The server looks for:
 The DNS lookup goes out directly; the web requests take the same way as remote
 pictures, through the egress proxy when one is set.
 
-What was found, and that nothing was, is kept in memory for a week and shared by
+What was found is kept in memory for a week (that nothing was, for a day) and shared by
 all accounts, so a company sees at most one request a week from the server, no
 matter who reads its mail and how often. After a restart, or once the week is
 over, the server asks again, so a new logo arrives within a week.
