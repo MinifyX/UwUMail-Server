@@ -47,6 +47,13 @@ The logo is only set in the portal. It is kept in the database, so it is part of
   under `server.brand`) carry `{ name, custom, color, mascot, logo }`.
 - Changing the logo is written to the change log (*Server → Monitoring → Changes*); name, colour and
   mascot are ordinary settings and logged like them.
+- `GET /nyu/<file>` hands out Nyu's painted poses (`uwu.json` and `*.webp`) from
+  `/usr/share/uwumail/nyu` (`UWUMAIL_NYU_DIR` overrides it). The pictures are private and never
+  in this repository: only the official image gets them, from the private Nyu repo when the CI
+  secret `NYU_TOKEN` is set. A server built from source has no folder, so every request is a 404
+  and the portal and the webmail show no Nyu at all, no outlines and no broken images.
+- Every person picks an accent colour (pink, violet, blue, teal, graphite) under *Darstellung*.
+  Pink keeps the admin's colour from `/branding.css`; the others replace it for that person.
 
 What stays UwUMail: the software's own name where it means the software — the UwUMail app, the
 UwUMail Gateway, the SMTP and IMAP greetings, `Received:` headers — and the documentation.
