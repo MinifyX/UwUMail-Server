@@ -230,7 +230,7 @@ Content-Transfer-Encoding: 8bit
                                       <!--
         MJML does not support custom attributes on its components but raw HTML tags does:
         https://github.com/mjmlio/mjml/issues/200
-        -->  <a href="https://fainz.shipping-portal.com/tracking/?tracking_number=00340434999900000017&amp;country=de&amp;postal_code=12345&amp;utm_source=sendcloud&amp;utm_medium=email&amp;utm_campaign=ready_for_shipment&amp;utm_content=tracking_button" data-ref="ref-btn-track-and-trace" style="color: white; text-decoration: none;">
+        -->  <a href="https://fainz.shipping-portal.com/tracking/?tracking_number=00340433999900000017&amp;country=de&amp;postal_code=12345&amp;utm_source=sendcloud&amp;utm_medium=email&amp;utm_campaign=ready_for_shipment&amp;utm_content=tracking_button" data-ref="ref-btn-track-and-trace" style="color: white; text-decoration: none;">
                                         Sendung verfolgen <img width="8px" style="margin-bottom:-1px; padding:0 0 0 10px" src="https://sendcloud-prod-scp-static-files.s3.amazonaws.com/notify/arrow-white.png" />
                                       </a> 
                                     </p>
@@ -785,7 +785,7 @@ Content-Transfer-Encoding: 8bit
                           <tr>
                             <td align="left" style="font-size:0px;padding:0 20px;word-break:break-word;">
                               <div style="font-family:Source Sans Pro, Arial;font-size:14px;line-height:1;text-align:left;color:#000000;"><mj-raw>  </mj-raw>
-                                <a href="https://fainz.shipping-portal.com/tracking/?tracking_number=00340434999900000017&amp;country=de&amp;postal_code=12345&amp;utm_source=sendcloud&amp;utm_medium=email&amp;utm_campaign=ready_for_shipment&amp;utm_content=tracking_button" style="color: #353535;">00340434999900000017</a>
+                                <a href="https://fainz.shipping-portal.com/tracking/?tracking_number=00340433999900000017&amp;country=de&amp;postal_code=12345&amp;utm_source=sendcloud&amp;utm_medium=email&amp;utm_campaign=ready_for_shipment&amp;utm_content=tracking_button" style="color: #353535;">00340433999900000017</a>
                                 <mj-raw>  </mj-raw>
                                 <mj-raw>  </mj-raw>
                               </div>

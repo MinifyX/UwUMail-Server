@@ -346,13 +346,28 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
             add(link.carrier.clone(), number.clone(), 0.95, &mut numbers);
         }
     }
+    // A shop's tracking page on a shipping platform (Sendcloud, AfterShip …) names the number but
+    // not the carrier: the number's own shape or the carrier the mail names. Authenticated mail
+    // only, as anyone can link there.
+    let named = carrier_in(mail, subject, text).filter(|name| *name != "Amazon");
+    let platform_numbers: Vec<String> = if facts.authenticated {
+        mail.links.iter().filter_map(|link| platform_number(link)).collect()
+    } else {
+        Vec::new()
+    };
+    for number in &platform_numbers {
+        let carrier = own_number(&number.to_ascii_lowercase()).map(|(carrier, _)| carrier).or(named);
+        if let Some(carrier) = carrier {
+            add(Carrier::from_name(carrier), number.clone(), 0.9, &mut numbers);
+        }
+    }
     let order_ref = amazon_order(subject)
         .or_else(|| amazon_order(text))
         .or_else(|| order_number(subject))
         .or_else(|| order_number(text));
     // Bare digits count beside a second sign: a link to the carrier, the carrier as sender, or the
     // shop's order they belong to. Phishing copies real number formats.
-    let vouched = !links.is_empty() || carrier_sends || order_ref.is_some();
+    let vouched = !links.is_empty() || !platform_numbers.is_empty() || carrier_sends || order_ref.is_some();
     let mut guessed = false;
     for (_, word) in words(subject).chain(words(text)) {
         if let Some((carrier, number)) = own_number(word) {
@@ -410,7 +425,7 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         .first()
         .map(|(carrier, _, _)| carrier.clone())
         .or_else(|| links.iter().find(|link| link.carrier != Carrier::AmazonLogistics).map(|link| link.carrier.clone()))
-        .or_else(|| carrier_in(mail, subject, text).filter(|name| *name != "Amazon").map(Carrier::from_name));
+        .or_else(|| named.map(Carrier::from_name));
     let numbers: Vec<String> =
         numbers.into_iter().filter(|(of, _, _)| Some(of) == carrier.as_ref()).map(|(_, number, _)| number).collect();
     // With a number, the carrier's own page, never the mail's link; without one, a link on the
@@ -722,6 +737,9 @@ const STATUS_WORDS: &[(ShipmentStatus, &[&str])] = &[
             "is on its way",
             "dispatched",
             "shipping confirmation",
+            // Packed and labelled, handed to the carrier next (Sendcloud's „versandbereit“).
+            "versandbereit",
+            "ready for shipment",
         ],
     ),
     (
@@ -745,6 +763,17 @@ const STATUS_WORDS: &[(ShipmentStatus, &[&str])] = &[
             "thanks for your order",
             "we've received your order",
             "we have received your order",
+            // Shopify: „Deine Bestellung 1234 ist bestätigt!“, „Vielen Dank für deinen Einkauf!“
+            "ist bestätigt",
+            "wurde bestätigt",
+            "vielen dank für deinen einkauf",
+            "vielen dank für ihren einkauf",
+            "danke für deinen einkauf",
+            "danke für ihren einkauf",
+            "order is confirmed",
+            "order has been confirmed",
+            "order confirmed",
+            "thank you for your purchase",
         ],
     ),
 ];
@@ -776,6 +805,10 @@ const NO_SHIPMENT_SUBJECT_WORDS: &[&str] = &[
     "quotation",
     "your account",
     "ihr konto",
+    // A shop's reminder of a cart never ordered.
+    "warenkorb",
+    "your cart",
+    "in your bag",
 ];
 
 /// A parcel waiting for money, folded. Not „Versandgebühr“: a shop's order names its shipping cost.
@@ -1075,14 +1108,58 @@ fn merchant_of(mail: &Mail) -> Option<String> {
         None => {}
     }
     let name = mail.from_name.trim();
+    // A platform sends for the shop (Shopify, Sendcloud): the shop answers at its own domain.
+    let domain = if is_platform(mail.from_domain()) {
+        mail.header("reply-to")
+            .and_then(|to| to.rsplit_once('@'))
+            .map(|(_, host)| host.trim_end_matches(['>', ' ', '"']))
+            .filter(|host| !is_platform(host))
+            .unwrap_or_else(|| mail.from_domain())
+    } else {
+        mail.from_domain()
+    };
     let name = if name.is_empty() {
-        let labels: Vec<&str> = mail.from_domain().split('.').collect();
+        let labels: Vec<&str> = domain.split('.').collect();
         labels.len().checked_sub(2).map(|i| labels[i]).unwrap_or_default()
     } else {
         name
     };
     let name: String = name.chars().take(MAX_NAME_CHARS).collect();
     (!name.is_empty()).then_some(name)
+}
+
+/// Platforms that send mail or host tracking pages for many shops, by registrable domain: never
+/// the shop itself.
+const PLATFORM_DOMAINS: &[&str] = &[
+    "shopifyemail.com",
+    "shopify.com",
+    "myshopify.com",
+    "sendcloud.com",
+    "sendcloud.sc",
+    "shipping-portal.com",
+    "parcelpanel.com",
+    "aftership.com",
+    "narvar.com",
+    "17track.net",
+    "shipstation.com",
+    "parcellab.com",
+    "trackingmore.com",
+    "shipup.co",
+    "returnista.com",
+];
+
+/// Whether `host` is one of [`PLATFORM_DOMAINS`] or under one.
+fn is_platform(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    PLATFORM_DOMAINS
+        .iter()
+        .any(|domain| host.strip_suffix(domain).is_some_and(|rest| rest.is_empty() || rest.ends_with('.')))
+}
+
+/// The tracking number a link to a shipping platform's tracking page names.
+fn platform_number(link: &str) -> Option<String> {
+    let parts = Url::split(link).filter(|parts| link.starts_with("https://") && is_platform(&parts.host))?;
+    number_in(&parts)
 }
 
 /// Path words of a shop's own tracking page.
@@ -1169,6 +1246,11 @@ const NUMBER_KEYS: &[&str] = &[
     "match",
     "trknbr",
     "sendungsnummer",
+    "tracking_number",
+    "tracking-number",
+    "tracknumber",
+    "tracking_code",
+    "trackingcode",
 ];
 const NUMBER_PATH_WORDS: &[&str] = &["parcel", "sendungsinformation", "tracking", "track", "sendungsverfolgung"];
 /// Query keys of redirects that name their target.
