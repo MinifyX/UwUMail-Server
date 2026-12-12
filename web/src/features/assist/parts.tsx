@@ -491,7 +491,7 @@ export function EntriesTable({
   const { t, i18n } = useT();
   const thinking = hasThinking(rows);
   return (
-    <details className="rounded-control border border-hairline p-3">
+    <details className="uwu-disclosure rounded-control border border-hairline p-3">
       <summary className="cursor-pointer text-[13px] font-semibold">
         {t("assist.usage.allEntries", { count: rows.length })}
       </summary>

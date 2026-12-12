@@ -192,7 +192,7 @@ function IssueCard({ issue, delistUrl }: { issue: MicrosoftIssue; delistUrl: str
         <WhatToDo issue={issue} delistUrl={delistUrl} />
       </section>
       {issue.reply && (
-        <details>
+        <details className="uwu-disclosure">
           <summary className="cursor-pointer text-[13px] font-semibold text-muted hover:text-ink">
             {t("microsoft.issues.reply")}
           </summary>
@@ -302,7 +302,7 @@ function Issues() {
         />
       )}
       {resolved.length > 0 && (
-        <details className="rounded-card border border-hairline bg-surface px-5 py-3">
+        <details className="uwu-disclosure rounded-card border border-hairline bg-surface px-5 py-3">
           <summary className="cursor-pointer text-[13px] font-semibold text-muted hover:text-ink">
             {t("microsoft.issues.earlier", { count: resolved.length })}
           </summary>

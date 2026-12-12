@@ -334,7 +334,7 @@ export function NewMovePage() {
             </div>
           )}
         </div>
-        <details>
+        <details className="uwu-disclosure">
           <summary className="cursor-pointer text-[13px] font-semibold">{t("moves.wizard.pace")}</summary>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <Field label={t("moves.settings.parallel")} hint={t("moves.settings.parallelHint")}>

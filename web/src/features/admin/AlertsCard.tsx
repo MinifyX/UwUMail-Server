@@ -160,7 +160,7 @@ export function AlertsCard() {
           </ul>
         )}
         {data && data.resolved.length > 0 && (
-          <details>
+          <details className="uwu-disclosure">
             <summary className="cursor-pointer text-[13px] font-semibold text-muted hover:text-ink">
               {t("alerts.history", { count: data.resolved.length })}
             </summary>

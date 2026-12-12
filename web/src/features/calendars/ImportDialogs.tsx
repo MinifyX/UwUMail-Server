@@ -1,4 +1,15 @@
-import { Button, Field, Segmented, Select, TextInput, Toggle, Card, ICONS, Dialog, UploadButton } from "@uwusuite/design";
+import {
+  Button,
+  Field,
+  Segmented,
+  Select,
+  TextInput,
+  Toggle,
+  Card,
+  ICONS,
+  Dialog,
+  UploadButton,
+} from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudDownload, FileUp } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
@@ -32,7 +43,7 @@ function Problems({ problems, truncated }: { problems: ImportProblem[]; truncate
   const { t } = useT();
   if (problems.length === 0) return null;
   return (
-    <details className="text-[13px]">
+    <details className="uwu-disclosure text-[13px]">
       <summary className="cursor-pointer text-muted">{t("calendars.import.problems")}</summary>
       <ul className="mt-1 flex max-h-48 flex-col gap-0.5 overflow-auto">
         {problems.map((problem, index) => (

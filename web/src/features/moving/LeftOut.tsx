@@ -94,7 +94,7 @@ export function LeftOut({ counts, path }: { counts: LeftOutCounts; path: string 
   return (
     <div className="flex flex-col gap-0.5 text-[12px] text-muted">
       <p>{parts.join(" · ")}</p>
-      <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <details className="uwu-disclosure" onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary className="cursor-pointer font-semibold text-pink-ink hover:underline">{t("leftOut.show")}</summary>
         {open && <LeftOutTable path={path} total={counts.messagesSkipped} />}
       </details>

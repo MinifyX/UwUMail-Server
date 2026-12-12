@@ -200,7 +200,7 @@ function RunCard({ run, control, away }: { run: UpdateRun; control: RunControl; 
         {away && active && <p className="text-[13px] text-muted">{t("updates.run.away")}</p>}
         {shown?.state === "failed" && active && <FailedStep step={shown} control={control} />}
         {shown?.log && (
-          <details open={active} className="rounded-control bg-canvas px-3 py-2">
+          <details open={active} className="uwu-disclosure rounded-control bg-canvas px-3 py-2">
             <summary className="cursor-pointer text-[13px] font-semibold">
               {t("updates.run.log", { step: t(`updates.steps.${shown.kind}`) })}
             </summary>

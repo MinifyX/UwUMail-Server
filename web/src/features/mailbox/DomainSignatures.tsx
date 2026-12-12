@@ -289,7 +289,7 @@ function DomainEditor({ overview, domain }: { overview: SignatureOverview; domai
         </div>
       )}
       {identities.length > 0 && (
-        <details className="rounded-control border border-hairline px-4 py-2" open={exceptions > 0}>
+        <details className="uwu-disclosure rounded-control border border-hairline px-4 py-2" open={exceptions > 0}>
           <summary className="cursor-pointer py-1 text-sm font-semibold">
             {t("mailbox.signatures.exceptions", { count: exceptions })}
           </summary>
