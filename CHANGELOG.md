@@ -3,6 +3,13 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- Codes: autofill only when the From domain's own DKIM signature vouches for the mail (and DMARC
+  passed on it, where the domain has a record). A DMARC pass on SPF alone now shows the code like
+  SPF alone: with a warning, never filled in or pushed. Guessed codes from signed mail stay
+  autofill codes (docs/verification-codes.md).
+
 ## 0.47.1
 
 - Shipments: shop mails through platforms are recognised. Shopify's order confirmation („Deine

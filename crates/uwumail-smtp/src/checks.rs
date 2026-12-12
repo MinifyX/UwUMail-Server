@@ -28,8 +28,9 @@ pub struct Verdict {
     pub sender_verified: bool,
     /// SPF or DKIM passed aligned with the From domain.
     pub dmarc_passed: bool,
-    /// A DKIM signature holds whose `d=` has the registrable domain of From (relaxed alignment) and
-    /// the domain publishes no DMARC record. Enough to trust a guessed code.
+    /// A DKIM signature holds whose `d=` has the registrable domain of From (relaxed alignment): with
+    /// a DMARC record, DMARC passed on DKIM; without one, the signature alone. What a guessed code
+    /// needs to be offered for autofill: a DMARC pass on SPF alone is not enough.
     pub dkim_aligned: bool,
     /// SPF passed for a MAIL FROM with the registrable domain of From, without a DMARC record. Only a
     /// guessed code to show, not one to fill in (`docs/verification-codes.md`).
@@ -196,7 +197,11 @@ pub async fn verify(ctx: &Context, ip: IpAddr, helo: &str, mail_from: &str, raw:
     // With a DMARC record its verdict decides; alignment alone only speaks for domains without one
     // (security-audit-0.30.0 R30-02: a record that asks for strict alignment is not bypassed).
     let no_dmarc_record = dmarc.dmarc_record().is_none();
-    let dkim_aligned = no_dmarc_record && dkim_aligned(&dkim, from_domain.as_deref());
+    let dkim_aligned = if no_dmarc_record {
+        dkim_aligned(&dkim, from_domain.as_deref())
+    } else {
+        matches!(dmarc.dkim_result(), DmarcResult::Pass)
+    };
     let spf_aligned = no_dmarc_record
         && spf.result() == SpfResult::Pass
         && from_domain.as_deref().is_some_and(|from| crate::forward::aligned(mail_from_domain, from));

@@ -32,15 +32,40 @@ async fn codes_are_looked_for_once_in_mail_with_our_verdicts() {
     let bare = rig.deliver(&rig.mia, &mail("", 5)).await;
     // A DMARC record that failed decides, whatever the alignment says (R30-02).
     let refused = rig.deliver(&rig.mia, &mail(&ours("dkim=pass header.d=example.com; dmarc=fail"), 7)).await;
+    // DMARC passed on SPF only, the signature is a mailer's: shown, not filled in.
+    let dmarc_on_spf = rig
+        .deliver(
+            &rig.mia,
+            &mail(
+                &ours("dkim=pass header.d=mailer.example.net; spf=pass smtp.mailfrom=bounce@example.com; dmarc=pass"),
+                8,
+            ),
+        )
+        .await;
+    // Results another server wrote are not ours, however good they look.
+    let foreign = rig
+        .deliver(
+            &rig.mia,
+            &mail(
+                "Received: from lock.example.com\n\tby mx.example.org (UwUMail) with ESMTPSA id 1\n\
+Authentication-Results: mx.example.net; dkim=pass header.d=example.com; dmarc=pass\n",
+                9,
+            ),
+        )
+        .await;
 
     let (_tx, shutdown) = watch::channel(false);
     rig.assist.clone().run_verification_rescan(shutdown.clone()).await;
-    let found =
-        rig.store.verifications(rig.mia.id, vec![signed, spf_only, stranger, appended, bare, refused]).await.unwrap();
+    let found = rig
+        .store
+        .verifications(rig.mia.id, vec![signed, spf_only, stranger, appended, bare, refused, dmarc_on_spf, foreign])
+        .await
+        .unwrap();
     assert_eq!(found[&signed].code.as_deref(), Some("133900"));
     assert!(found[&signed].autofill);
     assert!(!found[&spf_only].autofill, "SPF alone is shown, never filled in");
-    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(!found[&dmarc_on_spf].autofill, "a DMARC pass on SPF is not a signature");
+    assert_eq!(found.len(), 3, "{found:?}");
     assert!(rig.store.setting(&format!("verification-rescan:{DETECTOR_VERSION}")).await.unwrap().is_some());
 
     // Done once: a mail that arrives later without its code is not read again by this version.

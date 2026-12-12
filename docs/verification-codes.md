@@ -117,14 +117,16 @@ uses up the real sender's limit:
 
 | The sender | Guess | `autofill` |
 | --- | --- | --- |
-| DMARC passed | yes | yes |
+| DMARC passed on a DKIM signature aligned with From | yes | yes |
+| DMARC passed on SPF only | yes | no |
 | a DKIM signature passed whose domain is the From domain or shares its registrable domain, without a DMARC record | yes | yes |
 | logged in here and sent through submission, as the only account on its registrable domain (see below) | yes | yes |
 | logged in here and sent through submission, on a domain other accounts share | yes | no |
 | only SPF passed, for an envelope sender in the From domain's registrable domain, without a DMARC record | yes | no |
 | anything else | no | – |
 
-Why: an aligned DKIM signature proves what DMARC would prove with `p=none`, that
+Why: only the From domain's own key binds the text of the mail to the domain; a DMARC pass on SPF
+vouches for the envelope only, like SPF alone. An aligned DKIM signature proves what DMARC would prove with `p=none`, that
 the From domain's key signed the mail; DMARC only adds the policy for what to do
 when it fails, and a code is only taken when it passed. Many small services sign
 but publish no DMARC record. SPF alone says less: it vouches for the envelope,
