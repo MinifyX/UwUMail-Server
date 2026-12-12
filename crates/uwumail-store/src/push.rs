@@ -440,15 +440,22 @@ impl Store {
         .await
     }
 
-    /// The newest new mail in `account_id` since state `since` that `reader` may read, and how many
-    /// there are (JMAP `EmailPreview`, docs/jmap-push.md): new as in [`Store::push_deliveries`],
-    /// and for someone else only in a folder shared with them.
-    pub async fn push_preview(&self, account_id: i64, since: i64, reader: i64) -> Result<Option<PushPreview>> {
+    /// The newest new mail in `account_id` between states `since` and `until` that `reader` may
+    /// read, and how many there are (JMAP `EmailPreview`, docs/jmap-push.md): new as in
+    /// [`Store::push_deliveries`], and for someone else only in a folder shared with them. `until`
+    /// keeps mail of the next round out of this one (PP-2).
+    pub async fn push_preview(
+        &self,
+        account_id: i64,
+        since: i64,
+        until: i64,
+        reader: i64,
+    ) -> Result<Option<PushPreview>> {
         self.read(move |conn| {
             let mut stmt = conn.prepare_cached(&format!(
                 "SELECT e.id, e.thread_id, e.subject, e.from_addr, COUNT(*) OVER () FROM changes c
                  JOIN emails e ON e.id = c.object_id AND e.account_id = c.account_id
-                 WHERE c.account_id = ?1 AND c.modseq > ?2 AND c.kind = 'Email' AND c.change = 'created'
+                 WHERE c.account_id = ?1 AND c.modseq > ?2 AND c.modseq <= ?4 AND c.kind = 'Email' AND c.change = 'created'
                    AND NOT EXISTS (SELECT 1 FROM email_keywords k
                                    WHERE k.email_id = e.id AND lower(k.keyword) IN ('$seen', '$draft'))
                    AND EXISTS (SELECT 1 FROM email_mailboxes em JOIN mailboxes m ON m.id = em.mailbox_id
@@ -460,7 +467,7 @@ impl Store {
                  ORDER BY e.received_at DESC, e.id DESC LIMIT 1"
             ))?;
             let preview = stmt
-                .query_row(params![account_id, since, reader], |row| {
+                .query_row(params![account_id, since, reader, until], |row| {
                     let from: Option<String> = row.get(3)?;
                     Ok(PushPreview {
                         email_id: row.get(0)?,
@@ -909,19 +916,23 @@ mod tests {
         let nyu = account(&store, "nyu").await;
 
         let since = ingest(&store, mini, MailboxRole::Inbox, &["$seen"]).await;
-        assert_eq!(store.push_preview(mini, since, mini).await.unwrap(), None);
+        assert_eq!(store.push_preview(mini, since, i64::MAX, mini).await.unwrap(), None);
         ingest(&store, mini, MailboxRole::Inbox, &[]).await;
         ingest(&store, mini, MailboxRole::Inbox, &[]).await;
-        let preview = store.push_preview(mini, since, mini).await.unwrap().unwrap();
+        let preview = store.push_preview(mini, since, i64::MAX, mini).await.unwrap().unwrap();
         assert_eq!((preview.subject.as_str(), preview.count), ("Hi", 2));
         assert_eq!(preview.from.unwrap().email, "nyu@example.net");
+        // Mail after `until` belongs to the next round.
+        let until = store.account_modseq(mini).await.unwrap();
+        ingest(&store, mini, MailboxRole::Inbox, &[]).await;
+        assert_eq!(store.push_preview(mini, since, until, mini).await.unwrap().unwrap().count, 2);
 
         // Nyu only once the inbox is shared with them.
-        assert_eq!(store.push_preview(mini, since, nyu).await.unwrap(), None);
+        assert_eq!(store.push_preview(mini, since, i64::MAX, nyu).await.unwrap(), None);
         let inbox =
             store.mailboxes(mini).await.unwrap().into_iter().find(|m| m.role == Some(MailboxRole::Inbox)).unwrap();
         store.set_mailbox_acl_for(mini, inbox.id, nyu, "lr").await.unwrap();
-        assert_eq!(store.push_preview(mini, since, nyu).await.unwrap().unwrap().count, 2);
+        assert_eq!(store.push_preview(mini, since, i64::MAX, nyu).await.unwrap().unwrap().count, 3);
     }
 
     #[tokio::test]

@@ -851,3 +851,21 @@ async fn previews_go_encrypted_to_those_who_named_them() {
     assert_eq!(body["from"], json!({ "name": "Nyu", "email": "nyu@example.net" }));
     assert_eq!((body["subject"].as_str(), body["count"].as_i64()), (Some("Wochenplan"), Some(1)));
 }
+
+#[tokio::test]
+async fn previews_come_at_most_once_per_interval_and_delivery_rings_for_the_rest() {
+    let timing = PushTiming { debounce: Duration::from_millis(50), min_interval: Duration::from_secs(3) };
+    let mut setup = setup_with(timing).await;
+    let device = Device::new();
+    setup.subscribe(MINI, "preview", Some(&device), json!(["EmailDelivery", "EmailPreview"])).await;
+
+    setup.server.deliver(MINI, &mail("Eins")).await;
+    let first = device.decrypt(&setup.next_for("preview").await.body);
+    assert_eq!((first["@type"].as_str(), first["subject"].as_str()), (Some("EmailPreview"), Some("Eins")));
+
+    // Within the interval no second preview: the mail rings as EmailDelivery once the interval is over.
+    setup.server.deliver(MINI, &mail("Zwei")).await;
+    let second = device.decrypt(&setup.next_for("preview").await.body);
+    assert_eq!(second["@type"], "StateChange", "{second}");
+    assert!(second["changed"].as_object().unwrap().values().any(|states| states.get("EmailDelivery").is_some()));
+}

@@ -32,10 +32,12 @@ the item ids, and the source's or collection's name only when encrypted (see
 [news.md](news.md#notifications)).
 A subscription that came with keys and whose `types` name `EmailPreview`
 (`null` is not enough) gets what a notification shows for new mail: sender and
-subject of the newest message, cut to 60 and 120 characters, and how many came
+subject of the newest message, without control or direction characters and cut to
+60 (name) and 120 (address, subject) characters, and how many came
 in that round. It is the same new mail as `EmailDelivery` (unread, not in
 drafts, sent, junk, trash or newsletters), for a shared folder only to those who
-may read it, one push per account and round, urgent, and in place of
+may read it, one push per account and round but at most one every few seconds
+(more mail in that time rings as `EmailDelivery`), urgent, and in place of
 `EmailDelivery` (an app can name both and works with servers without previews
 too). An app that has no access
 to the mailbox while the device is locked (the iOS notification extension) can

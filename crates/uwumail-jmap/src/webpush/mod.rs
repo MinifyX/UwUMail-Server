@@ -69,6 +69,7 @@ const TOPIC: &str = "jmap-state";
 /// notification, and small enough for Apple's 4 KB through a relay (docs/jmap-push.md).
 const PREVIEW_NAME_CHARS: usize = 60;
 const PREVIEW_SUBJECT_CHARS: usize = 120;
+const PREVIEW_ADDRESS_CHARS: usize = 120;
 /// Expired subscriptions and those whose login ended are dropped this often.
 const PURGE_INTERVAL: Duration = Duration::from_secs(3600);
 /// New subscriptions per account and hour: each sends one request to an address of the client's
@@ -136,6 +137,9 @@ pub(crate) struct WebPush {
     code_budget: Arc<Mutex<CodeBudget>>,
     /// Code pushes on the way (VC-04).
     code_sends: Arc<Semaphore>,
+    /// When each subscription last got an `EmailPreview`, and the previews on the way (PP-3).
+    preview_sent: Arc<Mutex<HashMap<i64, Instant>>>,
+    preview_sends: Arc<Semaphore>,
     timing: PushTiming,
 }
 
@@ -184,6 +188,8 @@ impl WebPush {
             creates: Arc::default(),
             code_budget: Arc::default(),
             code_sends: Arc::new(Semaphore::new(CODE_PUSHES_IN_FLIGHT)),
+            preview_sent: Arc::default(),
+            preview_sends: Arc::new(Semaphore::new(CODE_PUSHES_IN_FLIGHT)),
             timing: PushTiming::default(),
         }
     }
@@ -477,7 +483,7 @@ impl WebPush {
         // Per account that follows: its StateChange, by the account id it names.
         let mut by_follower: HashMap<i64, Map<String, Value>> = HashMap::new();
         // Per account that follows: the accounts it got new mail in, and since when.
-        let mut new_mail: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
+        let mut new_mail: HashMap<i64, Vec<(i64, i64, i64)>> = HashMap::new();
         for (account_id, (since, modseq)) in accounts {
             let Ok(kinds) = store.changed_kinds(account_id, since, modseq).await else { continue };
             if kinds.is_empty() {
@@ -494,7 +500,7 @@ impl WebPush {
             let Ok(audience) = store.push_audience(account_id).await else { continue };
             for follower in audience {
                 if delivered.contains(&follower) {
-                    new_mail.entry(follower).or_default().push((account_id, since));
+                    new_mail.entry(follower).or_default().push((account_id, since, modseq));
                 }
                 let wanted = |kind: &str| {
                     (kind != "EmailDelivery" || delivered.contains(&follower)) && known.iter().any(|k| k == kind)
@@ -519,7 +525,7 @@ impl WebPush {
                 return;
             }
         };
-        self.previews(store, &targets, &new_mail).await;
+        let previewed = self.previews(store, &targets, &new_mail).await;
         let now = Instant::now();
         let mut sends = Vec::new();
         for target in targets {
@@ -527,14 +533,15 @@ impl WebPush {
             else {
                 continue;
             };
-            // Who gets the preview needs no EmailDelivery as well: an app shows a notification for
-            // each. A server without previews sends EmailDelivery, so an app can name both.
-            if wants_named(&target, "EmailPreview") {
-                changed.retain(|_, states| {
+            // Who got the preview needs no EmailDelivery as well: an app shows a notification for
+            // each. A server without previews sends EmailDelivery, so an app can name both; and
+            // where no preview went out, EmailDelivery still does (PP-1).
+            changed.retain(|account, states| {
+                if previewed.contains(&(target.id, account.clone())) {
                     states.as_object_mut().map(|states| states.remove("EmailDelivery"));
-                    states.as_object().is_some_and(|states| !states.is_empty())
-                });
-            }
+                }
+                states.as_object().is_some_and(|states| !states.is_empty())
+            });
             if changed.is_empty() {
                 continue;
             }
@@ -566,21 +573,54 @@ impl WebPush {
 
     /// Pushes sender and subject of the newest new mail to the subscriptions that asked for
     /// `EmailPreview` by name and gave keys, like a code: it is content. One push per account the
-    /// mail came into, with how many came; urgent, replacing nothing.
-    async fn previews(&self, store: &Store, targets: &[PushTarget], new_mail: &HashMap<i64, Vec<(i64, i64)>>) {
+    /// mail came into, with how many came; urgent, replacing nothing. At most one per subscription
+    /// and `min_interval`, and a bounded number on the way (PP-3): mail beyond that rings as an
+    /// ordinary EmailDelivery. Returns the subscriptions and account ids a preview went out for.
+    async fn previews(
+        &self,
+        store: &Store,
+        targets: &[PushTarget],
+        new_mail: &HashMap<i64, Vec<(i64, i64, i64)>>,
+    ) -> HashSet<(i64, String)> {
+        let mut previewed = HashSet::new();
         let mut bodies: HashMap<(i64, i64), Option<Value>> = HashMap::new();
+        let now = Instant::now();
+        let min_interval = self.timing.min_interval;
         for target in targets.iter().filter(|t| wants_named(t, "EmailPreview")) {
-            for &(account_id, since) in new_mail.get(&target.account_id).into_iter().flatten() {
+            for &(account_id, since, modseq) in new_mail.get(&target.account_id).into_iter().flatten() {
+                {
+                    let mut sent = self.preview_sent.lock().unwrap_or_else(|e| e.into_inner());
+                    sent.retain(|_, at| now.duration_since(*at) < min_interval);
+                    if sent.contains_key(&target.id) {
+                        continue;
+                    }
+                }
                 let key = (target.account_id, account_id);
                 if let std::collections::hash_map::Entry::Vacant(slot) = bodies.entry(key) {
-                    let preview = store.push_preview(account_id, since, target.account_id).await.ok().flatten();
+                    let preview = match store.push_preview(account_id, since, modseq, target.account_id).await {
+                        Ok(preview) => preview,
+                        Err(err) => {
+                            tracing::warn!(%err, "reading a push preview failed");
+                            None
+                        }
+                    };
                     slot.insert(preview.map(|p| preview_json(account_id, &p)));
                 }
                 let Some(Some(body)) = bodies.get(&key).cloned() else { continue };
+                let Ok(permit) = self.preview_sends.clone().try_acquire_owned() else {
+                    tracing::debug!(subscription = target.id, "too many preview pushes on the way");
+                    continue;
+                };
+                self.preview_sent.lock().unwrap_or_else(|e| e.into_inner()).insert(target.id, now);
+                previewed.insert((target.id, ids::account(account_id)));
                 let (push, target) = (self.clone(), target.clone());
-                tokio::spawn(async move { push.deliver_alert(&target, &body).await });
+                tokio::spawn(async move {
+                    push.deliver_alert(&target, &body).await;
+                    drop(permit);
+                });
             }
         }
+        previewed
     }
 
     /// Pushes a calendar alert to the account's subscriptions that asked for `CalendarAlert` (or
@@ -739,7 +779,13 @@ fn wants_named(target: &PushTarget, kind: &str) -> bool {
 /// The push for new mail with what a notification shows: sender and subject of the newest, cut
 /// short so the push stays small, and how many came.
 fn preview_json(account_id: i64, preview: &uwumail_store::PushPreview) -> Value {
-    let clip = |text: &str, max: usize| text.chars().take(max).collect::<String>();
+    // Control and direction characters could make a notification misleading (PP-4).
+    let clip = |text: &str, max: usize| {
+        text.chars()
+            .filter(|c| !c.is_control() && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'))
+            .take(max)
+            .collect::<String>()
+    };
     json!({
         "@type": "EmailPreview",
         "accountId": ids::account(account_id),
@@ -748,7 +794,7 @@ fn preview_json(account_id: i64, preview: &uwumail_store::PushPreview) -> Value 
         "count": preview.count,
         "from": preview.from.as_ref().map(|from| json!({
             "name": from.name.as_deref().map(|name| clip(name, PREVIEW_NAME_CHARS)),
-            "email": clip(&from.email, PREVIEW_SUBJECT_CHARS),
+            "email": clip(&from.email, PREVIEW_ADDRESS_CHARS),
         })),
         "subject": clip(&preview.subject, PREVIEW_SUBJECT_CHARS),
     })
