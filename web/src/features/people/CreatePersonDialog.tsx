@@ -236,10 +236,10 @@ function CreatePerson({
           </Field>
           <Field label={t("people.create.address")}>
             {(id) => (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <TextInput
                   id={id}
-                  className="min-w-0 flex-1"
+                  className="min-w-0 flex-1 basis-32"
                   required
                   aria-label={t("people.create.localPart")}
                   autoComplete="off"
@@ -248,23 +248,26 @@ function CreatePerson({
                   value={localPart}
                   onChange={(event) => setLocalPart(event.target.value.replace(/[@\s]/g, ""))}
                 />
-                <span className="text-muted">@</span>
-                {(domains.data?.length ?? 0) > 1 ? (
-                  <Select
-                    aria-label={t("people.create.domain")}
-                    className="min-w-0 flex-1"
-                    value={chosenDomain}
-                    onChange={(event) => setDomain(event.target.value)}
-                  >
-                    {domains.data?.map((entry) => (
-                      <option key={entry.name} value={entry.name}>
-                        {entry.name}
-                      </option>
-                    ))}
-                  </Select>
-                ) : (
-                  <span className="shrink-0 text-sm font-semibold">{chosenDomain}</span>
-                )}
+                {/* The @ stays with the domain when the row wraps on a phone. */}
+                <span className="flex min-w-0 flex-1 basis-40 items-center gap-2">
+                  <span className="text-muted">@</span>
+                  {(domains.data?.length ?? 0) > 1 ? (
+                    <Select
+                      aria-label={t("people.create.domain")}
+                      className="min-w-0 flex-1"
+                      value={chosenDomain}
+                      onChange={(event) => setDomain(event.target.value)}
+                    >
+                      {domains.data?.map((entry) => (
+                        <option key={entry.name} value={entry.name}>
+                          {entry.name}
+                        </option>
+                      ))}
+                    </Select>
+                  ) : (
+                    <span className="shrink-0 text-sm font-semibold">{chosenDomain}</span>
+                  )}
+                </span>
               </div>
             )}
           </Field>

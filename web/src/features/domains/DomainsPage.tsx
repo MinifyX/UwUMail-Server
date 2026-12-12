@@ -145,7 +145,7 @@ export function DomainsPage() {
                     : "flex h-full flex-col gap-3 rounded-card border border-hairline bg-surface p-4 transition-colors hover:border-pink-tint-strong hover:bg-pink-tint/30"
                 }
               >
-                <span className="flex min-w-0 items-center gap-3">
+                <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-pink-tint text-pink-ink">
                     <Icon icon={ICONS.website} className="size-[18px]" aria-hidden />
                   </span>
@@ -154,8 +154,14 @@ export function DomainsPage() {
                 </span>
                 <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted sm:ml-auto">
                   <DnsStatusPill status={domain.dns?.status ?? null} />
-                  {domain.kind !== "masked" && <span>{t("domains.people", { count: domain.people })}</span>}
-                  {domain.aliases > 0 && <span>· {t("domains.aliases", { count: domain.aliases })}</span>}
+                  {/* The dot ends the item before it, so a wrapped line never starts with one. */}
+                  {domain.kind !== "masked" && (
+                    <span>
+                      {t("domains.people", { count: domain.people })}
+                      {domain.aliases > 0 && "\u00a0·"}
+                    </span>
+                  )}
+                  {domain.aliases > 0 && <span>{t("domains.aliases", { count: domain.aliases })}</span>}
                 </span>
               </Link>
             </li>

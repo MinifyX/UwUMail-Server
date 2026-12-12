@@ -309,7 +309,11 @@ export function AccountHome({ session }: { session: Session }) {
               : t("account.tiles.secondFactor")
           }
         />
-        <StatTile icon={ICONS.calendar} value={formatDate(data.createdAt, language)} label={t("account.tiles.since")} />
+        <StatTile
+          icon={ICONS.calendar}
+          value={formatDate(data.createdAt, language, { dateStyle: "medium" })}
+          label={t("account.tiles.since")}
+        />
       </div>
 
       <div className="uwu-stagger grid gap-5 lg:grid-cols-[1.3fr_1fr]">

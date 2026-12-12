@@ -219,7 +219,7 @@ function WelcomeStep({ hostname, onCode }: { hostname: string; onCode: (code: st
         <div className="flex flex-col gap-2 rounded-control bg-canvas p-3">
           <p className="text-[13px] text-muted">{t("setup.welcome.whereSimple")}</p>
           <div className="flex items-center gap-1 rounded-control bg-surface px-2.5 py-1.5">
-            <code className="min-w-0 flex-1 text-[12px] break-all select-all">{command}</code>
+            <code className="min-w-0 flex-1 text-[12px] break-words select-all">{command}</code>
             <CopyButton value={command} />
           </div>
         </div>
