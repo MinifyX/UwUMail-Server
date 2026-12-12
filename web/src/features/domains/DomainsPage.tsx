@@ -78,6 +78,7 @@ function CreateDomain({
       </Field>
       <div className="flex flex-col gap-2">
         <Segmented
+          className="w-full"
           label={t("maskedDomains.kind.label")}
           value={kind}
           onChange={setKind}
