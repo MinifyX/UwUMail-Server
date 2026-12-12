@@ -5,7 +5,7 @@
  * every setup code except one starting with "wrong" works, and the Cloudflare token "wrong" fails.
  * A login at the OpenID Connect provider is a page of its own and cannot be played here, but what
  * the server sends back can: `/login?oidcError=refused` or `/login?pending=mock&methods=totp,recovery`.
- * `/oauth/authorize?client_id=uwu-thunderbird&redirect_uri=http://127.0.0.1:5000/&scope=openid+mail+smtp`
+ * `/oauth/authorize?response_type=code&client_id=uwu-thunderbird&redirect_uri=http://127.0.0.1:5000/&scope=openid+mail+smtp`
  * shows the consent page of an app; the client id "uwu-unknown" is not registered, "uwu-known" was
  * allowed before.
  * Production builds never include this file.
