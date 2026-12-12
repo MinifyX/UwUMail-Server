@@ -205,7 +205,10 @@ impl Store {
         self.read(move |conn| {
             Ok(conn.query_row(
                 "SELECT EXISTS (SELECT 1 FROM emails WHERE account_id = ?1 AND blob_hash = ?2)
-                     OR EXISTS (SELECT 1 FROM uploads WHERE account_id = ?1 AND blob_hash = ?2)",
+                     OR EXISTS (SELECT 1 FROM uploads WHERE account_id = ?1 AND blob_hash = ?2)
+                     -- A receipt keeps its mail after the mail is gone (docs/jmap-receipts.md).
+                     OR EXISTS (SELECT 1 FROM receipt_mails m JOIN receipts r ON r.id = m.receipt_id
+                                WHERE r.account_id = ?1 AND m.blob_hash = ?2)",
                 params![account_id, key],
                 |row| row.get(0),
             )?)

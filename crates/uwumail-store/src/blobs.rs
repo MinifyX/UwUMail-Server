@@ -7,7 +7,7 @@ use crate::{Result, Store, StoreError, now};
 
 /// SHA-256 of a blob's content, hex encoded.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct BlobHash(String);
+pub struct BlobHash(pub(crate) String);
 
 impl BlobHash {
     pub fn of(bytes: &[u8]) -> BlobHash {
