@@ -787,6 +787,7 @@ async fn verification_codes_go_encrypted_to_those_who_asked_for_them() {
         expires_at,
         source: Source::Header,
         autofill: true,
+        foreign: false,
     };
     let id = setup.server.id(MINI).await;
     setup.server.store.record_verification(id, vec![number], &found, "example.net").await.unwrap();

@@ -231,9 +231,12 @@ pub async fn verify(ctx: &Context, ip: IpAddr, helo: &str, mail_from: &str, raw:
 /// Whether a DKIM signature holds for the registrable domain of `from_domain`.
 fn dkim_aligned(dkim: &[DkimOutput<'_>], from_domain: Option<&str>) -> bool {
     let Some(from) = from_domain else { return false };
+    // A signature over only part of the body (`l=`) vouches for nothing after it (security-audit-0.49.0 ML-3).
     dkim.iter().any(|output| {
         output.result() == &DkimResult::Pass
-            && output.signature().is_some_and(|signature| crate::forward::aligned(&signature.d, from))
+            && output
+                .signature()
+                .is_some_and(|signature| signature.l == 0 && crate::forward::aligned(&signature.d, from))
     })
 }
 
