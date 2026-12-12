@@ -1,46 +1,14 @@
 import { Button, ICONS, StatusDot, type StatusState } from "@uwusuite/design";
 import { useQuery } from "@tanstack/react-query";
-import { MailWarning } from "lucide-react";
 import { useState } from "react";
-import { TabbedPage } from "@/components/ui/TabbedPage";
-import { BackupsPage } from "@/features/backups/BackupsPage";
-import { MicrosoftPage } from "@/features/microsoft/MicrosoftPage";
-import { MailFlowPage } from "@/features/setup/SetupPage";
-import { StatsPage } from "@/features/stats/StatsPage";
+import { PageHeader } from "@/components/ui/Page";
 import { useT } from "@/i18n";
 import { CreatePersonDialog } from "@/features/people/CreatePersonDialog";
-import { api, type HealthLevel, type Overview, type Session } from "@/lib/api";
+import { api, type HealthLevel, type Overview } from "@/lib/api";
 import { AdminHome } from "./AdminHome";
 import { useAlerts } from "./AlertsCard";
 import { calmLevel } from "./calm";
 import { useHealth } from "./HealthCard";
-
-/**
- * Server → Overview: how the server is doing, what happened, how mail comes and goes, whether
- * Microsoft takes it, and backups.
- */
-export type ServerTab = "overview" | "stats" | "mailFlow" | "microsoft" | "backups";
-export const SERVER_PATHS: Record<ServerTab, string> = {
-  overview: "/admin",
-  stats: "/admin/stats",
-  mailFlow: "/admin/mail-flow",
-  microsoft: "/admin/microsoft",
-  backups: "/admin/backups",
-};
-const KIND_ICONS = {
-  overview: ICONS.overview,
-  stats: ICONS.stats,
-  mailFlow: ICONS.mailFlow,
-  microsoft: MailWarning,
-  backups: ICONS.backup,
-};
-const INTROS: Record<ServerTab, string> = {
-  overview: "admin.intro",
-  stats: "stats.intro",
-  mailFlow: "setup.page.intro",
-  microsoft: "microsoft.intro",
-  backups: "backups.intro",
-};
 
 const DOTS: Record<HealthLevel, StatusState> = {
   ok: "online",
@@ -80,37 +48,24 @@ function StatusLine() {
   );
 }
 
-export function ServerPage({ tab = "overview", session }: { tab?: ServerTab; session: Session }) {
+/** Server → Overview: how the server is doing at a glance; everything else has its own place in the menu. */
+export function ServerPage() {
   const { t } = useT();
   const [creating, setCreating] = useState(false);
-  const overview = tab === "overview";
   return (
-    <TabbedPage<ServerTab>
-      title={t("admin.title")}
-      large={overview}
-      intro={overview ? <StatusLine /> : t(INTROS[tab])}
-      actions={
-        overview && (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t("admin.title")}
+        large
+        intro={<StatusLine />}
+        actions={
           <Button variant="primary" icon={ICONS.addContact} onClick={() => setCreating(true)}>
             {t("people.add")}
           </Button>
-        )
-      }
-      label={t("admin.tab")}
-      value={tab}
-      tabs={(Object.keys(SERVER_PATHS) as ServerTab[]).map((value) => ({
-        value,
-        to: SERVER_PATHS[value],
-        icon: KIND_ICONS[value],
-        label: t(`admin.tabs.${value}`),
-      }))}
-    >
-      {tab === "overview" && <AdminHome />}
-      {tab === "stats" && <StatsPage />}
-      {tab === "mailFlow" && <MailFlowPage session={session} />}
-      {tab === "microsoft" && <MicrosoftPage />}
-      {tab === "backups" && <BackupsPage />}
-      {overview && <CreatePersonDialog open={creating} onClose={() => setCreating(false)} />}
-    </TabbedPage>
+        }
+      />
+      <AdminHome />
+      <CreatePersonDialog open={creating} onClose={() => setCreating(false)} />
+    </div>
   );
 }

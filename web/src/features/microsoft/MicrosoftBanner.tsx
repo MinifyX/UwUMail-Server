@@ -42,7 +42,7 @@ export function MicrosoftBanner() {
             <ExternalAnchor href={query.data?.delistUrl || DELIST_URL}>{t("microsoft.banner.delist")}</ExternalAnchor>
           )}
           <Link
-            to="/admin/microsoft"
+            to="/admin/delivery/microsoft"
             className="inline-flex items-center gap-0.5 font-semibold text-pink-ink hover:underline"
           >
             {t("microsoft.banner.open")}

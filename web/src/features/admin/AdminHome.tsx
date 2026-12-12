@@ -7,7 +7,7 @@ import { useT } from "@/i18n";
 import { api, type Overview } from "@/lib/api";
 import { formatBytes, formatDuration } from "@/lib/format";
 import { useAdminPrefs, useSaveAdminPref, type AdminView } from "./adminPrefs";
-import { AlertMailChoice, AlertsCard } from "./AlertsCard";
+import { AlertsCard } from "./AlertsCard";
 import { HealthCard } from "./HealthCard";
 import { NewsCard } from "./NewsCard";
 import { SimpleHome } from "./SimpleHome";
@@ -31,25 +31,15 @@ function ViewSwitch() {
   );
 }
 
-/** Server → Overview → Overview: simple (one light and what to do) or everything, as the admin chose. */
+/** Server → Overview: simple (one light and what to do) or everything, as the admin chose. */
 export function AdminHome() {
   const { view } = useAdminPrefs();
-  const { t } = useT();
   return (
     <div className="flex flex-col gap-5">
       <ViewSwitch />
       <MicrosoftBanner />
       <NewsCard />
-      {view === "simple" ? (
-        <>
-          <SimpleHome />
-          <Card title={t("alerts.mail.title")}>
-            <AlertMailChoice />
-          </Card>
-        </>
-      ) : (
-        <FullHome />
-      )}
+      {view === "simple" ? <SimpleHome /> : <FullHome />}
     </div>
   );
 }

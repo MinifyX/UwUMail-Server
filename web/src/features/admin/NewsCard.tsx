@@ -41,7 +41,7 @@ export function NewsCard() {
           <div className="flex min-w-0 flex-col gap-1">
             <p className="text-[13px] text-muted">{t("news.parcels.parcelsText")}</p>
             <Link
-              to="/admin/settings/apps"
+              to="/admin/settings/extras"
               className="inline-flex items-center gap-0.5 text-[13px] font-semibold text-pink-ink hover:underline"
             >
               {t("news.parcels.parcelsOpen")}

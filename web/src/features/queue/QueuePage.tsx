@@ -3,7 +3,6 @@ import { Button, EmptyState, ICONS, cx } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCw } from "lucide-react";
 import { LoadError, Loading } from "@/components/StatusViews";
-import { PageHeader } from "@/components/ui/Page";
 import { useT } from "@/i18n";
 import { api, type QueuedMessage, type QueueRecipient } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -125,7 +124,6 @@ export function QueuePage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title={t("queue.title")} intro={t("queue.intro")} />
       {queue.data.length === 0 ? (
         <EmptyState art={<NyuScene name="inbox" />} title={t("queue.empty.title")} body={t("queue.empty.body")} />
       ) : (

@@ -1,42 +1,35 @@
 import { ICONS } from "@uwusuite/design";
-import { MailX, ScrollText } from "lucide-react";
+import { ScrollText } from "lucide-react";
 import { TabbedPage } from "@/components/ui/TabbedPage";
 import { LogPage } from "@/features/log/LogPage";
+import { MetricsCard } from "@/features/stats/MetricsCard";
+import { StatsPage } from "@/features/stats/StatsPage";
 import { useT } from "@/i18n";
-import { BlocksPage } from "./BlocksPage";
-import { HoneypotPage } from "./HoneypotPage";
 import { LogsPage } from "./LogsPage";
 import { LokiCard } from "./LokiCard";
-import { SendingPage } from "./SendingPage";
 
-/** Server → Logs: the live server log, who changed what, who is blocked, and where the log is sent. */
-export type ProtocolsTab = "live" | "changes" | "blocks" | "honeypot" | "sending" | "shipping";
+/** Server → Monitoring: the numbers, the live server log, who changed what, and where all of it is sent. */
+export type ProtocolsTab = "stats" | "live" | "changes" | "export";
 export const PROTOCOLS_PATHS: Record<ProtocolsTab, string> = {
+  stats: "/admin/stats",
   live: "/admin/logs",
   changes: "/admin/logs/changes",
-  blocks: "/admin/logs/blocks",
-  honeypot: "/admin/logs/honeypot",
-  sending: "/admin/logs/sending",
-  shipping: "/admin/logs/shipping",
+  export: "/admin/logs/export",
 };
 const KIND_ICONS = {
+  stats: ICONS.stats,
   live: ScrollText,
   changes: ICONS.history,
-  blocks: ICONS.block,
-  honeypot: ICONS.warning,
-  sending: MailX,
-  shipping: ICONS.send,
+  export: ICONS.export,
 };
 const INTROS: Record<ProtocolsTab, string> = {
+  stats: "stats.intro",
   live: "logs.intro",
   changes: "log.intro",
-  blocks: "logs.blocksIntro",
-  honeypot: "logs.honeypotIntro",
-  sending: "logs.sendingIntro",
-  shipping: "logs.shippingIntro",
+  export: "logs.exportIntro",
 };
 
-export function ProtocolsPage({ tab = "live" }: { tab?: ProtocolsTab }) {
+export function ProtocolsPage({ tab = "stats" }: { tab?: ProtocolsTab }) {
   const { t } = useT();
   return (
     <TabbedPage<ProtocolsTab>
@@ -51,12 +44,15 @@ export function ProtocolsPage({ tab = "live" }: { tab?: ProtocolsTab }) {
         label: t(`logs.tabs.${value}`),
       }))}
     >
+      {tab === "stats" && <StatsPage />}
       {tab === "live" && <LogsPage />}
       {tab === "changes" && <LogPage />}
-      {tab === "blocks" && <BlocksPage />}
-      {tab === "honeypot" && <HoneypotPage />}
-      {tab === "sending" && <SendingPage />}
-      {tab === "shipping" && <LokiCard />}
+      {tab === "export" && (
+        <div className="flex flex-col gap-5">
+          <MetricsCard />
+          <LokiCard />
+        </div>
+      )}
     </TabbedPage>
   );
 }

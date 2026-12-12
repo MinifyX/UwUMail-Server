@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { RotateCw } from "lucide-react";
 import { LoadError, Loading } from "@/components/StatusViews";
-import { CopyButton, PageHeader } from "@/components/ui/Page";
+import { CopyButton } from "@/components/ui/Page";
 import { helperCan, helperOutdated, updateCommand } from "@/features/admin/host";
 import { useT } from "@/i18n";
 import {
@@ -523,13 +523,11 @@ function CheckCard({ view }: { view: UpdatesView }) {
 
 /** Server → Updates: the one place where anything is updated or restarted. */
 export function UpdatesPage() {
-  const { t } = useT();
   const query = useUpdates();
   const control = useUpdateRun();
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title={t("nav.updates")} intro={t("updates.intro")} />
       {/* The last answer stays while the server's own update takes it away. */}
       {query.data ? (
         <>

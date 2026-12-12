@@ -5,12 +5,12 @@ import type { Session } from "@/lib/api";
 import { Link } from "@/lib/router";
 import { DnsStatusPill } from "@/features/domains/DnsBits";
 import { useDomains } from "@/features/people/queries";
-import { GatewayPanel, ReachabilityChecks } from "./GatewayBits";
+import { ReachabilityChecks } from "./GatewayBits";
 import { AddressChecks, CheckedAt, Checking, DeliveryChecks, TestMailPanel } from "./SetupBits";
 import { useLastReachability, useLastServerCheck, useRunReachability, useRunServerCheck } from "./queries";
 
 /**
- * Server → Overview → Mail flow: how mail reaches this server and leaves it, checked again whenever
+ * Server → Delivery → DNS & reachability: how mail reaches this server and leaves it, checked again whenever
  * it is needed. The setup assistant itself is only for the very first start.
  */
 export function MailFlowPage({ session }: { session: Session }) {
@@ -43,30 +43,25 @@ export function MailFlowPage({ session }: { session: Session }) {
         </Link>
       </p>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card
-          title={t("setup.reach.cardTitle")}
-          aside={
-            <Button size="sm" icon={ICONS.refresh} busy={runReach.isPending} onClick={() => runReach.mutate()}>
-              {t(reach ? "setup.reach.run" : "setup.reach.start")}
-            </Button>
-          }
-        >
-          <div className="flex flex-col gap-4">
-            {runReach.isPending && <Checking />}
-            {reach && !runReach.isPending && (
-              <>
-                <CheckedAt check={reach} />
-                <ReachabilityChecks reach={reach} explain={false} />
-              </>
-            )}
-            {!reach && !runReach.isPending && <p className="text-[13px] text-muted">{t("setup.page.neverRun")}</p>}
-          </div>
-        </Card>
-        <Card title={t("setup.gateway.title")}>
-          <GatewayPanel hostname={session.server.hostname} explain={false} />
-        </Card>
-      </div>
+      <Card
+        title={t("setup.reach.cardTitle")}
+        aside={
+          <Button size="sm" icon={ICONS.refresh} busy={runReach.isPending} onClick={() => runReach.mutate()}>
+            {t(reach ? "setup.reach.run" : "setup.reach.start")}
+          </Button>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          {runReach.isPending && <Checking />}
+          {reach && !runReach.isPending && (
+            <>
+              <CheckedAt check={reach} />
+              <ReachabilityChecks reach={reach} explain={false} />
+            </>
+          )}
+          {!reach && !runReach.isPending && <p className="text-[13px] text-muted">{t("setup.page.neverRun")}</p>}
+        </div>
+      </Card>
 
       <Card
         title={t("setup.sending.title")}

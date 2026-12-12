@@ -2268,7 +2268,7 @@ function health(): Health {
         count: issue.count,
         lastSeen: issue.lastSeen,
       },
-      link: "/admin/microsoft",
+      link: "/admin/delivery/microsoft",
     });
   }
   const stuck = queue.filter(
@@ -2319,7 +2319,7 @@ function health(): Health {
 
 function gatewayArea(area: (name: HealthArea["area"], findings: HealthFinding[]) => HealthArea): HealthArea[] {
   const view = gatewayView();
-  const link = "/admin/mail-flow";
+  const link = "/admin/settings/vpn";
   switch (view.state) {
     case "none":
       return [];

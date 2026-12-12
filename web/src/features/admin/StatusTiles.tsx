@@ -82,7 +82,7 @@ function MailFlowTile({ counts }: { counts: Overview["counts"] }) {
         : t("admin.queueEmpty");
   return (
     <Tile
-      to="/admin/mail-flow"
+      to="/admin/delivery/dns"
       icon={ICONS.mailFlow}
       title={t("admin.tabs.mailFlow")}
       tone={level}

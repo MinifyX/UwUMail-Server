@@ -6,7 +6,6 @@ import { useT } from "@/i18n";
 import { api, type StatsRange, type StatsView } from "@/lib/api";
 import { formatBytes, formatNumber } from "@/lib/format";
 import { BarChart } from "./BarChart";
-import { MetricsCard } from "./MetricsCard";
 import { LOGIN_KEYS, REFUSED_KEYS, formatPeriod, niceBytesMax, niceMax, series, total } from "./series";
 
 /** One chart: a title, the range's total, the bars, and what the total is made of. */
@@ -135,7 +134,7 @@ function StatsTable({ view }: { view: StatsView }) {
   );
 }
 
-/** Server → Statistics: what happened on the server, day by day or month by month, and the Prometheus switch. */
+/** Server → Monitoring → Statistics: what happened on the server, day by day or month by month. */
 export function StatsPage() {
   const { t } = useT();
   const [range, setRange] = useState<StatsRange>("days");
@@ -170,7 +169,6 @@ export function StatsPage() {
           <StatsTable view={query.data} />
         </>
       )}
-      <MetricsCard />
     </div>
   );
 }

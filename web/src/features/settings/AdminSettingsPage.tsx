@@ -1,23 +1,23 @@
-import { ICONS } from "@uwusuite/design";
+import { Card, ICONS } from "@uwusuite/design";
 import { TabbedPage } from "@/components/ui/TabbedPage";
+import { AlertMailChoice } from "@/features/admin/AlertsCard";
 import { AdminMcpCard } from "@/features/ai/AdminMcpCard";
 import { AdminAssistPage } from "@/features/assist/AdminAssistPage";
 import { PublicPicturesCard } from "@/features/pictures/PictureCard";
-import { UwuauthPage } from "@/features/uwuauth/UwuauthPage";
+import { GatewayPanel } from "@/features/setup/GatewayBits";
 import { VpnPage } from "@/features/vpn/VpnPage";
 import { useT } from "@/i18n";
+import type { Session } from "@/lib/api";
 import { BrandingPage } from "./BrandingPage";
-import { LoginSettingsPage } from "./LoginSettingsPage";
 import { SettingsPage, type SettingsTab } from "./SettingsPage";
 
-/** Server → Settings: everything that holds for the whole server, VPN & proxy included. */
-export type AdminSettingsTab = SettingsTab | "login" | "uwuauth" | "branding" | "assist" | "vpn";
+/** Server → Settings: everything that holds for the whole server, the network included. */
+export type AdminSettingsTab = SettingsTab | "branding" | "assist" | "vpn";
 export const SETTINGS_PATHS: Record<AdminSettingsTab, string> = {
   general: "/admin/settings",
   mail: "/admin/settings/mail",
   apps: "/admin/settings/apps",
-  login: "/admin/settings/login",
-  uwuauth: "/admin/settings/uwuauth",
+  extras: "/admin/settings/extras",
   branding: "/admin/settings/branding",
   assist: "/admin/settings/assist",
   vpn: "/admin/settings/vpn",
@@ -26,8 +26,7 @@ const KIND_ICONS = {
   general: ICONS.adjust,
   mail: ICONS.send,
   apps: ICONS.app,
-  login: ICONS.secret,
-  uwuauth: ICONS.securityCheck,
+  extras: ICONS.parcel,
   branding: ICONS.appearance,
   assist: ICONS.ai,
   vpn: ICONS.vpn,
@@ -36,14 +35,13 @@ const INTROS: Record<AdminSettingsTab, string> = {
   general: "settings.intro",
   mail: "settings.mailIntro",
   apps: "settings.appsIntro",
-  login: "externalLogin.intro",
-  uwuauth: "uwuauth.intro",
+  extras: "settings.extrasIntro",
   branding: "branding.intro",
   assist: "assist.admin.intro",
   vpn: "vpn.intro",
 };
 
-export function AdminSettingsPage({ tab = "general" }: { tab?: AdminSettingsTab }) {
+export function AdminSettingsPage({ tab = "general", session }: { tab?: AdminSettingsTab; session: Session }) {
   const { t } = useT();
   return (
     <TabbedPage<AdminSettingsTab>
@@ -59,7 +57,12 @@ export function AdminSettingsPage({ tab = "general" }: { tab?: AdminSettingsTab 
       }))}
     >
       {tab === "vpn" ? (
-        <VpnPage />
+        <div className="flex flex-col gap-5">
+          <VpnPage />
+          <Card title={t("setup.gateway.title")}>
+            <GatewayPanel hostname={session.server.hostname} explain={false} />
+          </Card>
+        </div>
       ) : tab === "assist" ? (
         <div className="flex flex-col gap-5">
           <AdminAssistPage />
@@ -67,13 +70,12 @@ export function AdminSettingsPage({ tab = "general" }: { tab?: AdminSettingsTab 
         </div>
       ) : tab === "branding" ? (
         <BrandingPage />
-      ) : tab === "uwuauth" ? (
-        <UwuauthPage />
-      ) : tab === "login" ? (
-        <LoginSettingsPage />
       ) : tab === "general" ? (
         <div className="flex flex-col gap-5">
           <SettingsPage tab={tab} />
+          <Card title={t("alerts.mail.title")}>
+            <AlertMailChoice />
+          </Card>
           <PublicPicturesCard />
         </div>
       ) : (
