@@ -1,4 +1,4 @@
-import { Button, Field, Segmented, Select, TextInput, Toggle, Card, ICONS, Dialog } from "@uwusuite/design";
+import { Button, Field, Segmented, Select, TextInput, Toggle, Card, ICONS, Dialog, UploadButton } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudDownload, FileUp } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
@@ -129,21 +129,25 @@ function FileImportDialog({ view, onClose, footerSlot }: Props & { view: Calenda
   return (
     <form id={formId} className="flex flex-col gap-4 p-5" onSubmit={submit}>
       <p className="text-sm text-muted">{t("calendars.import.fileIntro")}</p>
-      <Field
-        label={t("calendars.import.file")}
-        hint={t("calendars.import.fileHint", { size: formatBytes(view.limits.uploadBytes, i18n.language) })}
-        error={tooBig ? t("errors.codes.tooLarge") : undefined}
-      >
-        {(id) => (
-          <input
-            id={id}
-            type="file"
-            accept=".ics,.vcf,.ical,.vcard,text/calendar,text/vcard,text/x-vcard"
-            className="text-sm file:mr-3 file:rounded-full file:border file:border-line file:bg-surface file:px-3 file:py-1.5 file:text-[13px] file:font-semibold"
-            onChange={(event) => pick(event.target.files?.[0] ?? null)}
-          />
+      <div role="group" aria-labelledby={`${formId}-file`} className="flex flex-col gap-1.5">
+        <span id={`${formId}-file`} className="text-meta font-semibold text-muted">
+          {t("calendars.import.file")}
+        </span>
+        <UploadButton
+          className="self-start"
+          accept=".ics,.vcf,.ical,.vcard,text/calendar,text/vcard,text/x-vcard"
+          label={file?.name}
+          fileName={file?.name}
+          status={tooBig ? "error" : run.isPending ? "uploading" : "idle"}
+          error={tooBig ? t("errors.codes.tooLarge") : undefined}
+          onFiles={([chosen]) => pick(chosen ?? null)}
+        />
+        {!tooBig && (
+          <p className="text-caption text-muted">
+            {t("calendars.import.fileHint", { size: formatBytes(view.limits.uploadBytes, i18n.language) })}
+          </p>
         )}
-      </Field>
+      </div>
       {view.calendars && view.contacts && (
         <Segmented
           label={t("calendars.import.kind")}
