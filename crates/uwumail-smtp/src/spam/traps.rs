@@ -7,7 +7,8 @@ use std::net::IpAddr;
 use sha2::{Digest, Sha256};
 use uwumail_store::TrapKey;
 
-use super::{feeds, lists, network_of};
+use super::links::site;
+use super::{feeds, lists, network_of, phishing};
 use crate::Context;
 use crate::checks::Verdict;
 use crate::servercheck::is_private;
@@ -64,19 +65,9 @@ const COMMON_LINKS: [&str; 24] = [
 /// Shorter texts look alike too often to block by their digest.
 const DIGEST_MIN_CHARS: usize = 80;
 
-/// The envelope and `From` senders, for "does anybody here know them".
-pub(crate) fn senders(mail_from: &str, verdict: Option<&Verdict>) -> Vec<String> {
-    let mut senders = vec![mail_from.trim().to_lowercase()];
-    if let Some(from) = verdict.and_then(|verdict| verdict.from_address.as_deref()) {
-        senders.push(from.trim().to_lowercase());
-    }
-    senders.retain(|sender| !sender.is_empty());
-    senders.dedup();
-    senders
-}
-
-/// The senders a trap may block by: only a `From` its domain signed for. Envelope and unsigned
-/// `From` are anybody's to forge, and one forged mail would bury a bank's or a shop's mail.
+/// The senders a trap may block by, and the only ones "does anybody here know them" asks about:
+/// only a `From` its domain signed for. Envelope and unsigned `From` are anybody's to forge: one
+/// forged mail would bury a bank's or a shop's mail, and a forged contact would pass every block.
 pub(crate) fn proven(verdict: Option<&Verdict>) -> Vec<String> {
     verdict
         .filter(|verdict| verdict.from_verified)
@@ -91,22 +82,25 @@ fn listed(set: &HashSet<String>, builtin: &[&str], domain: &str) -> bool {
 }
 
 /// What a message is recognised by: the sending network, the sender's domain (its address at a
-/// freemail provider), the link hosts and the text's digest. Never this server's own domains.
+/// freemail provider), the link hosts and the text's digest. Never this server's own domains, a
+/// brand's own sites, or the network of mail that authenticated: that is a provider's or a mail
+/// service's, shared with everyone else sending through it.
 pub(crate) async fn keys(
     ctx: &Context,
     ip: Option<IpAddr>,
-    proven: &[String],
+    verdict: Option<&Verdict>,
     link_hosts: &[String],
     text: &str,
 ) -> Vec<TrapKey> {
     let lists = lists::current(ctx).await;
     let known = &lists.feeds;
     let mut keys = Vec::new();
-    if let Some(ip) = ip.filter(|ip| !is_private(*ip)) {
+    let authenticated = verdict.is_some_and(|verdict| verdict.sender_verified);
+    if let Some(ip) = ip.filter(|ip| !authenticated && !is_private(*ip)) {
         keys.push(TrapKey { kind: "network", value: network_of(ip) });
     }
     let own = |domain: String| async move { ctx.store.is_local_domain(&domain).await.unwrap_or(true) };
-    for sender in proven {
+    for sender in &proven(verdict) {
         let Some((_, domain)) = sender.rsplit_once('@').filter(|(_, domain)| domain.contains('.')) else {
             continue;
         };
@@ -123,6 +117,7 @@ pub(crate) async fn keys(
         let host = host.to_lowercase();
         if listed(&known.freemail, &FREEMAIL, &host)
             || listed(&known.redirectors, &COMMON_LINKS, &host)
+            || phishing::own_brand(&site(&host)).is_some()
             || own(host.clone()).await
         {
             continue;
