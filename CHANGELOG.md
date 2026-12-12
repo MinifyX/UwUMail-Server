@@ -3,6 +3,15 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.47.1
+
+- Shipments: shop mails through platforms are recognised. Shopify's order confirmation („Deine
+  Bestellung 1234 ist bestätigt!“) is an order; Sendcloud's „versandbereit“ is a parcel with the
+  number from the shop's tracking page (`*.shipping-portal.com`, also AfterShip, ParcelPanel, Narvar,
+  17TRACK, ShipStation, parcelLab …) and joins that order. DHL numbers `00340433…` are known too.
+  Cart reminders make no shipment. A platform is never the shop (docs/labels.md, "Shipments").
+- Security review of the new code: docs/security-audit-0.47.1.md.
+
 ## 0.47.0
 
 - Updates: a restart asked for from the portal (this machine or the gateway's VPS) is counted down

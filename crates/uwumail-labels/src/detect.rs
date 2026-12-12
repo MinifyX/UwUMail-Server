@@ -572,7 +572,7 @@ fn own_tracking(text: &str) -> Option<(&'static str, String)> {
 }
 
 /// Whether one word of folded text is a tracking number that names its carrier: UPS `1Z…`, Amazon
-/// `TBA…`, DHL `JJD…` or `00340434…`, Deutsche Post `RR…DE` (also `RT`, `LX`, `CA`) and Hermes
+/// `TBA…`, DHL `JJD…` or the SSCC `00340433…`/`00340434…`, Deutsche Post `RR…DE` (also `RT`, `LX`, `CA`) and Hermes
 /// `H` with 19 digits.
 pub(crate) fn own_number(word: &str) -> Option<(&'static str, String)> {
     let digits_after = |prefix: &str, lengths: std::ops::RangeInclusive<usize>| {
@@ -586,7 +586,7 @@ pub(crate) fn own_number(word: &str) -> Option<(&'static str, String)> {
         "UPS"
     } else if digits_after("tba", 12..=12) {
         "Amazon"
-    } else if digits_after("jjd", 18..=20) || digits_after("00340434", 12..=12) {
+    } else if digits_after("jjd", 18..=20) || digits_after("00340433", 12..=12) || digits_after("00340434", 12..=12) {
         "DHL"
     } else if word.len() == 13
         && ["rr", "rt", "lx", "ca"].iter().any(|prefix| word.starts_with(prefix))

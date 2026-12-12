@@ -622,3 +622,89 @@ fn own_samples() {
         println!("{} | {}\n  {:?}", path.display(), mail.subject, shipment(&mail));
     }
 }
+
+/// A shop mail from `crates/uwumail-smtp/tests/fixtures/shipments`, authenticated as delivery
+/// finds it.
+fn shop_fixture(name: &str) -> Mail {
+    let path = format!("{}/../uwumail-smtp/tests/fixtures/shipments/{name}.eml", env!("CARGO_MANIFEST_DIR"));
+    let mut mail = Mail::parse(&std::fs::read(path).unwrap());
+    mail.from_trusted = true;
+    mail
+}
+
+/// Shopify confirms an order without a number, Sendcloud sends the shop's „versandbereit“ with a
+/// DHL number on its tracking page; the cart reminder is marketing.
+#[test]
+fn shop_platform_mails() {
+    let ordered = found(&shop_fixture("shopify-order-confirmed"));
+    assert_eq!(ordered.status, Some(ShipmentStatus::Ordered));
+    assert_eq!(ordered.order_ref.as_deref(), Some("136154FZ"));
+    assert_eq!(ordered.carrier, Some(Carrier::Dhl), "„DHL Versand“ as the shipping method");
+    assert!(ordered.numbers.is_empty());
+    assert_eq!(ordered.merchant.as_deref(), Some("fainz® Shop"));
+    assert!(ordered.confidence >= 0.8);
+
+    let ready = found(&shop_fixture("sendcloud-ready-for-shipment"));
+    assert_eq!(ready.carrier, Some(Carrier::Dhl));
+    assert_eq!(ready.numbers, ["00340433999900000017"], "an SSCC of DHL's 00340433 range");
+    assert_eq!(ready.status, Some(ShipmentStatus::Shipped));
+    assert_eq!(ready.order_ref.as_deref(), Some("136154FZ"));
+    assert_eq!(ready.merchant.as_deref(), Some("fainz®"));
+    assert!(ready.confidence >= 0.8);
+
+    assert_eq!(shipment(&shop_fixture("shopify-abandoned-cart")), None);
+}
+
+/// The number on a platform's tracking page, with the carrier the mail names; never from
+/// unauthenticated mail, and a platform sender without a name is the shop of its Reply-To.
+#[test]
+fn platform_tracking_pages() {
+    let headers = [
+        "From: <no-reply@sendcloud.example>",
+        "Reply-To: Beispielshop <service@beispielshop.example>",
+        "Subject: Deine Bestellung B-2041 ist unterwegs",
+    ];
+    let html = r#"<p>Deine Bestellung wird von GLS geliefert.</p>
+        <a href="https://beispielshop.aftership.com/track?tracking_number=12345678901&amp;utm_source=mail">Verfolgen</a>"#;
+    let mut mail = html_message(&headers, html);
+    mail.from_trusted = true;
+    let facts = found(&mail);
+    assert_eq!(facts.carrier, Some(Carrier::Gls));
+    assert_eq!(facts.numbers, ["12345678901"]);
+    assert_eq!(facts.status, Some(ShipmentStatus::Shipped));
+
+    let mut unproven = html_message(&headers, html);
+    unproven.from_trusted = false;
+    assert!(shipment(&unproven).is_none_or(|facts| facts.numbers.is_empty()));
+
+    let from_platform = message(
+        &[
+            "From: <store+1@t.shopifyemail.com>",
+            "Reply-To: <call@beispielshop.example>",
+            "Subject: Bestellung 7788 ist bestätigt",
+        ],
+        "Vielen Dank für deinen Einkauf! Bestellung 7788. Versand: DHL",
+    );
+    assert_eq!(found(&from_platform).merchant.as_deref(), Some("beispielshop"));
+
+    // security-audit-0.47.1: freemail, no domain or two addresses are no shop; the platform is.
+    for reply_to in ["Reply-To: <shop@gmail.com>", "Reply-To: <x@localhost>", "Reply-To: <a@b.example>, <c@d.example>"]
+    {
+        let mail = message(
+            &["From: <store+1@t.shopifyemail.com>", reply_to, "Subject: Bestellung 7788 ist bestätigt"],
+            "Vielen Dank für deinen Einkauf! Bestellung 7788. Versand: DHL",
+        );
+        assert_eq!(found(&mail).merchant.as_deref(), Some("shopifyemail"), "{reply_to}");
+    }
+    // „ist bestätigt“ of something else is no order; another company's SSCC is no DHL number.
+    let appointment = message(
+        &["From: Praxis <termin@praxis.example>", "Subject: Ihr Termin ist bestätigt"],
+        "Ihr Termin am 12.01. ist bestätigt. Bestellnummer 4711-22 für Ihre Unterlagen.",
+    );
+    assert!(shipment(&appointment).is_none_or(|facts| facts.confidence < 0.8));
+    let pallet = message(
+        &["From: Spedition <info@spedition.example>", "Subject: Ihre Lieferung"],
+        "Palette 00340430999900000017",
+    );
+    assert!(shipment(&pallet).is_none_or(|facts| facts.carrier != Some(Carrier::Dhl)));
+}

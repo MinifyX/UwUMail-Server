@@ -22,9 +22,13 @@ fn dhl_mail(number: &str) -> String {
 }
 
 async fn hand_in(server: &TestServer, message: &str) {
+    hand_in_from(server, "noreply@dhl.example", message).await;
+}
+
+async fn hand_in_from(server: &TestServer, mail_from: &str, message: &str) {
     let mut session = RawSession::connect(server.mx).await;
     assert!(session.command("EHLO relay.local").await.starts_with("250"));
-    assert!(session.command("MAIL FROM:<noreply@dhl.example>").await.starts_with("250"));
+    assert!(session.command(&format!("MAIL FROM:<{mail_from}>")).await.starts_with("250"));
     assert!(session.command("RCPT TO:<mini@a.test>").await.starts_with("250"));
     assert!(session.command("DATA").await.starts_with("354"));
     assert!(session.command(&format!("{message}.")).await.starts_with("250"));
@@ -54,6 +58,59 @@ async fn a_shipping_mail_is_followed_unless_switched_off() {
     hand_in(&a, &dhl_mail("00340434161234567891")).await;
     a.wait_for_inbox("mini@a.test", 2).await;
     assert!(store.shipments(mini, None).await.unwrap().is_empty(), "nothing is kept while off");
+}
+
+/// A shop mail from `tests/fixtures/shipments`, with CRLF line ends and dot-stuffed for DATA.
+fn fixture(name: &str) -> String {
+    let path = format!("{}/tests/fixtures/shipments/{name}.eml", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(path).unwrap();
+    text.lines()
+        .map(|line| if line.starts_with('.') { format!(".{line}\r\n") } else { format!("{line}\r\n") })
+        .collect()
+}
+
+/// Shopify's order confirmation and Sendcloud's „versandbereit“ of the same order are one card:
+/// ordered first, then with DHL's number. The shop's cart reminder makes none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shops_order_and_its_parcel_are_one_shipment() {
+    let a = start("a.test", &["mini"], &[]).await;
+    let store = a.smtp.store();
+    let mini = store.account("mini@a.test").await.unwrap().unwrap().id;
+    for domain in ["t.shopifyemail.com", "g.shopifyemail.com", "sendcloud.com"] {
+        a.smtp.dns_cache().pin_txt(domain, "v=spf1 ip4:127.0.0.1 -all").unwrap();
+    }
+    for name in [
+        "_dmarc.t.shopifyemail.com",
+        "_dmarc.g.shopifyemail.com",
+        "_dmarc.shopifyemail.com",
+        "_dmarc.sendcloud.com",
+        "relay.local",
+    ] {
+        a.smtp.dns_cache().pin_no_txt(name);
+    }
+
+    hand_in_from(&a, "store+1@g.shopifyemail.com", &fixture("shopify-abandoned-cart")).await;
+    a.wait_for_inbox("mini@a.test", 1).await;
+    assert!(store.shipments(mini, None).await.unwrap().is_empty(), "a cart reminder is no order");
+
+    hand_in_from(&a, "store+1@t.shopifyemail.com", &fixture("shopify-order-confirmed")).await;
+    a.wait_for_inbox("mini@a.test", 2).await;
+    let shipments = store.shipments(mini, None).await.unwrap();
+    assert_eq!(shipments.len(), 1, "{shipments:?}");
+    assert_eq!(shipments[0].status, ShipmentStatus::Ordered);
+    assert_eq!(shipments[0].order_ref.as_deref(), Some("136154FZ"));
+    assert_eq!(shipments[0].number, None);
+
+    hand_in_from(&a, "no-reply@sendcloud.com", &fixture("sendcloud-ready-for-shipment")).await;
+    a.wait_for_inbox("mini@a.test", 3).await;
+    let shipments = store.shipments(mini, None).await.unwrap();
+    assert_eq!(shipments.len(), 1, "{shipments:?}");
+    let parcel = &shipments[0];
+    assert_eq!(parcel.number.as_deref(), Some("00340433999900000017"));
+    assert_eq!(parcel.carrier, "dhl");
+    assert_eq!(parcel.status, ShipmentStatus::Shipped);
+    assert_eq!(parcel.merchant.as_deref(), Some("fainz® Shop"));
+    assert_eq!(parcel.email_ids().len(), 2);
 }
 
 /// A fake shipping mail (unauthenticated, a fee, links to a third site) goes to Junk and is no

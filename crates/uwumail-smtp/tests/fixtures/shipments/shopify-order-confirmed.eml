@@ -1,0 +1,792 @@
+Content-Type: multipart/mixed;
+ boundary="7ef45a3c1aec259f4d4c7d634d2d7d3ef6e6f8a6973464358ae22041df20"
+Date: Thu, 10 Dec 2026 11:55:31 +0000 (UTC)
+From: =?iso-8859-1?q?fainz=AE?= Shop <store+53334442142@t.shopifyemail.com>
+Mime-Version: 1.0
+Message-ID: <E1020004-18EFE26C4F2ACE50-F462AB17@shopify.com>
+Subject: Deine Bestellung 136154FZ ist =?UTF-8?B?YmVzdMOkdGlndCE=?=
+Reply-To: =?iso-8859-1?q?fainz=AE?= Shop <call@fainz.de>
+To: erika@example.com
+
+--7ef45a3c1aec259f4d4c7d634d2d7d3ef6e6f8a6973464358ae22041df20
+Content-Type: multipart/alternative;
+ boundary="edf3bf86e310b1dc71977b611f01535b68d04404d91ee06f952ad4d262b8"
+
+--edf3bf86e310b1dc71977b611f01535b68d04404d91ee06f952ad4d262b8
+Mime-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+fainz=C2=AE Shop
+
+Bestellung 136154FZ
+
+-------------------------------
+Vielen Dank f=C3=BCr deinen Einkauf!
+-------------------------------
+
+Hallo Erika! Wir bereiten deine Bestellung nun vor.
+Sobald wir deine Order verschickt haben, bekommst du eine weitere
+E-Mail.
+
+Bestellung ansehen=20
+( https://account.fainz.de/orders/00000000000000000000000000000000/authentica=
+te?key=3Dshcct_REDACTED&locale=3Dde-DE&syclid=3D00000000-0000-0000-0000-00000=
+0000000 )
+
+
+oder Zu unserem Shop=20
+( https://fainz.de?syclid=3D00000000-0000-0000-0000-000000000000 )
+
+Folge uns auf Instagram @fainzofficial=20
+( https://www.instagram.com/fainzofficial ), das ist dein GRATIS
+Trinkgeld an uns. Danke!
+
+Bestell=C3=BCbersicht
+----------------
+
+Kuromi Face Chain =C3=97 1
+
+45 - 50 cm (M)
+
+=E2=82=AC39.00
+
+Zwischensumme
+
+=E2=82=AC39.00
+
+Versand
+
+=E2=82=AC4.90
+
+Steuern
+
+=E2=82=AC7.01
+
+Gesamt
+
+=E2=82=AC43.90 EUR
+
+Kundeninformationen
+-------------------
+
+Lieferadresse
+-------------
+
+Erika Mustermann
+Musterstra=C3=9Fe 1
+12345 Musterstadt
+Deutschland
+
+Rechnungsadresse
+----------------
+
+Erika Mustermann
+Musterstr. 1
+12345 Musterstadt
+Deutschland
+
+Versand
+-------
+
+DHL Versand
+
+Zahlung
+-------
+
+Mastercard
+endet mit 0000
+
+Falls du Fragen hast, antworte auf diese E-Mail
+oder kontaktiere uns unter call@fainz.de.
+
+--edf3bf86e310b1dc71977b611f01535b68d04404d91ee06f952ad4d262b8
+Mime-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.=
+org/TR/REC-html40/loose.dtd"><html lang=3D"de"><head>
+  <title>Vielen Dank f=C3=BCr deinen Einkauf! </title>
+  <meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8"/>
+  <meta name=3D"viewport" content=3D"width=3Ddevice-width"/>
+ =20
+ =20
+<style>body {
+margin: 0;
+}
+h1 a:hover {
+font-size: 30px; color: #333;
+}
+h1 a:active {
+font-size: 30px; color: #333;
+}
+h1 a:visited {
+font-size: 30px; color: #333;
+}
+a:hover {
+text-decoration: none;
+}
+a:active {
+text-decoration: none;
+}
+a:visited {
+text-decoration: none;
+}
+.button__text:hover {
+color: #fff; text-decoration: none;
+}
+.button__text:active {
+color: #fff; text-decoration: none;
+}
+.button__text:visited {
+color: #fff; text-decoration: none;
+}
+a:hover {
+color: #000000;
+}
+a:active {
+color: #000000;
+}
+a:visited {
+color: #000000;
+}
+.instagram-follow a:hover {
+text-decoration: underline;
+}
+@media (max-width: 600px) {
+  .container {
+    width: 94% !important;
+  }
+  .main-action-cell {
+    float: none !important; margin-right: 0 !important;
+  }
+  .actions-buttons .actions-buttons__cell {
+    display: block !important; width: 100% !important; padding-left: 0 !impor=
+tant; padding-right: 0 !important; padding-bottom: 10px !important;
+  }
+  .actions-buttons tr {
+    width: 100% !important; display: block !important;
+  }
+  .actions-buttons--content-width {
+    width: 100% !important;
+  }
+  .actions-buttons .button__cell--separator {
+    width: 100% !important; display: block !important;
+  }
+  .actions-buttons .button__cell.button__cell--primary {
+    width: 100% !important; display: block !important;
+  }
+  .actions-buttons .button__cell.button__cell--outlined {
+    width: 100% !important; display: block !important;
+  }
+  .actions-buttons .button__cell.button__cell--shop-app {
+    width: 100% !important; display: block !important;
+  }
+  .actions-buttons .button__cell.button__cell--shop-app {
+    mso-margin-top-alt: 15px !important;
+  }
+  .actions-buttons .button__cell--separator {
+    height: 15px !important; mso-padding-top-alt: 15px !important; mso-paddin=
+g-left-alt: 0 !important;
+  }
+  .actions-buttons .button__text--shop-app {
+    white-space: normal; line-height: 1.5; mso-line-height-rule: exactly;
+  }
+  .actions-buttons .button__shop-logo {
+    padding-bottom: 1px !important; vertical-align: middle !important;
+  }
+  .secondary-action-cell {
+    text-align: center; width: 100%;
+  }
+  .header {
+    margin-top: 20px !important; margin-bottom: 2px !important;
+  }
+  .shop-name__cell {
+    display: block;
+  }
+  .order-number__cell {
+    display: block; text-align: left !important; margin-top: 20px;
+  }
+  .po-number__cell {
+    display: block; text-align: left !important; margin-top: 5px;
+  }
+  .button {
+    width: 100%;
+  }
+  .or {
+    margin-right: 0 !important;
+  }
+  .apple-wallet-button {
+    text-align: center;
+  }
+  .customer-info__item {
+    display: block; width: 100% !important;
+  }
+  .spacer {
+    display: none;
+  }
+  .subtotal-spacer {
+    display: none;
+  }
+  .return__mobile-padding {
+    margin-top: 19px; padding-top: 19px;
+  }
+  .buyer-email-rtl .shop-name__cell {
+    display: block; width: 100%;
+  }
+  .buyer-email-rtl .order-po-number__cell {
+    display: block; width: 100%;
+  }
+  .buyer-email-rtl .order-po-number__container {
+    width: 100%;
+  }
+  .buyer-email-rtl .order-number__cell {
+    text-align: right !important;
+  }
+  .buyer-email-rtl .po-number__cell {
+    text-align: right !important;
+  }
+  .buyer-email-rtl .actions-buttons .button__cell--separator {
+    mso-padding-right-alt: 0 !important;
+  }
+}
+</style>
+</head>
+
+  <body style=3D"margin: 0;">
+    <table class=3D"body" style=3D"height: 100% !important; width: 100% !impo=
+rtant; border-spacing: 0; border-collapse: collapse;">
+      <tbody><tr>
+        <td style=3D"font-family: -apple-system, BlinkMacSystemFont, &#34;Seg=
+oe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubuntu&#34;, &#34;Cantar=
+ell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;Helvetica Neue&#34;=
+, sans-serif;">
+          <table class=3D"header row" style=3D"width: 100%; border-spacing: 0=
+; border-collapse: collapse; margin: 40px 0 20px;">
+  <tbody><tr>
+    <td class=3D"header__cell" style=3D"font-family: -apple-system, BlinkMacS=
+ystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubunt=
+u&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;=
+Helvetica Neue&#34;, sans-serif;">
+      <center>
+
+        <table class=3D"container" style=3D"width: 560px; text-align: left; b=
+order-spacing: 0; border-collapse: collapse; margin: 0 auto;">
+          <tbody><tr>
+            <td style=3D"font-family: -apple-system, BlinkMacSystemFont, &#34=
+;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubuntu&#34;, &#34;Ca=
+ntarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;Helvetica Neue&=
+#34;, sans-serif;">
+
+              <table class=3D"row" style=3D"width: 100%; border-spacing: 0; b=
+order-collapse: collapse;">
+                <tbody><tr>
+                  <td class=3D"shop-name__cell" style=3D"font-family: -apple-=
+system, BlinkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen=
+&#34;, &#34;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid=
+ Sans&#34;, &#34;Helvetica Neue&#34;, sans-serif;">
+                      <img src=3D"https://cdn.shopify.com/s/files/1/0533/3444=
+/2142/email_settings/fainz-black.png?v=3D6206" alt=3D"fainz=C2=AE Shop" width=
+=3D"180"/>
+                  </td>
+
+                    <td class=3D"order-number__cell" style=3D"font-family: -a=
+pple-system, BlinkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;O=
+xygen&#34;, &#34;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;=
+Droid Sans&#34;, &#34;Helvetica Neue&#34;, sans-serif; text-transform: upperc=
+ase; font-size: 14px; color: #999;" align=3D"right">
+                      <span class=3D"order-number__text" style=3D"font-size: =
+16px;">
+                        Bestellung 136154FZ
+                      </span>
+                    </td>
+                </tr>
+              </tbody></table>
+
+            </td>
+          </tr>
+        </tbody></table>
+
+      </center>
+    </td>
+  </tr>
+</tbody></table>
+
+          <table class=3D"row content" style=3D"width: 100%; border-spacing: =
+0; border-collapse: collapse;">
+  <tbody><tr>
+    <td class=3D"content__cell" style=3D"font-family: -apple-system, BlinkMac=
+SystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubun=
+tu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34=
+;Helvetica Neue&#34;, sans-serif; padding-bottom: 40px; border-width: 0;">
+      <center>
+        <table class=3D"container" style=3D"width: 560px; text-align: left; b=
+order-spacing: 0; border-collapse: collapse; margin: 0 auto;">
+          <tbody><tr>
+            <td style=3D"font-family: -apple-system, BlinkMacSystemFont, &#34=
+;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubuntu&#34;, &#34;Ca=
+ntarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;Helvetica Neue&=
+#34;, sans-serif;">
+             =20
+            <h2 style=3D"font-weight: normal; font-size: 24px; margin: 0 0 10=
+px;">Vielen Dank f=C3=BCr deinen Einkauf! </h2>
+            <p style=3D"color: #777; line-height: 150%; font-size: 16px; marg=
+in: 0;">
+
+
+ =20
+ =20
+        Hallo Erika! Wir bereiten deine Bestellung nun vor. Sobald wir deine =
+Order verschickt haben, bekommst du eine weitere E-Mail.
+   =20
+     =20
+ =20
+</p>
+           =20
+              <table class=3D"row actions" style=3D"width: 100%; border-spaci=
+ng: 0; border-collapse: collapse; margin-top: 20px;">
+  <tbody><tr>
+    <td class=3D"empty-line" style=3D"font-family: -apple-system, BlinkMacSys=
+temFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubuntu&=
+#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;He=
+lvetica Neue&#34;, sans-serif; line-height: 0em;">=C2=A0</td>
+  </tr>
+  <tr>
+    <td class=3D"actions__cell" style=3D"font-family: -apple-system, BlinkMac=
+SystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubun=
+tu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34=
+;Helvetica Neue&#34;, sans-serif;">
+      <table class=3D"button main-action-cell" style=3D"border-spacing: 0; bo=
+rder-collapse: collapse;">
+        <tbody><tr>
+          <td class=3D"button__cell" style=3D"font-family: -apple-system, Bli=
+nkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34=
+;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;,=
+ &#34;Helvetica Neue&#34;, sans-serif; border-radius: 4px;" align=3D"center" =
+bgcolor=3D"#000000"><a class=3D"button__text" href=3D"https://fainz.de/_t/c/v=
+3/REDACTED=3D" style=3D"font-size: 16px; text-decoration: none; display: bloc=
+k; text-align: center; color: #fff; padding: 20px 25px;">Bestellung ansehen</=
+a></td>
+        </tr>
+      </tbody></table>
+     =20
+    <table class=3D"link secondary-action-cell" style=3D"border-spacing: 0; b=
+order-collapse: collapse; margin-top: 19px;">
+      <tbody><tr>
+        <td class=3D"link__cell" style=3D"font-family: -apple-system, BlinkMa=
+cSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubu=
+ntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#3=
+4;Helvetica Neue&#34;, sans-serif; border-radius: 4px;" align=3D"center">oder=
+ <a href=3D"https://fainz.de/_t/c/v3/REDACTED=3D" style=3D"font-size: 16px; t=
+ext-decoration: none; color: #000000;">Zu unserem Shop</a>
+</td>
+      </tr>
+    </tbody></table>
+
+
+    </td>
+  </tr>
+</tbody></table>
+                  <div class=3D"instagram-follow" style=3D"font-family: Arial=
+, sans-serif; background-color: #f7f7f7; font-weight: bold; margin: 20px 0; p=
+adding: 15px;" align=3D"center">
+              <p style=3D"color: #777; line-height: 150%; font-size: 16px; ma=
+rgin: 0;">Folge uns auf <a href=3D"https://fainz.de/_t/c/v3/REDACTED=3D" styl=
+e=3D"font-size: 16px; text-decoration: none; color: #E1306C; font-weight: bol=
+d;" target=3D"_blank">Instagram @fainzofficial</a>, das ist dein GRATIS Trink=
+geld an uns. Danke!</p>
+            </div>
+
+           =20
+
+            </td>
+          </tr>
+        </tbody></table>
+      </center>
+    </td>
+  </tr>
+</tbody></table>
+
+         =20
+         =20
+
+          <table class=3D"row section" style=3D"width: 100%; border-spacing: =
+0; border-collapse: collapse;">
+  <tbody><tr>
+    <td class=3D"section__cell" style=3D"font-family: -apple-system, BlinkMac=
+SystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubun=
+tu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34=
+;Helvetica Neue&#34;, sans-serif; padding: 40px 0;">
+      <center>
+        <table class=3D"container" style=3D"width: 560px; text-align: left; b=
+order-spacing: 0; border-collapse: collapse; margin: 0 auto;">
+          <tbody><tr>
+            <td style=3D"font-family: -apple-system, BlinkMacSystemFont, &#34=
+;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubuntu&#34;, &#34;Ca=
+ntarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;Helvetica Neue&=
+#34;, sans-serif;">
+              <h3 style=3D"font-weight: normal; font-size: 20px; margin: 0 0 =
+25px;">Bestell=C3=BCbersicht</h3>
+            </td>
+          </tr>
+        </tbody></table>
+        <table class=3D"container" style=3D"width: 560px; text-align: left; b=
+order-spacing: 0; border-collapse: collapse; margin: 0 auto;">
+          <tbody><tr>
+            <td style=3D"font-family: -apple-system, BlinkMacSystemFont, &#34=
+;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubuntu&#34;, &#34;Ca=
+ntarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;Helvetica Neue&=
+#34;, sans-serif;">
+             =20
+           =20
+<table class=3D"row" style=3D"width: 100%; border-spacing: 0; border-collapse=
+: collapse;">
+ =20
+  <tbody><tr class=3D"order-list__item" style=3D"width: 100%; border-top-widt=
+h: 1px; border-top-color: #e5e5e5; border-top-style: none;">
+    <td class=3D"order-list__item__cell" style=3D"font-family: -apple-system,=
+ BlinkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, =
+&#34;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#=
+34;, &#34;Helvetica Neue&#34;, sans-serif;">
+      <table style=3D"border-spacing: 0; border-collapse: collapse;">
+        <tbody><tr><td style=3D"font-family: -apple-system, BlinkMacSystemFon=
+t, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubuntu&#34;, =
+&#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;Helvetic=
+a Neue&#34;, sans-serif;">
+         =20
+            <img src=3D"https://cdn.shopify.com/s/files/1/0533/3444/2142/file=
+s/KuromiFaceChain_1_compact_cropped.jpg?v=3D1796240628" align=3D"left" width=
+=3D"60" height=3D"60" class=3D"order-list__product-image" style=3D"margin-rig=
+ht: 15px; border-radius: 8px; border: 1px solid #e5e5e5;"/>
+         =20
+        </td>
+        <td class=3D"order-list__product-description-cell" style=3D"font-fami=
+ly: -apple-system, BlinkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, =
+&#34;Oxygen&#34;, &#34;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;,=
+ &#34;Droid Sans&#34;, &#34;Helvetica Neue&#34;, sans-serif; width: 100%;">
+         =20
+
+         =20
+
+          <span class=3D"order-list__item-title" style=3D"font-size: 16px; fo=
+nt-weight: 600; line-height: 1.4; color: #555;">Kuromi Face Chain=C2=A0=C3=97=
+=C2=A01</span><br/>
+
+         =20
+            <span class=3D"order-list__item-variant" style=3D"font-size: 14px=
+; color: #999; font-weight: 400;">45 - 50 cm (M)</span><br/>
+         =20
+
+         =20
+
+         =20
+
+         =20
+           =20
+         =20
+        </td>
+          <td class=3D"order-list__price-cell" style=3D"font-family: -apple-s=
+ystem, BlinkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&=
+#34;, &#34;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid =
+Sans&#34;, &#34;Helvetica Neue&#34;, sans-serif; white-space: nowrap;">
+           =20
+            <p class=3D"order-list__item-price" style=3D"color: #555; line-he=
+ight: 150%; font-size: 16px; font-weight: 600; margin: 4px 0 0 15px;" align=
+=3D"right">
+             =20
+                =E2=82=AC39.00
+                 =20
+             =20
+            </p>
+          </td>
+      </tr></tbody></table>
+    </td>
+  </tr>
+</tbody></table>
+
+            <table class=3D"row subtotal-lines" style=3D"width: 100%; border-=
+spacing: 0; border-collapse: collapse; margin-top: 15px; border-top-width: 1p=
+x; border-top-color: #e5e5e5; border-top-style: solid;">
+  <tbody><tr>
+    <td class=3D"subtotal-spacer" style=3D"font-family: -apple-system, BlinkM=
+acSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ub=
+untu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#=
+34;Helvetica Neue&#34;, sans-serif; width: 40%;"></td>
+    <td style=3D"font-family: -apple-system, BlinkMacSystemFont, &#34;Segoe U=
+I&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubuntu&#34;, &#34;Cantarell&=
+#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;Helvetica Neue&#34;, sa=
+ns-serif;">
+      <table class=3D"row subtotal-table" style=3D"width: 100%; border-spacin=
+g: 0; border-collapse: collapse; margin-top: 20px;">
+       =20
+
+       =20
+<tbody><tr class=3D"subtotal-line">
+  <td class=3D"subtotal-line__title" style=3D"font-family: -apple-system, Bli=
+nkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34=
+;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;,=
+ &#34;Helvetica Neue&#34;, sans-serif; padding: 2px 0;">
+    <p style=3D"color: #777; line-height: 1.2em; font-size: 16px; margin: 4px=
+ 0 0;">
+      <span style=3D"font-size: 16px;">Zwischensumme</span>
+    </p>
+  </td>
+  <td class=3D"subtotal-line__value" style=3D"font-family: -apple-system, Bli=
+nkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34=
+;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;,=
+ &#34;Helvetica Neue&#34;, sans-serif; padding: 2px 0;" align=3D"right">
+    <strong style=3D"font-size: 16px; color: #555;">=E2=82=AC39.00</strong>
+  </td>
+</tr>
+
+       =20
+         =20
+<tr class=3D"subtotal-line">
+  <td class=3D"subtotal-line__title" style=3D"font-family: -apple-system, Bli=
+nkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34=
+;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;,=
+ &#34;Helvetica Neue&#34;, sans-serif; padding: 2px 0;">
+    <p style=3D"color: #777; line-height: 1.2em; font-size: 16px; margin: 4px=
+ 0 0;">
+      <span style=3D"font-size: 16px;">Versand</span>
+    </p>
+  </td>
+  <td class=3D"subtotal-line__value" style=3D"font-family: -apple-system, Bli=
+nkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34=
+;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;,=
+ &#34;Helvetica Neue&#34;, sans-serif; padding: 2px 0;" align=3D"right">
+    <strong style=3D"font-size: 16px; color: #555;">=E2=82=AC4.90</strong>
+  </td>
+</tr>
+
+       =20
+
+       =20
+
+       =20
+<tr class=3D"subtotal-line">
+  <td class=3D"subtotal-line__title" style=3D"font-family: -apple-system, Bli=
+nkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34=
+;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;,=
+ &#34;Helvetica Neue&#34;, sans-serif; padding: 2px 0;">
+    <p style=3D"color: #777; line-height: 1.2em; font-size: 16px; margin: 4px=
+ 0 0;">
+      <span style=3D"font-size: 16px;">Steuern</span>
+    </p>
+  </td>
+  <td class=3D"subtotal-line__value" style=3D"font-family: -apple-system, Bli=
+nkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34=
+;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;,=
+ &#34;Helvetica Neue&#34;, sans-serif; padding: 2px 0;" align=3D"right">
+    <strong style=3D"font-size: 16px; color: #555;">=E2=82=AC7.01</strong>
+  </td>
+</tr>
+
+
+       =20
+      </tbody></table>
+      <table class=3D"row subtotal-table subtotal-table--total" style=3D"widt=
+h: 100%; border-spacing: 0; border-collapse: collapse; margin-top: 20px; bord=
+er-top-width: 2px; border-top-color: #e5e5e5; border-top-style: solid;">
+       =20
+<tbody><tr class=3D"subtotal-line">
+  <td class=3D"subtotal-line__title" style=3D"font-family: -apple-system, Bli=
+nkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34=
+;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;,=
+ &#34;Helvetica Neue&#34;, sans-serif; padding: 20px 0 0;">
+    <p style=3D"color: #777; line-height: 1.2em; font-size: 16px; margin: 4px=
+ 0 0;">
+      <span style=3D"font-size: 16px;">Gesamt</span>
+    </p>
+  </td>
+  <td class=3D"subtotal-line__value" style=3D"font-family: -apple-system, Bli=
+nkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34=
+;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;,=
+ &#34;Helvetica Neue&#34;, sans-serif; padding: 20px 0 0;" align=3D"right">
+    <strong style=3D"font-size: 24px; color: #555;">=E2=82=AC43.90 EUR</stron=
+g>
+  </td>
+</tr>
+
+      </tbody></table>
+
+     =20
+
+     =20
+     =20
+     =20
+
+     =20
+    </td>
+  </tr>
+</tbody></table>
+
+
+            </td>
+          </tr>
+        </tbody></table>
+      </center>
+    </td>
+  </tr>
+</tbody></table>
+
+          <table class=3D"row section" style=3D"width: 100%; border-spacing: =
+0; border-collapse: collapse;">
+  <tbody><tr>
+    <td class=3D"section__cell" style=3D"font-family: -apple-system, BlinkMac=
+SystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubun=
+tu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34=
+;Helvetica Neue&#34;, sans-serif; padding: 40px 0;">
+      <center>
+        <table class=3D"container" style=3D"width: 560px; text-align: left; b=
+order-spacing: 0; border-collapse: collapse; margin: 0 auto;">
+          <tbody><tr>
+            <td style=3D"font-family: -apple-system, BlinkMacSystemFont, &#34=
+;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubuntu&#34;, &#34;Ca=
+ntarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;Helvetica Neue&=
+#34;, sans-serif;">
+              <h3 style=3D"font-weight: normal; font-size: 20px; margin: 0 0 =
+25px;">Kundeninformationen</h3>
+            </td>
+          </tr>
+        </tbody></table>
+        <table class=3D"container" style=3D"width: 560px; text-align: left; b=
+order-spacing: 0; border-collapse: collapse; margin: 0 auto;">
+          <tbody><tr>
+            <td style=3D"font-family: -apple-system, BlinkMacSystemFont, &#34=
+;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubuntu&#34;, &#34;Ca=
+ntarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;Helvetica Neue&=
+#34;, sans-serif;">
+             =20
+            <table class=3D"row" style=3D"width: 100%; border-spacing: 0; bor=
+der-collapse: collapse;">
+              <tbody><tr>
+               =20
+                <td class=3D"customer-info__item" style=3D"font-family: -appl=
+e-system, BlinkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxyg=
+en&#34;, &#34;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Dro=
+id Sans&#34;, &#34;Helvetica Neue&#34;, sans-serif; padding-bottom: 40px; wid=
+th: 50%;" valign=3D"top">
+                  <h4 style=3D"font-weight: 500; font-size: 16px; color: #555=
+; margin: 0 0 5px;">Lieferadresse</h4>
+                  <p style=3D"color: #777; line-height: 150%; font-size: 16px=
+; margin: 0;">Erika Mustermann<br/>Musterstra=C3=9Fe 1<br/>12345 Musterstadt<=
+br/>Deutschland</p>
+                </td>
+               =20
+               =20
+                <td class=3D"customer-info__item" style=3D"font-family: -appl=
+e-system, BlinkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxyg=
+en&#34;, &#34;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Dro=
+id Sans&#34;, &#34;Helvetica Neue&#34;, sans-serif; padding-bottom: 40px; wid=
+th: 50%;" valign=3D"top">
+                  <h4 style=3D"font-weight: 500; font-size: 16px; color: #555=
+; margin: 0 0 5px;">Rechnungsadresse</h4>
+                  <p style=3D"color: #777; line-height: 150%; font-size: 16px=
+; margin: 0;">Erika Mustermann<br/>Musterstr. 1<br/>12345 Musterstadt<br/>Deu=
+tschland</p>
+                </td>
+               =20
+              </tr>
+            </tbody></table>
+            <table class=3D"row" style=3D"width: 100%; border-spacing: 0; bor=
+der-collapse: collapse;">
+              <tbody><tr>
+               =20
+                <td class=3D"customer-info__item" style=3D"font-family: -appl=
+e-system, BlinkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxyg=
+en&#34;, &#34;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Dro=
+id Sans&#34;, &#34;Helvetica Neue&#34;, sans-serif; padding-bottom: 40px; wid=
+th: 50%;" valign=3D"top">
+                  <h4 style=3D"font-weight: 500; font-size: 16px; color: #555=
+; margin: 0 0 5px;">Versand</h4>
+                  <p style=3D"color: #777; line-height: 150%; font-size: 16px=
+; margin: 0;">DHL Versand</p>
+                </td>
+               =20
+               =20
+               =20
+                <td class=3D"customer-info__item" style=3D"font-family: -appl=
+e-system, BlinkMacSystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxyg=
+en&#34;, &#34;Ubuntu&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Dro=
+id Sans&#34;, &#34;Helvetica Neue&#34;, sans-serif; padding-bottom: 40px; wid=
+th: 50%;" valign=3D"top">
+                  <h4 style=3D"font-weight: 500; font-size: 16px; color: #555=
+; margin: 0 0 5px;">Zahlung</h4>
+                 =20
+                   =20
+                     =20
+                       =20
+                            <p class=3D"customer-info__item-content" style=3D=
+"color: #777; line-height: 150%; font-size: 16px; margin: 0;">
+                              <img src=3D"https://cdn.shopify.com/shopifyclou=
+d/shopify/assets/themes_support/notifications/mastercard-c8d6f1c2e7b63ab95f49=
+954c724c675678d205478e3de8d6f3da384fc068589d.png" class=3D"customer-info__ite=
+m-credit" height=3D"24" alt=3D"Mastercard" style=3D"height: 24px; display: in=
+line-block; margin-right: 10px; margin-top: 5px; margin-bottom: -6px;"/>
+                              <span style=3D"font-size: 16px;">endet mit 0000=
+ </span>
+                            </p>
+                         =20
+                 =20
+                   =20
+                 =20
+                </td>
+               =20
+              </tr>
+            </tbody></table>
+
+            </td>
+          </tr>
+        </tbody></table>
+      </center>
+    </td>
+  </tr>
+</tbody></table>
+
+          <table class=3D"row footer" style=3D"width: 100%; border-spacing: 0=
+; border-collapse: collapse; border-top-width: 1px; border-top-color: #e5e5e5=
+; border-top-style: solid;">
+  <tbody><tr>
+    <td class=3D"footer__cell" style=3D"font-family: -apple-system, BlinkMacS=
+ystemFont, &#34;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubunt=
+u&#34;, &#34;Cantarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;=
+Helvetica Neue&#34;, sans-serif; padding: 35px 0;">
+      <center>
+        <table class=3D"container" style=3D"width: 560px; text-align: left; b=
+order-spacing: 0; border-collapse: collapse; margin: 0 auto;">
+          <tbody><tr>
+            <td style=3D"font-family: -apple-system, BlinkMacSystemFont, &#34=
+;Segoe UI&#34;, &#34;Roboto&#34;, &#34;Oxygen&#34;, &#34;Ubuntu&#34;, &#34;Ca=
+ntarell&#34;, &#34;Fira Sans&#34;, &#34;Droid Sans&#34;, &#34;Helvetica Neue&=
+#34;, sans-serif;">
+             =20
+              <p class=3D"disclaimer__subtext" style=3D"color: #999; line-hei=
+ght: 150%; font-size: 14px; margin: 0;">Falls du Fragen hast, antworte auf di=
+ese E-Mail oder kontaktiere uns unter <a href=3D"mailto:call@fainz.de" style=
+=3D"font-size: 14px; text-decoration: none; color: #000000;">call@fainz.de</a=
+>.</p>
+            </td>
+          </tr>
+        </tbody></table>
+      </center>
+    </td>
+  </tr>
+</tbody></table>
+
+<img src=3D"https://cdn.shopify.com/shopifycloud/shopify/assets/themes_suppor=
+t/notifications/spacer-1a26dfd5c56b21ac888f9f1610ef81191b571603cb207c6c0f5641=
+48473cab3c.png" class=3D"spacer" height=3D"1" style=3D"min-width: 600px; heig=
+ht: 0;"/>
+
+        </td>
+      </tr>
+    </tbody></table>
+ =20
+
+</body></html>
+
+--edf3bf86e310b1dc71977b611f01535b68d04404d91ee06f952ad4d262b8--
+
+--7ef45a3c1aec259f4d4c7d634d2d7d3ef6e6f8a6973464358ae22041df20--
