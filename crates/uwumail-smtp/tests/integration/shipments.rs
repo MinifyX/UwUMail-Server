@@ -377,4 +377,8 @@ async fn a_receipt_is_noted_at_delivery_and_joins_its_order() {
     let receipts = store.receipts(mini, None).await.unwrap();
     assert_eq!(receipts[0].shipment_id, Some(shipments[0].id), "the order found its receipt");
     assert_eq!(shipments[0].receipts.len(), 1);
+
+    // Receipts keep their mail, but never keep the account from going.
+    store.delete_account("mini@a.test").await.unwrap();
+    assert!(store.account("mini@a.test").await.unwrap().is_none());
 }

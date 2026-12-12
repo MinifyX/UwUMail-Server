@@ -44,6 +44,8 @@ CREATE TABLE receipt_mails (
 );
 CREATE INDEX receipt_mails_by_receipt ON receipt_mails (receipt_id);
 CREATE UNIQUE INDEX receipt_mails_by_email ON receipt_mails (email_id) WHERE email_id IS NOT NULL;
+-- Downloads ask whether a receipt keeps a blob.
+CREATE INDEX receipt_mails_by_blob ON receipt_mails (blob_hash);
 
 CREATE TRIGGER receipt_mails_blob_ref AFTER INSERT ON receipt_mails
 BEGIN
@@ -68,6 +70,7 @@ CREATE TABLE receipt_documents (
     size       INTEGER NOT NULL,
     UNIQUE (receipt_id, blob_hash, part)
 );
+CREATE INDEX receipt_documents_by_email ON receipt_documents (email_id) WHERE email_id IS NOT NULL;
 
 -- Payees whose new receipts are business by themselves („für Händler merken“).
 CREATE TABLE receipt_merchants (
