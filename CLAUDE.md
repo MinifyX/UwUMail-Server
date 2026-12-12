@@ -12,6 +12,7 @@ Selbst gehosteter Mailserver (SMTP/IMAP/JMAP/CalDAV/CardDAV) mit Web-Portal, Rus
 ## Befehle
 - Portal ohne Backend: `pnpm --dir web dev:mock` (`.claude/launch.json`, Port 5174)
 - Lokaler Smoke-Test: `dev/seed.sh`, dann `node dev/smoke.mjs`
+- Tests schneller wie in CI: `cargo nextest run --workspace` plus `cargo test --workspace --doc` (`cargo test --workspace` bleibt gültig)
 - Windows: Tests mit `-- --test-threads=1` (aws-lc-Keygen stürzt sonst ab, siehe `docs/development.md`)
 
 ## Fallen

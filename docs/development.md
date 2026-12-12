@@ -12,6 +12,17 @@ On Windows, add `-- --test-threads=1`. aws-lc's key generation takes the whole
 test process down with `0xc0000409` when several tests make a key at the same
 time; one at a time they all pass. Linux, and with it CI, is not affected.
 
+Faster, and what CI runs: [cargo-nextest](https://nexte.st) runs the test
+binaries side by side, each test in a process of its own. It skips doc tests,
+so run those as well:
+
+```bash
+cargo nextest run --workspace
+cargo test --workspace --doc
+```
+
+`cargo test --workspace` stays valid and runs the same tests.
+
 `crates/uwumail-smtp/tests/integration/flow.rs` starts two servers in the test process
 (`a.test` and `b.test`) with self-signed certificates and pinned DNS answers,
 and checks submission, DKIM verification across servers, bounces, relay
