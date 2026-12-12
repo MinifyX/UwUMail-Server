@@ -88,7 +88,7 @@
     },
     "codes": "验证码",
     "new": "新",
-    "mode": "区域",
+    "mode": "账户或服务器",
     "home": "前往概览",
     "openMailbox": "打开邮箱",
     "tabs": {
@@ -255,7 +255,7 @@
       "version": "版本",
       "uptime": "已运行"
     },
-    "tab": "分区",
+    "tab": "服务器分区",
     "tabs": {
       "overview": "概览",
       "mailFlow": "邮件流",
@@ -1934,7 +1934,7 @@
       "testDirect": "发件人看到的是 {{address}}，即此服务器的地址。",
       "testFailed": "测试失败：{{error}}"
     },
-    "tab": "分区",
+    "tab": "设置分区",
     "tabs": {
       "general": "常规",
       "mail": "发信与收信",
@@ -3993,7 +3993,7 @@
   },
   "directory": {
     "title": "账户与域名",
-    "tab": "分区"
+    "tab": "账户和域名分区"
   },
   "branding": {
     "intro": "服务器的名称和外观：用于门户、登录页、网页邮箱以及服务器自己发出的邮件。",

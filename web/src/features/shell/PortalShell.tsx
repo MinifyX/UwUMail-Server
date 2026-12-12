@@ -252,8 +252,7 @@ function UserMenu({
           aria-haspopup={props["aria-haspopup"]}
           aria-expanded={props["aria-expanded"]}
           aria-controls={props["aria-controls"]}
-          aria-label={t("userMenu.open")}
-          className="flex min-h-[52px] w-full items-center gap-3 rounded-xl border border-hairline p-2 text-left transition-colors hover:bg-pink-tint/50"
+          className="relative flex min-h-[52px] w-full items-center gap-3 rounded-xl border border-hairline p-2 text-left transition-colors hover:bg-pink-tint/50"
         >
           <span aria-hidden className="flex size-8 shrink-0 overflow-hidden rounded-full">
             {picture ? (
@@ -267,6 +266,8 @@ function UserMenu({
             <span className="block truncate text-[12px] text-muted">
               {session.account.role === "admin" ? t(`userMenu.role.admin`) : session.account.login}
             </span>
+            {/* After the visible name, so what is read out starts with what is seen (WCAG 2.5.3). */}
+            <span className="sr-only">{t("userMenu.open")}</span>
           </span>
           <Icon icon={ICONS.switcher} className="size-4 text-faint" aria-hidden />
         </button>
@@ -391,9 +392,9 @@ export function PortalShell({ session, children }: { session: Session; children:
           to={mode === "server" ? "/admin" : "/account"}
           className="mb-4 self-start rounded-full px-2.5"
           data-uwu-reveal-origin
-          aria-label={t("nav.home")}
         >
           <Wordmark className="text-lg" />
+          <span className="sr-only"> – {t("nav.home")}</span>
         </Link>
         <div className="min-h-0 flex-1">{menu(false)}</div>
       </aside>

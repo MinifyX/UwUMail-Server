@@ -88,7 +88,7 @@
     },
     "codes": "Verificatiecodes",
     "new": "Nieuw",
-    "mode": "Onderdeel",
+    "mode": "Account of server",
     "home": "Naar het overzicht",
     "openMailbox": "Postvak openen",
     "tabs": {
@@ -264,7 +264,7 @@
       "version": "Versie",
       "uptime": "Actief sinds"
     },
-    "tab": "Onderdeel",
+    "tab": "Onderdelen van de server",
     "tabs": {
       "overview": "Overzicht",
       "mailFlow": "Mailverkeer",
@@ -1978,7 +1978,7 @@
       "testDirect": "Afzenders zien {{address}}, het adres van deze server.",
       "testFailed": "De test werkte niet: {{error}}"
     },
-    "tab": "Onderdeel",
+    "tab": "Onderdelen van de instellingen",
     "tabs": {
       "general": "Algemeen",
       "mail": "Verzenden & ontvangen",
@@ -4080,7 +4080,7 @@
   },
   "directory": {
     "title": "Accounts & domeinen",
-    "tab": "Onderdeel"
+    "tab": "Onderdelen van accounts en domeinen"
   },
   "branding": {
     "intro": "Hoe de server heet en eruitziet: in het portaal, op de inlogpagina, in de webmail en in mail die hij zelf schrijft.",

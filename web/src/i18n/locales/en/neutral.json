@@ -88,7 +88,7 @@
     },
     "codes": "Verification codes",
     "new": "New",
-    "mode": "Area",
+    "mode": "Account or server",
     "home": "Go to overview",
     "openMailbox": "Open mailbox",
     "tabs": {
@@ -264,7 +264,7 @@
       "version": "Version",
       "uptime": "Running for"
     },
-    "tab": "Section",
+    "tab": "Server sections",
     "tabs": {
       "overview": "Overview",
       "mailFlow": "Mail flow",
@@ -1978,7 +1978,7 @@
       "testDirect": "Senders see {{address}}, the address of this server.",
       "testFailed": "The test did not work: {{error}}"
     },
-    "tab": "Section",
+    "tab": "Settings sections",
     "tabs": {
       "general": "General",
       "mail": "Sending & receiving",
@@ -4080,7 +4080,7 @@
   },
   "directory": {
     "title": "Accounts & domains",
-    "tab": "Section"
+    "tab": "Accounts & domains sections"
   },
   "branding": {
     "intro": "What the server is called and how it looks: in the portal, on the login page, in the web mail and in mail it writes itself.",

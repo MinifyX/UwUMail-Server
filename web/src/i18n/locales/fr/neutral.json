@@ -88,7 +88,7 @@
     },
     "codes": "Codes de vérification",
     "new": "Nouveau",
-    "mode": "Espace",
+    "mode": "Compte ou serveur",
     "home": "Aller à l’aperçu",
     "openMailbox": "Ouvrir la boîte mail",
     "tabs": {
@@ -267,7 +267,7 @@
       "version": "Version",
       "uptime": "En marche depuis"
     },
-    "tab": "Section",
+    "tab": "Sections du serveur",
     "tabs": {
       "overview": "Vue d'ensemble",
       "mailFlow": "Flux de courrier",
@@ -2010,7 +2010,7 @@
       "testDirect": "Les expéditeurs voient {{address}}, l'adresse de ce serveur.",
       "testFailed": "Le test n'a pas fonctionné : {{error}}"
     },
-    "tab": "Section",
+    "tab": "Sections des réglages",
     "tabs": {
       "general": "Général",
       "mail": "Envoi et réception",
@@ -4151,7 +4151,7 @@
   },
   "directory": {
     "title": "Comptes et domaines",
-    "tab": "Section"
+    "tab": "Sections comptes et domaines"
   },
   "branding": {
     "intro": "Le nom et l'apparence du serveur : dans le portail, sur la page de connexion, dans le webmail et dans les e-mails qu'il écrit lui-même.",
