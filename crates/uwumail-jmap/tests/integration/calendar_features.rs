@@ -920,9 +920,11 @@ async fn the_server_fires_alerts_as_pushes_and_mails() {
     let mut draft = at(&calendar, "Entwurf", "2026-10-20T09:00:00", json!({ "isDraft": true }));
     draft["alerts"] = json!({ "d": { "@type": "Alert", "trigger": { "@type": "OffsetTrigger", "offset": "-PT15M" } } });
     server.create(MINI, draft).await;
-    // Nyu has an alert of his own on Mini's event.
-    let own =
-        json!({ "alerts": { "n": { "@type": "Alert", "trigger": { "@type": "OffsetTrigger", "offset": "-PT5M" } } } });
+    // Nyu has alerts of his own on Mini's event: a push and a mail.
+    let own = json!({ "alerts": {
+        "n": { "@type": "Alert", "trigger": { "@type": "OffsetTrigger", "offset": "-PT5M" } },
+        "e": { "@type": "Alert", "trigger": { "@type": "OffsetTrigger", "offset": "-PT2H" }, "action": "email" }
+    } });
     server.call(NYU, "CalendarEvent/set", json!({ "update": { &id: own } })).await;
 
     let time =
@@ -931,12 +933,21 @@ async fn the_server_fires_alerts_as_pushes_and_mails() {
     server.jmap.calendar_alerts_tick(time("2026-10-01T00:00:00")).await;
     assert!(alerts.try_recv().is_err(), "nothing yet");
 
+    // Two hours before: Nyu's mail. The event is Mini's, in a calendar shared with him, without
+    // organizer: its title is someone else's text, no notice of the server (security-audit-0.51.0 SL-2).
+    server.jmap.calendar_alerts_tick(time("2026-10-20T07:00:10")).await;
+    let nyu = server.store.account(NYU).await.unwrap().unwrap().id;
+    let inbox = server.store.query_emails(nyu, None, Vec::new(), false).await.unwrap();
+    assert_eq!(inbox.len(), 1, "the reminder is in Nyu's inbox");
+    assert!(!server.store.email(nyu, inbox[0].0).await.unwrap().system_notice);
+
     // An hour before: the mail.
     server.jmap.calendar_alerts_tick(time("2026-10-20T08:00:10")).await;
     assert!(alerts.try_recv().is_err(), "a mail is no push");
     let mini = server.store.account(MINI).await.unwrap().unwrap().id;
     let inbox = server.store.query_emails(mini, None, Vec::new(), false).await.unwrap();
     assert_eq!(inbox.len(), 1, "the reminder is in Mini's inbox");
+    assert!(server.store.email(mini, inbox[0].0).await.unwrap().system_notice, "Mini's own event, the server's notice");
 
     // A quarter before: Mini's push; five minutes before: Nyu's own. The draft stays quiet.
     server.jmap.calendar_alerts_tick(time("2026-10-20T08:45:10")).await;

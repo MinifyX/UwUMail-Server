@@ -19,7 +19,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use uwumail_assist::{LogoGate, logo_gate};
+use uwumail_assist::{LOGO_GATE_BYTES, LogoGate, logo_gate};
 use uwumail_smtp::avatars::libravatar_hashes;
 use uwumail_smtp::pictures::{PictureSource, picture_domain};
 use uwumail_smtp::profile_pictures::{self, contact_photo_type};
@@ -150,10 +150,20 @@ pub(crate) async fn message_gate(inner: &Inner, account_id: i64, id: &str, email
         return LogoGate::default();
     }
     let brand = record.from.first().and_then(|from| picture_domain(&from.email)) != wanted;
-    if brand && !record.reply_to.iter().any(|reply| reply.email.trim().eq_ignore_ascii_case(email.trim())) {
+    // A shop's address in Reply-To only by the same rule the webmail and the app pick it with:
+    // the server decides, not the client (security-audit-0.51.0 SL-1).
+    if brand
+        && record.from.first().and_then(|from| brand_address(from, &record.reply_to))
+            != Some(email.trim().to_ascii_lowercase())
+    {
         return LogoGate::default();
     }
-    let Ok(raw) = inner.store.blob(&record.blob).await else { return LogoGate::default() };
+    // Only this server's own verdict counts, which mail it did not deliver lacks; and only the
+    // header block is read (security-audit-0.51.0 SL-3).
+    if !record.smtp_delivered {
+        return LogoGate::default();
+    }
+    let Ok(raw) = inner.store.blob_prefix(&record.blob, LOGO_GATE_BYTES).await else { return LogoGate::default() };
     let hostname = inner.smtp.hostname().to_owned();
     // The headers are the sender's text, read off the async runtime (security review SPAM-4).
     let gate = tokio::task::spawn_blocking(move || logo_gate(&record, &raw, &hostname)).await.unwrap_or_default();
@@ -161,6 +171,47 @@ pub(crate) async fn message_gate(inner: &Inner, account_id: i64, id: &str, email
     // doesn't vouch for the brand, so a Reply-To brand gets the website icon at most
     // (security-audit-0.51.0 SL-1).
     if brand { LogoGate { bimi: false, website: gate.website } } else { gate }
+}
+
+/// Services shops send through (`sending-services.txt`, the same list as the webmail's and the app's).
+const SENDING_SERVICES: &str = include_str!("sending-services.txt");
+
+fn sending_service(host: &str) -> bool {
+    SENDING_SERVICES
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .any(|service| host == service || host.ends_with(&format!(".{service}")))
+}
+
+/// The address whose logo stands for a mail from a sending service: its Reply-To at the shop's
+/// own domain, when From is at a listed service and the sender's name carries the shop's domain
+/// name (`call@shop.example` for "Shop Store" <store+1@g.shopifyemail.com>). The webmail's
+/// `brandAddress` and the app's `brand_address`, here so that a client can't widen it.
+pub(crate) fn brand_address(
+    from: &uwumail_store::EmailAddress,
+    reply_to: &[uwumail_store::EmailAddress],
+) -> Option<String> {
+    let host =
+        |email: &str| email.trim().rsplit_once('@').map(|(_, host)| host.trim_end_matches('.').to_ascii_lowercase());
+    if !sending_service(&host(&from.email)?) {
+        return None;
+    }
+    let name: String = from
+        .name
+        .as_deref()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    reply_to.iter().find_map(|address| {
+        let domain = host(&address.email)?;
+        // `picture_domain` leaves out mail providers and names that are not public domains.
+        let registrable = picture_domain(&address.email).filter(|_| !sending_service(&domain))?;
+        let label = registrable.split('.').next()?.replace('-', "");
+        (label.len() >= 3 && name.contains(&label)).then(|| address.email.trim().to_ascii_lowercase())
+    })
 }
 
 /// The ETag of a person's picture: it changes with the picture.
@@ -364,5 +415,32 @@ mod tests {
         assert_eq!(network("192.0.2.77".parse().unwrap()), "192.0.2.0".parse::<IpAddr>().unwrap());
         assert_eq!(network("2001:db8:1:2:3::4".parse().unwrap()), "2001:db8:1::".parse::<IpAddr>().unwrap());
         assert_eq!(network("::ffff:192.0.2.9".parse().unwrap()), "192.0.2.0".parse::<IpAddr>().unwrap());
+    }
+}
+
+#[cfg(test)]
+mod brand_tests {
+    use uwumail_store::EmailAddress;
+
+    use super::brand_address;
+
+    fn address(name: &str, email: &str) -> EmailAddress {
+        EmailAddress { name: (!name.is_empty()).then(|| name.to_owned()), email: email.to_owned() }
+    }
+
+    /// security-audit-0.51.0 SL-1: the server picks the shop address by the clients' rule.
+    #[test]
+    fn a_shop_logo_needs_a_sending_service_and_the_shops_name() {
+        let shop = [address("", "Call@Example.com")];
+        let via = |name: &str, from: &str| brand_address(&address(name, from), &shop);
+        assert_eq!(via("Example® Store", "store+1@g.shopifyemail.com").as_deref(), Some("call@example.com"));
+        // Not a listed service, a freemail sender, or a name without the shop's.
+        assert_eq!(via("Example", "news@mailer.example"), None);
+        assert_eq!(via("Example", "someone@gmail.com"), None);
+        assert_eq!(via("PayPal Service", "store+1@g.shopifyemail.com"), None);
+        // A Reply-To at a mail provider or another service is nobody's brand.
+        let from = address("Gmail Shop", "store@shopifyemail.com");
+        assert_eq!(brand_address(&from, &[address("", "x@gmail.com")]), None);
+        assert_eq!(brand_address(&from, &[address("", "x@shopifyemail.com")]), None);
     }
 }

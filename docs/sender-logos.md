@@ -28,8 +28,13 @@ Anything else, and any mail not stored by this server's SMTP (IMAP `APPEND`, imp
 company logo. A mail that allows neither asks nobody outside.
 
 - **Shop mail through a sending service** (`pictureAddress`, an address of the mail's Reply-To):
-  the shop's website icon shows only when the service's own DKIM signature held for its From
-  domain; never its BIMI logo, since the service's signature doesn't vouch for the brand.
+  only by the same rule the clients pick it with, decided here: From at a listed sending service
+  (`crates/uwumail-jmap/src/sending-services.txt`), the sender's name carrying the shop's domain
+  name, no mail provider. Then the shop's website icon shows when the service's own DKIM signature
+  held for its From domain; never its BIMI logo, since the service's signature doesn't vouch for
+  the brand.
+- `message=none` (or any id that is no mail of the account) asks for no company logo, a person's
+  picture still: for a mail the server can't check, like one fetched over IMAP.
 - **Logos never come from the mail itself**: no embedded pictures, no `cid:`, no remote images.
 - Without `message`, `pictureUrl` answers as before (composer, contacts, "take the company logo"):
   there is no mail there whose From could be forged.

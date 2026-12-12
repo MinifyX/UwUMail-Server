@@ -3,6 +3,14 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- Sender logos, the open points of docs/security-audit-0.51.0.md: the server now picks a shop's
+  Reply-To address for its logo by the clients' rule itself (listed sending service, shop name in
+  the sender's name; SL-1); a calendar reminder counts as the server's own notice only for an event
+  in a calendar of one's own that no feed fills (SL-2); the logo check reads only the first 64 KiB
+  of a mail (SL-3); `message=none` asks for no company logo (SL-4, for the app).
+
 ## 0.51.0
 
 - Sender logos: a company's logo shows only as far as the mail itself authenticated. Asked for one

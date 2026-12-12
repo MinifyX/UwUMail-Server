@@ -18,7 +18,7 @@ pub mod mail;
 pub mod prices;
 pub mod prompts;
 mod rescan;
-pub use rescan::{LogoGate, logo_gate, logo_gate_of};
+pub use rescan::{LOGO_GATE_BYTES, LogoGate, logo_gate, logo_gate_of};
 mod shipments;
 pub mod spam;
 mod worker;

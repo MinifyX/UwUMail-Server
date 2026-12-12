@@ -85,6 +85,21 @@ impl BlobStore {
         }
     }
 
+    /// At most the first `limit` bytes.
+    pub async fn get_prefix(&self, hash: &BlobHash, limit: usize) -> Result<Vec<u8>> {
+        use tokio::io::AsyncReadExt;
+        let file = match tokio::fs::File::open(self.path(hash)).await {
+            Ok(file) => file,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Err(StoreError::NotFound(format!("blob {hash}")));
+            }
+            Err(err) => return Err(err.into()),
+        };
+        let mut bytes = Vec::with_capacity(limit.min(64 * 1024));
+        file.take(limit as u64).read_to_end(&mut bytes).await?;
+        Ok(bytes)
+    }
+
     pub async fn delete(&self, hash: &BlobHash) -> Result<()> {
         match tokio::fs::remove_file(self.path(hash)).await {
             Ok(()) => Ok(()),
@@ -114,6 +129,12 @@ impl Store {
 
     pub async fn blob(&self, hash: &BlobHash) -> Result<Vec<u8>> {
         self.inner.blobs.get(hash).await
+    }
+
+    /// At most the first `limit` bytes of a blob, e.g. a message's header block, without reading
+    /// the rest (security-audit-0.51.0 SL-3).
+    pub async fn blob_prefix(&self, hash: &BlobHash, limit: usize) -> Result<Vec<u8>> {
+        self.inner.blobs.get_prefix(hash, limit).await
     }
 
     /// The size of a stored blob, without reading it.
@@ -178,5 +199,23 @@ impl Store {
             self.inner.blobs.delete(&BlobHash(hash.clone())).await?;
         }
         Ok(hashes.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// security-audit-0.51.0 SL-3: the header block of a mail is read without the rest.
+    #[tokio::test]
+    async fn a_prefix_is_read_without_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = BlobStore::open(dir.path().to_path_buf()).await.unwrap();
+        let bytes = vec![b'x'; 200_000];
+        let hash = blobs.put(&bytes).await.unwrap();
+        assert_eq!(blobs.get_prefix(&hash, 1024).await.unwrap(), &bytes[..1024]);
+        assert_eq!(blobs.get_prefix(&hash, 1_000_000).await.unwrap(), bytes);
+        let missing = BlobHash::of(b"nothing");
+        assert!(matches!(blobs.get_prefix(&missing, 10).await, Err(StoreError::NotFound(_))));
     }
 }

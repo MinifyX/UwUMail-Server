@@ -305,6 +305,22 @@ impl Store {
         Ok(result)
     }
 
+    /// Whether a calendar's entries come from elsewhere: a feed, the address books or a built-in
+    /// calendar ([`SUBSCRIBED`]). Unknown calendars count as such.
+    pub async fn calendar_is_subscribed(&self, calendar_id: i64) -> Result<bool> {
+        self.read(move |conn| {
+            Ok(conn
+                .query_row(
+                    &format!("SELECT {SUBSCRIBED} FROM dav_collections c WHERE c.id = ?1"),
+                    [calendar_id],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .unwrap_or(true))
+        })
+        .await
+    }
+
     /// The account's own event with this UID, in any of its calendars. Calendars shared with it
     /// do not count: scheduling puts invitations into one's own calendars. Subscribed calendars do
     /// not either: a copy of one's own calendar elsewhere holds the same events, read-only.
