@@ -140,9 +140,10 @@ pub struct Detected {
     /// Unix seconds.
     pub expires_at: i64,
     pub source: Source,
-    /// Whether clients may offer it for autofill on `origin`: only when DMARC passed or a DKIM
-    /// signature of the From domain vouches for the mail, so the domain the origin is bound to is
-    /// really the sender's. A guess on SPF alone is shown, never filled in.
+    /// Whether clients may offer it for autofill on `origin`: only when a DKIM signature aligned with
+    /// the From domain vouches for the mail (and DMARC, where the domain has a record, passed on it),
+    /// so the domain the origin is bound to is really the sender's. A guess on SPF alone, also one
+    /// DMARC let through on SPF, is shown, never filled in.
     pub autofill: bool,
 }
 
@@ -176,7 +177,8 @@ pub struct Authenticity {
     /// A passing DKIM signature of the From domain covers `Verification-Info`.
     pub header_signed: bool,
     pub dmarc_passed: bool,
-    /// A passing DKIM signature whose `d=` has the registrable domain of From, DMARC record or not.
+    /// A passing DKIM signature whose `d=` has the registrable domain of From; with a DMARC record,
+    /// only when DMARC passed on DKIM.
     pub dkim_aligned: bool,
     /// SPF passed for a MAIL FROM with the registrable domain of From.
     pub spf_aligned: bool,
@@ -210,7 +212,7 @@ fn is_host(host: &str) -> bool {
 /// Finds the code or link in `raw`, received at `received_at` (Unix seconds). The signed header
 /// wins; otherwise the guess, and that only when DMARC passed or DKIM or SPF of the From domain did
 /// (security-audit-0.26.0 VC-03): a guess from mail anyone could have written would carry a domain
-/// it may not come from. Only DMARC or DKIM make it one to fill in, see [`Detected::autofill`]. A code
+/// it may not come from. Only aligned DKIM makes it one to fill in, see [`Detected::autofill`]. A code
 /// that has already expired is no code (VC-08), and a message over [`MAX_MESSAGE`] is not looked
 /// at (VC-09). Never panics, whatever the bytes.
 pub fn detect(raw: &[u8], auth: &Authenticity, received_at: i64) -> Option<Detected> {
@@ -279,8 +281,9 @@ fn find(raw: &[u8], auth: &Authenticity, received_at: i64) -> Option<Detected> {
         purpose,
         expires_at: received_at.saturating_add(validity),
         source: Source::Heuristic,
-        // SPF vouches for the server that sent it, not for what it says: shown, not filled in.
-        autofill: auth.dmarc_passed || auth.dkim_aligned,
+        // SPF vouches for the server that sent it, not for what it says: shown, not filled in. That
+        // holds for a DMARC pass on SPF too; only the From domain's own signature makes it autofill.
+        autofill: auth.dkim_aligned,
     })
 }
 
@@ -1505,9 +1508,15 @@ mod tests {
         let spf = Authenticity { spf_aligned: true, ..unvouched() };
         let found = detect(&raw, &spf, NOW).unwrap();
         assert_eq!((found.code.as_deref(), found.autofill), (Some("482913"), false));
-        // DMARC passed on SPF: as before.
+        // DMARC passed on SPF only (DKIM missing or signed by d=mailer.example.net for From
+        // shop.example): shown, not filled in.
+        let dmarc_on_spf = detect(&raw, &Authenticity { dmarc_passed: true, ..unvouched() }, NOW).unwrap();
+        assert_eq!((dmarc_on_spf.code.as_deref(), dmarc_on_spf.autofill), (Some("482913"), false));
+        // DMARC passed on aligned DKIM: filled in.
         assert!(
-            detect(&raw, &Authenticity { dmarc_passed: true, spf_aligned: true, ..unvouched() }, NOW).unwrap().autofill
+            detect(&raw, &Authenticity { dmarc_passed: true, dkim_aligned: true, ..unvouched() }, NOW)
+                .unwrap()
+                .autofill
         );
         assert!(detect(&raw, &unvouched(), NOW).is_none());
         // A header is only believed with DMARC.

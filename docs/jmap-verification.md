@@ -48,10 +48,11 @@ entirely, as any server that does not know it would, and
 | `purpose` | `"login"`, `"signup"`, `"confirm-email"`, `"reset-password"`, `"confirm-action"` or `"other"` |
 | `expiresAt` | UTCDate; never more than 24 hours after the mail |
 | `source` | `"header"`: the sender said so in a signed `Verification-Info`; `"heuristic"`: a guess from the text |
-| `autofill` | whether the client may offer the code for autofill on `origin`: when DMARC passed, a DKIM signature of the From domain passed without a DMARC record, or the sender logged in here as the only account on the registrable From domain; not for a guess on SPF alone or a code submitted on a shared domain, which are also not pushed |
+| `autofill` | whether the client may offer the code for autofill on `origin`: when a DKIM signature aligned with the From domain passed (and DMARC passed on it, where the domain has a record), or the sender logged in here as the only account on the registrable From domain; not for a guess on SPF alone (also when DMARC passed on SPF) or a code submitted on a shared domain, which are also not pushed |
 
 The property is read-only and can't be set or filtered on. A client shows a
-`heuristic` code as a suggestion and offers autofill only where `autofill` is
+`heuristic` code with `autofill: false` as a suggestion with a warning, and
+offers autofill (for guesses too) only where `autofill` is
 `true` and the site the person is on is `origin` or below it. After
 `expiresAt` it shows the code as expired or not at all.
 
