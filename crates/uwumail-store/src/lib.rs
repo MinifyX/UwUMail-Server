@@ -240,7 +240,8 @@ pub use queue::{
     NewQueueRecipient, QueueEntry, QueueRecipient, QueueRecipientStatus, QueuedMessage, RefusedDelivery, RefusedResend,
 };
 pub use receipts::{
-    RECEIPT_GRACE_DAYS, RECEIPT_RETENTION_YEARS, Receipt, ReceiptDocument, ReceiptMail, ReceiptSummary, ReceiptUpdate,
+    RECEIPT_GRACE_DAYS, RECEIPT_RETENTION_YEARS, Receipt, ReceiptDocument, ReceiptFilter, ReceiptMail, ReceiptSummary,
+    ReceiptUpdate,
 };
 pub use reports::{
     CachedStsPolicy, DMARC_REPORT_ADDRESS, DmarcRow, DmarcSource, DmarcSummary, MtaStsMode, MtaStsSettings,

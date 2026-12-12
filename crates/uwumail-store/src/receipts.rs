@@ -437,7 +437,19 @@ fn record_mail(
             |row| row.get(0),
         )
         .optional()?;
-    let target = match seen {
+    // The same message in another folder (another email, the same blob) is the same receipt.
+    let copy: Option<i64> = match seen {
+        Some(_) => None,
+        None => tx
+            .query_row(
+                "SELECT m.receipt_id FROM receipt_mails m JOIN receipts r ON r.id = m.receipt_id
+                 WHERE m.blob_hash = ?1 AND r.account_id = ?2 ORDER BY m.id LIMIT 1",
+                params![blob, account_id],
+                |row| row.get(0),
+            )
+            .optional()?,
+    };
+    let target = match seen.or(copy) {
         Some(id) => Some(id),
         None => same_receipt(tx, account_id, facts.kind, transaction.as_deref(), &keys)?,
     };
@@ -639,50 +651,106 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Receipt> {
     })
 }
 
-fn load(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<Receipt>> {
-    let ids_json = ids.map(|ids| serde_json::to_string(ids).unwrap_or_else(|_| "[]".into()));
+/// Which receipts [`Store::receipts`] loads; every condition that is set must hold.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReceiptFilter {
+    pub ids: Option<Vec<i64>>,
+    /// The receipt of this mail.
+    pub email_id: Option<i64>,
+    /// `YYYY-MM-DD`, inclusive / exclusive, on `date`.
+    pub after: Option<String>,
+    pub before: Option<String>,
+    pub business: Option<bool>,
+    pub trashed: Option<bool>,
+    /// The first this many by id.
+    pub limit: Option<usize>,
+}
+
+fn load(conn: &Connection, account_id: i64, filter: &ReceiptFilter) -> Result<Vec<Receipt>> {
+    let ids_json = filter.ids.as_ref().map(|ids| serde_json::to_string(ids).unwrap_or_else(|_| "[]".into()));
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM receipts r
          WHERE r.account_id = ?1 AND (?2 IS NULL OR r.id IN (SELECT value FROM json_each(?2)))
-         ORDER BY r.id"
+           AND (?3 IS NULL OR r.id IN (SELECT receipt_id FROM receipt_mails WHERE email_id = ?3))
+           AND (?4 IS NULL OR r.date >= ?4) AND (?5 IS NULL OR r.date < ?5)
+           AND (?6 IS NULL OR r.business = ?6) AND (?7 IS NULL OR (r.trashed_at IS NOT NULL) = ?7)
+         ORDER BY r.id LIMIT ?8"
     ))?;
-    let mut receipts: Vec<Receipt> =
-        stmt.query_map(params![account_id, ids_json], from_row)?.collect::<rusqlite::Result<_>>()?;
+    let limit = filter.limit.map_or(-1, |limit| limit as i64);
+    let mut receipts: Vec<Receipt> = stmt
+        .query_map(
+            params![
+                account_id,
+                ids_json,
+                filter.email_id,
+                filter.after,
+                filter.before,
+                filter.business,
+                filter.trashed,
+                limit
+            ],
+            from_row,
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    if receipts.is_empty() {
+        return Ok(receipts);
+    }
     let merchants: Vec<String> = {
         let mut stmt = conn.prepare_cached("SELECT merchant FROM receipt_merchants WHERE account_id = ?1")?;
         stmt.query_map([account_id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
     };
+    // Mails and documents of all of them at once, not two queries per receipt.
+    let found = serde_json::to_string(&receipts.iter().map(|receipt| receipt.id).collect::<Vec<_>>())
+        .unwrap_or_else(|_| "[]".into());
+    let position: std::collections::HashMap<i64, usize> =
+        receipts.iter().enumerate().map(|(index, receipt)| (receipt.id, index)).collect();
     let mut mails = conn.prepare_cached(
-        "SELECT email_id, blob_hash, subject, received_at FROM receipt_mails WHERE receipt_id = ?1 ORDER BY received_at, id",
+        "SELECT receipt_id, email_id, blob_hash, subject, received_at FROM receipt_mails
+         WHERE receipt_id IN (SELECT value FROM json_each(?1)) ORDER BY received_at, id",
     )?;
+    let rows = mails.query_map([&found], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            ReceiptMail {
+                email_id: row.get(1)?,
+                blob: BlobHash(row.get(2)?),
+                subject: row.get(3)?,
+                received_at: row.get(4)?,
+            },
+        ))
+    })?;
+    for row in rows {
+        let (receipt, mail) = row?;
+        if let Some(&index) = position.get(&receipt) {
+            receipts[index].mails.push(mail);
+        }
+    }
     let mut documents = conn.prepare_cached(
-        "SELECT email_id, blob_hash, part, name, type, size FROM receipt_documents WHERE receipt_id = ?1 ORDER BY id",
+        "SELECT receipt_id, email_id, blob_hash, part, name, type, size FROM receipt_documents
+         WHERE receipt_id IN (SELECT value FROM json_each(?1)) ORDER BY id",
     )?;
+    let rows = documents.query_map([&found], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            ReceiptDocument {
+                email_id: row.get(1)?,
+                blob: BlobHash(row.get(2)?),
+                part: row.get::<_, i64>(3)?.max(0) as usize,
+                name: row.get(4)?,
+                media_type: row.get(5)?,
+                size: row.get(6)?,
+            },
+        ))
+    })?;
+    for row in rows {
+        let (receipt, document) = row?;
+        if let Some(&index) = position.get(&receipt) {
+            receipts[index].documents.push(document);
+        }
+    }
     for receipt in &mut receipts {
         receipt.merchant_remembered = merchant_key(receipt.payee.as_deref(), receipt.payee_address.as_deref())
             .is_some_and(|key| merchants.contains(&key));
-        receipt.mails = mails
-            .query_map([receipt.id], |row| {
-                Ok(ReceiptMail {
-                    email_id: row.get(0)?,
-                    blob: BlobHash(row.get(1)?),
-                    subject: row.get(2)?,
-                    received_at: row.get(3)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        receipt.documents = documents
-            .query_map([receipt.id], |row| {
-                Ok(ReceiptDocument {
-                    email_id: row.get(0)?,
-                    blob: BlobHash(row.get(1)?),
-                    part: row.get::<_, i64>(2)?.max(0) as usize,
-                    name: row.get(3)?,
-                    media_type: row.get(4)?,
-                    size: row.get(5)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
     }
     Ok(receipts)
 }
@@ -690,17 +758,52 @@ fn load(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<R
 impl Store {
     /// An account's receipts with their mails and documents, oldest first; `ids` narrows the list.
     pub async fn receipts(&self, account_id: i64, ids: Option<Vec<i64>>) -> Result<Vec<Receipt>> {
-        self.read(move |conn| load(conn, account_id, ids.as_deref())).await
+        self.receipts_where(account_id, ReceiptFilter { ids, ..ReceiptFilter::default() }).await
+    }
+
+    /// An account's receipts that fit `filter`, with their mails and documents, oldest first.
+    pub async fn receipts_where(&self, account_id: i64, filter: ReceiptFilter) -> Result<Vec<Receipt>> {
+        self.read(move |conn| load(conn, account_id, &filter)).await
+    }
+
+    /// Whether `hash` is the message of a receipt of the account that someone who may read the
+    /// `readable` mailboxes sees (docs/jmap-receipts.md, shared accounts): all its mails that are
+    /// still there lie in one of them, or, with all of them gone, the Inbox is one of them.
+    pub async fn receipt_blob_visible(&self, account_id: i64, hash: &BlobHash, readable: Vec<i64>) -> Result<bool> {
+        let key = hash.as_str().to_owned();
+        let readable = serde_json::to_string(&readable).unwrap_or_else(|_| "[]".into());
+        self.read(move |conn| {
+            Ok(conn.query_row(
+                "SELECT EXISTS (
+                     SELECT 1 FROM receipt_mails m JOIN receipts r ON r.id = m.receipt_id
+                     WHERE m.blob_hash = ?2 AND r.account_id = ?1
+                       AND NOT EXISTS (
+                           SELECT 1 FROM receipt_mails o
+                           WHERE o.receipt_id = r.id AND o.email_id IS NOT NULL
+                             AND NOT EXISTS (SELECT 1 FROM email_mailboxes em
+                                             WHERE em.email_id = o.email_id
+                                               AND em.mailbox_id IN (SELECT value FROM json_each(?3))))
+                       AND (EXISTS (SELECT 1 FROM receipt_mails o WHERE o.receipt_id = r.id AND o.email_id IS NOT NULL)
+                            OR EXISTS (SELECT 1 FROM mailboxes b
+                                       WHERE b.account_id = ?1 AND b.role = 'inbox'
+                                         AND b.id IN (SELECT value FROM json_each(?3)))))",
+                params![account_id, key, readable],
+                |row| row.get(0),
+            )?)
+        })
+        .await
     }
 
     /// Puts the receipt a stored mail is into the account's receipts, with its PDFs, unless
-    /// shipments (and with them receipts) are switched off. Whether anything changed.
+    /// shipments (and with them receipts) are switched off. `raw` is the message as the caller
+    /// has it (the PDFs are read from it, not again from disk). Whether anything changed.
     pub async fn record_receipt_mail(
         &self,
         account_id: i64,
         email_id: i64,
         received_at: i64,
         facts: ReceiptFacts,
+        raw: &[u8],
     ) -> Result<bool> {
         if !self.shipments_enabled(account_id).await? {
             return Ok(false);
@@ -718,7 +821,7 @@ impl Store {
             .await?;
         let Some((blob, subject, attachments)) = mail else { return Ok(false) };
         let documents = if attachments {
-            let raw = self.blob(&BlobHash(blob.clone())).await?;
+            let raw = raw.to_vec();
             tokio::task::spawn_blocking(move || documents_of(&raw))
                 .await
                 .map_err(|err| StoreError::Internal(err.to_string()))?

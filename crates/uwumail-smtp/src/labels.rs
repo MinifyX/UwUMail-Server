@@ -270,7 +270,7 @@ pub(crate) async fn receipt(
             let received_at = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |since| since.as_secs() as i64);
-            ctx.store.record_receipt_mail(account_id, email_id, received_at, facts).await?;
+            ctx.store.record_receipt_mail(account_id, email_id, received_at, facts, message).await?;
         }
         Ok(())
     };

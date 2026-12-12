@@ -32,8 +32,9 @@ CREATE INDEX receipts_by_shipment ON receipts (shipment_id) WHERE shipment_id IS
 CREATE INDEX receipts_by_transaction ON receipts (account_id, transaction_id) WHERE transaction_id IS NOT NULL;
 CREATE INDEX receipts_to_purge ON receipts (purge_after) WHERE purge_after IS NOT NULL;
 
--- A receipt's mails. The message blob is kept while the receipt lives, also when the mail goes
--- (`email_id` is then null); its PDF documents are parts of it.
+-- A receipt's mails. A business receipt keeps the message blob while it lives, also when the mail
+-- goes (`email_id` is then null); any other receipt lets the mail go with it (`receipt_mails_release`),
+-- so kept messages never get past the quota. Its PDF documents are parts of it.
 CREATE TABLE receipt_mails (
     id          INTEGER PRIMARY KEY,
     receipt_id  INTEGER NOT NULL REFERENCES receipts (id) ON DELETE CASCADE,
@@ -72,6 +73,32 @@ CREATE TABLE receipt_documents (
 );
 CREATE INDEX receipt_documents_by_email ON receipt_documents (email_id) WHERE email_id IS NOT NULL;
 
+-- A mail is deleted: a receipt that is not business lets go of it and its PDFs (before the foreign
+-- key sets `email_id` to null). Its documents stay while another copy of the same message is there.
+CREATE TRIGGER receipt_mails_release BEFORE DELETE ON emails
+BEGIN
+    DELETE FROM receipt_documents
+     WHERE blob_hash = OLD.blob_hash
+       AND receipt_id IN (SELECT m.receipt_id FROM receipt_mails m JOIN receipts r ON r.id = m.receipt_id
+                          WHERE m.email_id = OLD.id AND r.business = 0)
+       AND NOT EXISTS (SELECT 1 FROM receipt_mails o
+                       WHERE o.receipt_id = receipt_documents.receipt_id AND o.blob_hash = OLD.blob_hash
+                         AND o.email_id IS NOT NULL AND o.email_id != OLD.id);
+    DELETE FROM receipt_mails
+     WHERE email_id = OLD.id AND receipt_id IN (SELECT id FROM receipts WHERE business = 0);
+END;
+
+-- A receipt is no longer business: the messages of mail already deleted go, as they would have.
+CREATE TRIGGER receipts_release AFTER UPDATE OF business ON receipts WHEN OLD.business = 1 AND NEW.business = 0
+BEGIN
+    DELETE FROM receipt_documents
+     WHERE receipt_id = NEW.id
+       AND NOT EXISTS (SELECT 1 FROM receipt_mails o
+                       WHERE o.receipt_id = NEW.id AND o.blob_hash = receipt_documents.blob_hash
+                         AND o.email_id IS NOT NULL);
+    DELETE FROM receipt_mails WHERE receipt_id = NEW.id AND email_id IS NULL;
+END;
+
 -- Payees whose new receipts are business by themselves („für Händler merken“).
 CREATE TABLE receipt_merchants (
     account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -80,8 +107,11 @@ CREATE TABLE receipt_merchants (
     PRIMARY KEY (account_id, merchant)
 );
 
--- The last 30 days are read again for receipts (the look back for parcels reads both).
+-- The last 30 days are read again for receipts (the look back for parcels reads both), for accounts
+-- with shipments on (`shipments` not `off` in the preferences, as `shipments::enabled`).
 INSERT INTO shipment_rescans (account_id, since, started_at)
     SELECT id, CAST(strftime('%s', 'now') AS INTEGER) - 30 * 86400, CAST(strftime('%s', 'now') AS INTEGER)
-    FROM accounts WHERE deleted_at IS NULL
+    FROM accounts
+    WHERE deleted_at IS NULL
+      AND coalesce(CASE WHEN json_valid(preferences) THEN json_extract(preferences, '$.shipments') END, '') != 'off'
     ON CONFLICT (account_id) DO UPDATE SET since = min(since, excluded.since), after_id = 0;
