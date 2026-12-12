@@ -637,7 +637,10 @@ pub(crate) fn backfill_account(tx: &Transaction<'_>, account_id: i64) -> Result<
         "SELECT r.id, r.collection_id, r.name, r.content, r.starts_at FROM dav_resources r
          JOIN dav_collections c ON c.id = r.collection_id
          WHERE c.account_id = ?1 AND c.kind = 'calendar' AND r.component = 'VEVENT' AND r.starts_at IS NOT NULL
-             AND NOT c.subscribed AND NOT c.birthdays AND c.builtin IS NULL AND substr(r.name, 1, 4) <> 'prm-'",
+             AND NOT EXISTS (SELECT 1 FROM calendar_subscriptions s WHERE s.collection_id = c.id)
+             AND NOT EXISTS (SELECT 1 FROM birthday_calendars b WHERE b.collection_id = c.id)
+             AND NOT EXISTS (SELECT 1 FROM builtin_calendars g WHERE g.collection_id = c.id)
+             AND substr(r.name, 1, 4) <> 'prm-'",
     )?;
     let events: Vec<(i64, i64, String, String, i64)> = stmt
         .query_map([account_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))?

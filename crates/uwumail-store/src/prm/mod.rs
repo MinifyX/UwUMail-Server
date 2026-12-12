@@ -324,6 +324,37 @@ mod tests {
         }
     }
 
+    /// The backfill after the update runs through for an account with a calendar event and is
+    /// done once (it failed on columns `dav_collections` doesn't have).
+    #[tokio::test]
+    async fn backfill_runs_once() {
+        use crate::{DavKind, NewDavCollection};
+        let (store, _dir) = crate::test_support::store().await;
+        let mini = account(&store, "mini@example.org").await;
+        let calendar = store
+            .dav_collections(mini, DavKind::Calendar, NewDavCollection::default_calendar("Kalender"))
+            .await
+            .unwrap()[0]
+            .clone();
+        let content = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:t\r\nDTSTAMP:20261201T100000Z\r\n\
+            DTSTART:20261201T100000Z\r\nSUMMARY:Termin\r\nATTENDEE:mailto:nyu@example.net\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let write = crate::CalendarEventWrite {
+            id: None,
+            calendar_id: calendar.id,
+            content: content.into(),
+            uid: "t".into(),
+            starts_at: Some(1_796_119_200),
+            ends_at: None,
+            if_etag: None,
+            keep_schedule_tag: false,
+            draft: None,
+            author: crate::Author::Account,
+        };
+        store.put_calendar_event(mini, write).await.unwrap();
+        store.prm_backfill().await.unwrap();
+        assert!(store.read(cards::backfill_accounts).await.unwrap().is_empty(), "done once");
+    }
+
     /// Private per account, read-only sharees included; activities set the last contact; a
     /// deleted card takes its entries along.
     #[tokio::test]
