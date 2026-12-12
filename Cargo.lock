@@ -4779,7 +4779,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-assist"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4808,7 +4808,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-backup"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "aws-lc-rs",
  "bytes",
@@ -4839,7 +4839,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-dav"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4865,7 +4865,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-gateway"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4882,7 +4882,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-imap"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "base64 0.23.1",
  "mail-parser",
@@ -4900,7 +4900,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-jmap"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "ammonia",
  "aws-lc-rs",
@@ -4937,7 +4937,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-labels"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "mail-parser",
  "psl",
@@ -4947,7 +4947,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-mcp"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4974,7 +4974,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-news"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "bytes",
  "chrono",
@@ -5003,7 +5003,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-server"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -5046,7 +5046,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-smtp"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -5103,7 +5103,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-store"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -5133,7 +5133,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-tnef"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "encoding_rs",
  "uwumail-tnef",
@@ -5141,7 +5141,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-tunnel"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "aws-lc-rs",
  "data-encoding",
@@ -5161,7 +5161,7 @@ dependencies = [
 
 [[package]]
 name = "uwumail-web"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
