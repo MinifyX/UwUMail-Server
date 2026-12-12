@@ -177,7 +177,13 @@ impl Web {
         match self.store().honeypot_alert(now).await {
             Ok(Some(alert)) => {
                 let params = json!({ "events": alert.events, "lastAt": alert.last_at, "lastIp": alert.last_ip });
-                found.push(observation("honeypot", "honeypotActivity", AlertLevel::Warning, params, "/admin/security/honeypot"));
+                found.push(observation(
+                    "honeypot",
+                    "honeypotActivity",
+                    AlertLevel::Warning,
+                    params,
+                    "/admin/security/honeypot",
+                ));
             }
             Ok(None) => {}
             Err(err) => tracing::debug!(%err, "reading the honeypot log failed"),
