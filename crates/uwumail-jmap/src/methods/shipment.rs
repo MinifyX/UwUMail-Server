@@ -58,7 +58,7 @@ pub(crate) async fn allowed(ctx: &Ctx<'_>, shipments: Vec<Shipment>, needed: &st
     let mailboxes: HashMap<i64, Vec<i64>> =
         store.emails_by_ids(ctx.account.id, mails).await?.into_iter().map(|mail| (mail.id, mail.mailbox_ids)).collect();
     let by_inbox = inbox_allows(ctx, needed).await?;
-    Ok(shipments
+    let mut shipments: Vec<Shipment> = shipments
         .into_iter()
         .filter(|shipment| {
             let mails = shipment.email_ids();
@@ -76,7 +76,16 @@ pub(crate) async fn allowed(ctx: &Ctx<'_>, shipments: Vec<Shipment>, needed: &st
             shipment.events.retain(|event| event.email_id.is_none_or(|mail| readable(&mail)));
             shipment
         })
-        .collect())
+        .collect();
+    // Only the receipts the caller sees (by the receipts' own rule).
+    let receipts: Vec<i64> = shipments.iter().flat_map(|s| s.receipts.iter().map(|r| r.id)).collect();
+    if !receipts.is_empty() {
+        let seen = super::receipt::visible(ctx, receipts).await?;
+        for shipment in &mut shipments {
+            shipment.receipts.retain(|receipt| seen.contains(&receipt.id));
+        }
+    }
+    Ok(shipments)
 }
 
 /// Whether the caller has the `needed` rights on the Inbox of the account.

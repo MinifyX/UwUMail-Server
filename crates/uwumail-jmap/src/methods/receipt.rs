@@ -6,7 +6,7 @@ use std::io::Write as _;
 
 use chrono::NaiveDate;
 use serde_json::{Map, Value, json};
-use uwumail_store::{BlobHash, MailboxRole, Receipt, ReceiptUpdate, StoreError};
+use uwumail_store::{BlobHash, MailboxRole, Receipt, ReceiptFilter, ReceiptUpdate, StoreError};
 
 use super::{
     Ctx, SetResponse, check_filter_size, check_set_size, check_sort_size, get_ids, if_in_state, pick, properties,
@@ -39,9 +39,14 @@ const DEFAULTS: &[&str] = &[
     "updated",
 ];
 
-/// The most receipts one export takes, and the most bytes its files may have.
+/// The most receipts one export takes, and the most bytes its files may have. The ZIP is built in
+/// memory, because an upload is stored from one buffer (it is hashed whole): with one export at a
+/// time ([`EXPORTS`]) the server holds at most this much for exports.
 pub const MAX_EXPORT_RECEIPTS: usize = 2000;
-pub const MAX_EXPORT_BYTES: u64 = 200 * 1024 * 1024;
+pub const MAX_EXPORT_BYTES: u64 = 100 * 1024 * 1024;
+/// One ZIP export at a time on the server; another waits [`EXPORT_WAIT`] for its turn.
+static EXPORTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+const EXPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// The longest file name in an export, extension included, in characters.
 const MAX_FILE_NAME_CHARS: usize = 100;
 
@@ -134,7 +139,10 @@ pub async fn get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     let mut not_found = Vec::new();
     match get_ids(args)? {
         None => {
-            let all = allowed(ctx, ctx.jmap.store.receipts(ctx.account.id, None).await?, "r").await?;
+            // In a shared account some may be left out, so all are read there.
+            let filter =
+                ReceiptFilter { limit: ctx.shared.is_none().then_some(MAX_OBJECTS_IN_GET), ..ReceiptFilter::default() };
+            let all = allowed(ctx, ctx.jmap.store.receipts_where(ctx.account.id, filter).await?, "r").await?;
             // shortcut: ids null returns the first MAX_OBJECTS_IN_GET receipts, page with /query beyond.
             list.extend(all.iter().take(MAX_OBJECTS_IN_GET).map(|receipt| pick(to_json(receipt), &properties)));
         }
@@ -221,6 +229,26 @@ fn matches(ctx: &Ctx<'_>, receipt: &Receipt, filter: &Value, trashed_asked: &mut
     Ok(true)
 }
 
+/// What of a plain filter (no operator) the database can do; [`matches`] still checks all of it.
+fn narrowed(ctx: &Ctx<'_>, filter: Option<&Value>) -> ReceiptFilter {
+    let Some(filter) = filter.and_then(Value::as_object) else {
+        return ReceiptFilter { trashed: Some(false), ..ReceiptFilter::default() };
+    };
+    if filter.contains_key("operator") {
+        return ReceiptFilter::default();
+    }
+    let day = |key: &str| filter.get(key).and_then(Value::as_str).filter(|day| is_day(day)).map(str::to_owned);
+    ReceiptFilter {
+        email_id: filter.get("emailId").and_then(Value::as_str).and_then(|email| ctx.parse_id('e', email)),
+        after: day("after"),
+        before: day("before"),
+        business: filter.get("business").and_then(Value::as_bool),
+        // Trashed receipts only when asked for.
+        trashed: Some(filter.get("trashed").and_then(Value::as_bool).unwrap_or(false)),
+        ..ReceiptFilter::default()
+    }
+}
+
 pub async fn query(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     let filter = args.get("filter").filter(|filter| !filter.is_null());
     check_filter_size(filter)?;
@@ -228,7 +256,8 @@ pub async fn query(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     check_sort_size(&sort)?;
     let state = ctx.state().await?;
     let mut receipts = Vec::new();
-    for receipt in allowed(ctx, ctx.jmap.store.receipts(ctx.account.id, None).await?, "r").await? {
+    let found = ctx.jmap.store.receipts_where(ctx.account.id, narrowed(ctx, filter)).await?;
+    for receipt in allowed(ctx, found, "r").await? {
         let mut trashed_asked = false;
         let fits = filter.map_or(Ok(true), |filter| matches(ctx, &receipt, filter, &mut trashed_asked))?;
         // Trashed receipts only when asked for.
@@ -488,15 +517,16 @@ pub async fn export(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     };
     let store = &ctx.jmap.store;
     let (after_text, before_text) = (after.map(|d| d.to_string()), before.map(|d| d.to_string()));
-    let mut receipts: Vec<Receipt> = store
-        .receipts(ctx.account.id, None)
-        .await?
-        .into_iter()
-        .filter(|receipt| receipt.trashed_at.is_none())
-        .filter(|receipt| after_text.as_ref().is_none_or(|after| receipt.date >= *after))
-        .filter(|receipt| before_text.as_ref().is_none_or(|before| receipt.date < *before))
-        .filter(|receipt| business.is_none_or(|business| receipt.business == business))
-        .collect();
+    let filter = ReceiptFilter {
+        after: after_text,
+        before: before_text,
+        business,
+        trashed: Some(false),
+        // One more tells that there are too many.
+        limit: Some(MAX_EXPORT_RECEIPTS + 1),
+        ..ReceiptFilter::default()
+    };
+    let mut receipts: Vec<Receipt> = store.receipts_where(ctx.account.id, filter).await?;
     if receipts.len() > MAX_EXPORT_RECEIPTS {
         return Err(MethodError::new(
             "requestTooLarge",
@@ -551,6 +581,19 @@ pub async fn export(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     }
 
     let stem = export_stem(after, before);
+    // Held until the ZIP is stored as an upload.
+    let _turn = if zip {
+        let turn = tokio::time::timeout(EXPORT_WAIT, EXPORTS.acquire()).await;
+        let Ok(Ok(turn)) = turn else {
+            return Err(MethodError::new(
+                "serverUnavailable",
+                "another export is being written; try again in a minute",
+            ));
+        };
+        Some(turn)
+    } else {
+        None
+    };
     let (bytes, media_type, name) = if zip {
         (zip_of(ctx, text, files).await?, "application/zip", format!("{stem}.zip"))
     } else {
@@ -574,7 +617,7 @@ pub async fn export(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
 
 /// The ZIP (stored, no compression) of `belege.csv` and the files, at most [`MAX_EXPORT_BYTES`].
 async fn zip_of(ctx: &Ctx<'_>, csv: String, files: Vec<ExportFile>) -> MethodResult<Vec<u8>> {
-    let too_large = || MethodError::new("requestTooLarge", "an export may have at most 200 MB; choose a shorter time");
+    let too_large = || MethodError::new("requestTooLarge", "an export may have at most 100 MB; choose a shorter time");
     let store = &ctx.jmap.store;
     // Checked by the stored message sizes first (a part is never larger), so a too large export
     // reads nothing.
@@ -589,7 +632,9 @@ async fn zip_of(ctx: &Ctx<'_>, csv: String, files: Vec<ExportFile>) -> MethodRes
         return Err(too_large());
     }
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    // Room for all of it at once: growing the buffer would hold two copies for a moment.
+    let room = total as usize + (files.len() + 1) * 256;
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::with_capacity(room)));
     let fail = |err: &dyn std::fmt::Display| {
         tracing::warn!(%err, "writing a receipt export failed");
         MethodError::server_fail("writing the export failed")
