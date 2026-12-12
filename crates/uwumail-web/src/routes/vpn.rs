@@ -1,4 +1,4 @@
-//! Settings → VPN & proxy: the gluetun container beside the server, set up from the portal.
+//! Settings → Network: the gluetun container beside the server, set up from the portal.
 //!
 //! The settings are stored here, keys included, and shown without them. With the machine's helper the
 //! portal hands them over and starts the VPN; without it, it shows `.env.vpn` to copy. Either way the

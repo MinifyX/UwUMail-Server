@@ -1,4 +1,4 @@
-//! The statistics under Server → Statistics: the last 30 days, or the last 12 months.
+//! The statistics under Server → Monitoring → Statistics: the last 30 days, or the last 12 months.
 
 use std::collections::BTreeMap;
 

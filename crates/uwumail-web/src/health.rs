@@ -145,11 +145,11 @@ async fn dns_area(web: &Web) -> ApiResult<Area> {
         // names a number points at the place that shows every domain's numbers together.
         if tls_failed > 0 {
             let params = json!({ "domain": domain.name, "count": tls_failed });
-            findings.push(Finding::new("tlsFailures", Level::Warning, params).link("/admin/reports"));
+            findings.push(Finding::new("tlsFailures", Level::Warning, params).link("/admin/delivery/reports"));
         }
         if dmarc_failed > 0 {
             let params = json!({ "domain": domain.name, "count": dmarc_failed });
-            findings.push(Finding::new("dmarcOwnFailures", Level::Warning, params).link("/admin/reports"));
+            findings.push(Finding::new("dmarcOwnFailures", Level::Warning, params).link("/admin/delivery/reports"));
         }
         let Some(report) = web.report(&domain.name) else {
             pending += 1;
@@ -297,7 +297,7 @@ fn gateway_area(view: &GatewayView, now: i64) -> Option<Area> {
             Finding::new("gatewayDown", if down_for > GATEWAY_GRACE { Level::Problem } else { Level::Warning }, params)
         }
     };
-    Some(Area::new("gateway", vec![finding.link("/admin/mail-flow")]))
+    Some(Area::new("gateway", vec![finding.link("/admin/settings/vpn")]))
 }
 
 async fn delivery_area(web: &Web, now: i64) -> ApiResult<Area> {
@@ -351,7 +351,7 @@ async fn microsoft_findings(web: &Web, now: i64) -> ApiResult<Vec<Finding>> {
         }
         let mut params = json!({ "code": issue.code, "count": issue.count, "lastSeen": issue.last_seen });
         params[subject_key] = json!(issue.subject);
-        findings.push(Finding::new(code, level, params).link("/admin/microsoft"));
+        findings.push(Finding::new(code, level, params).link("/admin/delivery/microsoft"));
     }
     Ok(findings)
 }

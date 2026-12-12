@@ -14,7 +14,7 @@ import { toast } from "@/state/toasts";
 const DOCS = "https://github.com/MinifyX/UwUMail-Server/blob/main/docs/uwuauth.md";
 const uwuauthKey = ["admin", "uwuauth"] as const;
 
-/** Server → Settings → UwUAuth: pair with UwUAuth for login and SCIM, or unpair. */
+/** Server → Security → UwUAuth: pair with UwUAuth for login and SCIM, or unpair. */
 export function UwuauthPage() {
   const { t } = useT();
   const view = useQuery({ queryKey: uwuauthKey, queryFn: () => api<UwuauthView>("/api/admin/uwuauth") });

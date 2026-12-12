@@ -94,7 +94,7 @@ A picture is fetched once for the whole server and kept on disk, in
 - Only pictures are kept: what passed the type check above, never an error.
 - An entry is fetched again after 7 days at the latest.
 - The cache keeps within `egress.image_cache_mb` (1024 by default; admin panel
-  → VPN & proxy): once it is full, the entries asked for least lately go first,
+  → Settings → Network): once it is full, the entries asked for least lately go first,
   until 90 % of it are used. `0` keeps nothing; one picture never takes more
   than a quarter of it.
 

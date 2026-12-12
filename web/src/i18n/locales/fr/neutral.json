@@ -84,7 +84,10 @@
     "groups": {
       "account": "Compte",
       "mail": "Courrier",
-      "extras": "Extras"
+      "extras": "Extras",
+      "manage": "Gérer",
+      "operations": "Exploitation",
+      "security": "Sécurité"
     },
     "codes": "Codes de vérification",
     "new": "Nouveau",
@@ -97,7 +100,10 @@
       "queue": "File",
       "codes": "Codes"
     },
-    "aiAccess": "Accès IA"
+    "aiAccess": "Accès IA",
+    "delivery": "Acheminement",
+    "monitoring": "Surveillance",
+    "maintenance": "Maintenance"
   },
   "userMenu": {
     "open": "Ouvrir le menu du compte",
@@ -267,14 +273,10 @@
       "version": "Version",
       "uptime": "En marche depuis"
     },
-    "tab": "Sections du serveur",
     "tabs": {
-      "overview": "Vue d'ensemble",
       "mailFlow": "Flux de courrier",
       "backups": "Sauvegardes",
-      "updates": "Mises à jour",
-      "stats": "Statistiques",
-      "microsoft": "Microsoft"
+      "updates": "Mises à jour"
     },
     "tiles": {
       "news": "nouveau",
@@ -389,8 +391,8 @@
       "backupFailed": "La page des sauvegardes affiche l'erreur. Vérifiez la destination et lancez-en une à la main.",
       "backupOld": "Les sauvegardes ont normalement lieu chaque nuit. La page des sauvegardes indique si elles sont en pause ou ce qui s'est mal passé.",
       "updateAvailable": "La page des mises à jour montre les nouveautés et met à jour en un clic.",
-      "sendingSuspended": "Trop de refus, de rebonds ou de plaintes. L'onglet Envoi sous Journaux en donne la raison et permet de lever la pause.",
-      "honeypotActivity": "Quelqu'un a utilisé un compte leurre, un mot de passe appât ou un lien appât. L'onglet Honeypot sous Journaux montre ce qui a été fait."
+      "sendingSuspended": "Trop de refus, de rebonds ou de plaintes. L'onglet Journal d’envoi sous Acheminement en donne la raison et permet de lever la pause.",
+      "honeypotActivity": "Quelqu'un a utilisé un compte leurre, un mot de passe appât ou un lien appât. L'onglet Honeypot sous Sécurité montre ce qui a été fait."
     }
   },
   "stats": {
@@ -1619,7 +1621,7 @@
     }
   },
   "logs": {
-    "title": "Journaux",
+    "title": "Surveillance",
     "intro": "Les lignes les plus récentes du journal du serveur, en direct.",
     "level": {
       "label": "Niveau",
@@ -1691,16 +1693,13 @@
       }
     },
     "gateway": "Passerelle",
-    "tab": "Journal",
+    "tab": "Sections de la surveillance",
     "tabs": {
       "live": "Journal en direct",
       "changes": "Modifications",
-      "blocks": "Blocages",
-      "honeypot": "Honeypot",
-      "shipping": "Envoi des journaux",
-      "sending": "Envoi"
+      "stats": "Statistiques",
+      "export": "Export"
     },
-    "shippingIntro": "Où le serveur envoie aussi ses journaux, pour qu'ils survivent à un redémarrage et soient réunis au même endroit avec ceux d'autres serveurs.",
     "blocksIntro": "Quelles adresses ne peuvent pas se connecter en ce moment, pourquoi, et lesquelles ne sont jamais bloquées.",
     "blocks": {
       "rulesTitle": "Quand une adresse est bloquée",
@@ -1844,7 +1843,8 @@
       "notCounted": "Non compté",
       "noSubject": "(sans objet)",
       "unknownAccount": "compte inconnu"
-    }
+    },
+    "exportIntro": "Où le serveur transmet aussi ses métriques et ses journaux : Prometheus récupère les chiffres, Loki reçoit les journaux, pour qu’ils survivent à un redémarrage et restent au même endroit que ceux d’autres serveurs."
   },
   "settings": {
     "title": "Paramètres",
@@ -2015,11 +2015,10 @@
       "general": "Général",
       "mail": "Envoi et réception",
       "apps": "Applis et webmail",
-      "vpn": "VPN et proxy",
+      "vpn": "Réseau",
       "branding": "Apparence",
-      "login": "Connexion",
       "assist": "Assistant IA",
-      "uwuauth": "UwUAuth"
+      "extras": "Services en plus"
     },
     "mailIntro": "Comment le courrier quitte le serveur et ce qu'il accepte. Les modifications s'appliquent immédiatement, sans redémarrage.",
     "appsIntro": "Ce qui vaut pour les applis de messagerie et la boîte mail dans le navigateur. Les modifications s'appliquent immédiatement, sans redémarrage.",
@@ -2034,7 +2033,8 @@
       "upsClientSecret": "Secret client UPS",
       "fedexClientId": "ID client FedEx",
       "fedexClientSecret": "Secret client FedEx"
-    }
+    },
+    "extrasIntro": "Les services que le serveur propose en plus : repérer et suivre les colis à partir des mails, et les actualités issues de flux. Les changements s’appliquent tout de suite, sans redémarrage."
   },
   "health": {
     "loading": "Chargement de l'état du serveur …",
@@ -2156,7 +2156,7 @@
       "tlsFailures": "Les rapports sur la page du domaine montrent ce qui n'a pas marché, par exemple un certificat expiré.",
       "dmarcOwnFailures": "Généralement, le serveur manque dans l'enregistrement SPF ou DKIM ne correspond pas. La page du domaine montre les enregistrements.",
       "gatewayDown": "Le courrier attend dans la file d'attente en attendant. Vérifiez que la passerelle tourne et que votre serveur peut lui envoyer de l'UDP.",
-      "gatewayRefused": "Appairez à nouveau la passerelle sous Serveur → Installation.",
+      "gatewayRefused": "Appairez à nouveau la passerelle sous Paramètres → Réseau.",
       "gatewayPort25Blocked": "Beaucoup d'hébergeurs VPS bloquent le port 25 sortant. Demandez à leur support de l'ouvrir ; un relais aide en attendant.",
       "gatewayOutboundBlocked": "Beaucoup d'hébergeurs VPS bloquent le port 25 sortant. Demandez à leur support de l'ouvrir ; un relais aide en attendant.",
       "maskedStranded": "Depuis la 0.16.0, un domaine sur lequel personne ne se connecte ne propose d'adresses masquées à personne. Sur sa page, réservez-le aux adresses masquées et choisissez-le pour les domaines dont les personnes doivent l'utiliser. Les adresses existantes continuent de fonctionner dans tous les cas.",
@@ -2993,7 +2993,7 @@
     },
     "closed": {
       "title": "Ce serveur est déjà installé",
-      "body": "Connectez-vous avec votre compte admin. Les vérifications se trouvent ensuite sous Serveur → Installation.",
+      "body": "Connectez-vous avec votre compte admin. Les vérifications se trouvent ensuite sous Acheminement → DNS et accessibilité.",
       "login": "Aller à la connexion"
     },
     "noCode": {
@@ -3088,7 +3088,7 @@
     "done": {
       "title": "Terminé !",
       "body": "Votre serveur est installé.",
-      "summary": "Vous retrouverez les vérifications à tout moment sous Serveur → Installation.",
+      "summary": "Vous retrouverez les vérifications à tout moment sous Acheminement → DNS et accessibilité.",
       "next": "Ensuite : ajoutez des personnes et activez la connexion à deux facteurs pour votre compte.",
       "open": "Aller à l'espace d'administration"
     },
@@ -5694,6 +5694,35 @@
       "callsPerDay": "Appels par jour",
       "noActivity": "Le contenu des appels reste privé.",
       "disconnectBody": "L'assistant perd l'accès immédiatement. La personne le voit disparaître de sa liste."
+    }
+  },
+  "delivery": {
+    "title": "Acheminement",
+    "tab": "Sections de l’acheminement",
+    "tabs": {
+      "queue": "File d’attente",
+      "log": "Journal d’envoi",
+      "dns": "DNS et accessibilité",
+      "microsoft": "Microsoft",
+      "reports": "Rapports"
+    }
+  },
+  "serverSecurity": {
+    "title": "Sécurité",
+    "tab": "Sections de la sécurité",
+    "tabs": {
+      "blocks": "Blocages",
+      "honeypot": "Honeypot",
+      "login": "Connexion",
+      "uwuauth": "UwUAuth"
+    }
+  },
+  "maintenance": {
+    "title": "Maintenance",
+    "tab": "Sections de la maintenance",
+    "tabs": {
+      "updates": "Mises à jour",
+      "backups": "Sauvegardes"
     }
   }
 }

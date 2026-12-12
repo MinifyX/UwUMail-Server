@@ -204,7 +204,7 @@ async fn microsoft_refusals_show_up_are_mailed_once_and_can_be_closed() {
     let finding =
         delivery["findings"].as_array().unwrap().iter().find(|f| f["code"] == "microsoftBlocked").expect("{delivery}");
     assert_eq!((finding["level"].as_str(), finding["params"]["ip"].as_str()), (Some("problem"), Some("203.0.113.5")));
-    assert_eq!(finding["link"], "/admin/microsoft");
+    assert_eq!(finding["link"], "/admin/delivery/microsoft");
 
     // The admins hear about it once, with the address and Microsoft's delisting form.
     server.web.check_alerts().await;

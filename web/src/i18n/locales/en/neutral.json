@@ -84,7 +84,10 @@
     "groups": {
       "account": "Account",
       "mail": "Mail",
-      "extras": "Extras"
+      "extras": "Extras",
+      "manage": "Manage",
+      "operations": "Operations",
+      "security": "Security"
     },
     "codes": "Verification codes",
     "new": "New",
@@ -97,7 +100,10 @@
       "queue": "Queue",
       "codes": "Codes"
     },
-    "aiAccess": "AI access"
+    "aiAccess": "AI access",
+    "delivery": "Delivery",
+    "monitoring": "Monitoring",
+    "maintenance": "Maintenance"
   },
   "userMenu": {
     "open": "Open account menu",
@@ -264,14 +270,10 @@
       "version": "Version",
       "uptime": "Running for"
     },
-    "tab": "Server sections",
     "tabs": {
-      "overview": "Overview",
       "mailFlow": "Mail flow",
       "backups": "Backups",
-      "updates": "Updates",
-      "stats": "Statistics",
-      "microsoft": "Microsoft"
+      "updates": "Updates"
     },
     "tiles": {
       "news": "new",
@@ -381,8 +383,8 @@
       "backupFailed": "The backups page shows the error. Check the target and start one by hand.",
       "backupOld": "Backups normally run every night. The backups page shows whether they are paused or what went wrong.",
       "updateAvailable": "The updates page shows what is new and updates with one click.",
-      "sendingSuspended": "Too many refusals, bounces or complaints. The Sending tab under Logs shows why and lets you lift the pause.",
-      "honeypotActivity": "Someone used a decoy, a bait password or a bait link. The Honeypot tab under Logs shows what was done."
+      "sendingSuspended": "Too many refusals, bounces or complaints. The Sending log tab under Delivery shows why and lets you lift the pause.",
+      "honeypotActivity": "Someone used a decoy, a bait password or a bait link. The Honeypot tab under Security shows what was done."
     }
   },
   "stats": {
@@ -1588,7 +1590,7 @@
     }
   },
   "logs": {
-    "title": "Logs",
+    "title": "Monitoring",
     "intro": "The newest lines of the server log, live.",
     "level": {
       "label": "Level",
@@ -1659,16 +1661,13 @@
       }
     },
     "gateway": "Gateway",
-    "tab": "Log",
+    "tab": "Monitoring sections",
     "tabs": {
       "live": "Live log",
       "changes": "Changes",
-      "blocks": "Blocks",
-      "honeypot": "Honeypot",
-      "shipping": "Log shipping",
-      "sending": "Sending"
+      "stats": "Statistics",
+      "export": "Export"
     },
-    "shippingIntro": "Where the server also sends its logs, so they outlast a restart and sit in one place with other servers.",
     "blocksIntro": "Which addresses may not log in right now, why, and which ones are never blocked.",
     "blocks": {
       "rulesTitle": "When an address is blocked",
@@ -1812,7 +1811,8 @@
       "notCounted": "Not counted",
       "noSubject": "(no subject)",
       "unknownAccount": "unknown account"
-    }
+    },
+    "exportIntro": "Where the server also hands its metrics and logs: Prometheus collects the numbers, Loki receives the logs, so they outlast a restart and sit in one place with other servers."
   },
   "settings": {
     "title": "Settings",
@@ -1983,11 +1983,10 @@
       "general": "General",
       "mail": "Sending & receiving",
       "apps": "Apps & webmail",
-      "vpn": "VPN & proxy",
+      "vpn": "Network",
       "branding": "Branding",
-      "login": "Login",
       "assist": "AI assistant",
-      "uwuauth": "UwUAuth"
+      "extras": "Extra services"
     },
     "mailIntro": "How mail leaves the server and what it accepts. Changes take effect at once, without a restart.",
     "appsIntro": "What holds for mail apps and the mailbox in the browser. Changes take effect at once, without a restart.",
@@ -2002,7 +2001,8 @@
       "upsClientSecret": "UPS client secret",
       "fedexClientId": "FedEx client ID",
       "fedexClientSecret": "FedEx client secret"
-    }
+    },
+    "extrasIntro": "Services the server offers on top: spotting and tracking parcels from mail, and news from feeds. Changes apply at once, without a restart."
   },
   "health": {
     "loading": "Loading the server's health …",
@@ -2113,7 +2113,7 @@
       "tlsFailures": "Reports on the domain page show what went wrong, for example an expired certificate.",
       "dmarcOwnFailures": "Usually the server is missing from the SPF record or DKIM does not match. The domain page shows the records.",
       "gatewayDown": "Mail waits in the queue meanwhile. Check that the gateway is running and that your server may send UDP to it.",
-      "gatewayRefused": "Pair the gateway again under Server → Setup.",
+      "gatewayRefused": "Pair the gateway again under Settings → Network.",
       "gatewayPort25Blocked": "Many VPS providers block outgoing port 25. Ask their support to open it; a relay helps until then.",
       "gatewayOutboundBlocked": "Many VPS providers block outgoing port 25. Ask their support to open it; a relay helps until then.",
       "maskedStranded": "Since 0.16.0 a domain nobody logs in on offers masked addresses to nobody. On its page, make it masked-only and choose it for the domains whose people should use it. The addresses there keep working either way.",
@@ -2938,7 +2938,7 @@
     },
     "closed": {
       "title": "This server is already set up",
-      "body": "Log in with your admin account. The checks are under Server → Setup afterwards.",
+      "body": "Log in with your admin account. The checks are under Delivery → DNS & reachability afterwards.",
       "login": "Go to login"
     },
     "noCode": {
@@ -3033,7 +3033,7 @@
     "done": {
       "title": "Done!",
       "body": "Your server is set up.",
-      "summary": "You can find the checks again at any time under Server → Setup.",
+      "summary": "You can find the checks again at any time under Delivery → DNS & reachability.",
       "next": "Next: add people and turn on two-factor login for your account.",
       "open": "Go to the admin area"
     },
@@ -5599,6 +5599,35 @@
       "callsPerDay": "Calls per day",
       "noActivity": "What the calls were stays with the person.",
       "disconnectBody": "The assistant loses access at once. The person sees it gone from their list."
+    }
+  },
+  "delivery": {
+    "title": "Delivery",
+    "tab": "Delivery sections",
+    "tabs": {
+      "queue": "Queue",
+      "log": "Sending log",
+      "dns": "DNS & reachability",
+      "microsoft": "Microsoft",
+      "reports": "Reports"
+    }
+  },
+  "serverSecurity": {
+    "title": "Security",
+    "tab": "Security sections",
+    "tabs": {
+      "blocks": "Blocks",
+      "honeypot": "Honeypot",
+      "login": "Sign-in",
+      "uwuauth": "UwUAuth"
+    }
+  },
+  "maintenance": {
+    "title": "Maintenance",
+    "tab": "Maintenance sections",
+    "tabs": {
+      "updates": "Updates",
+      "backups": "Backups"
     }
   }
 }

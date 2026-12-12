@@ -83,7 +83,7 @@ function NavGroups({ groups, path, onNavigate }: { groups: NavGroup[]; path: str
   return (
     <>
       {groups.map((group, index) => (
-        <div key={group.title ?? index} className="flex flex-col gap-0.5">
+        <div key={group.title ?? index} className={cx("flex flex-col gap-0.5", index > 0 && !group.title && "pt-4")}>
           {group.title && (
             <p
               className={cx(
@@ -174,34 +174,48 @@ function useNavigation(session: Session) {
     },
   ].map((group) => ({ ...group, items: group.items.map(withTag) }));
 
-  const serverItems: NavItem[] = [
+  const overview: NavItem = { to: "/admin", label: t("nav.overview"), icon: ICONS.overview };
+  const settings: NavItem = { to: "/admin/settings", label: t("nav.settings"), icon: ICONS.settings };
+  const sections: NavGroup[] = [
     {
-      to: "/admin",
-      label: t("nav.overview"),
-      icon: ICONS.overview,
-      also: ["/admin/stats", "/admin/mail-flow", "/admin/microsoft", "/admin/backups"],
+      title: t("nav.groups.manage"),
+      items: [
+        {
+          to: "/admin/people",
+          label: t("nav.directory"),
+          icon: ICONS.people,
+          also: ["/admin/domains", "/admin/moves"],
+        },
+        { to: "/admin/spam", label: t("nav.spamFilter"), icon: ShieldBan },
+      ],
     },
     {
-      to: "/admin/people",
-      label: t("nav.directory"),
-      icon: ICONS.people,
-      also: ["/admin/domains", "/admin/moves", "/admin/reports"],
+      title: t("nav.groups.operations"),
+      items: [
+        { to: "/admin/queue", label: t("nav.delivery"), icon: ICONS.send, also: ["/admin/delivery"] },
+        { to: "/admin/stats", label: t("nav.monitoring"), icon: ScrollText, also: ["/admin/logs"] },
+        { to: "/admin/updates", label: t("nav.maintenance"), icon: ICONS.updates, also: ["/admin/backups"] },
+      ],
     },
-    { to: "/admin/queue", label: t("nav.queue"), icon: ICONS.send },
-    { to: "/admin/spam", label: t("nav.spamFilter"), icon: ShieldBan },
-    { to: "/admin/settings", label: t("nav.settings"), icon: ICONS.settings },
-    { to: "/admin/updates", label: t("nav.updates"), icon: ICONS.updates },
-    { to: "/admin/logs", label: t("nav.logs"), icon: ScrollText },
-  ].map(withTag);
+    {
+      title: t("nav.groups.security"),
+      items: [{ to: "/admin/security", label: t("nav.security"), icon: ICONS.locked }],
+    },
+  ];
+  const serverItems = [overview, ...sections.flatMap((group) => group.items), settings].map(withTag);
   // The calm view keeps the rest one click away instead of hiding it.
   const server: NavGroup[] = calm
     ? [
         { items: serverItems.filter((item) => inCalmNav(item.to)) },
         { title: t("nav.more"), items: serverItems.filter((item) => !inCalmNav(item.to)) },
       ]
-    : [{ items: serverItems }];
+    : [
+        { items: [withTag(overview)] },
+        ...sections.map((group) => ({ ...group, items: group.items.map(withTag) })),
+        { items: [withTag(settings)] },
+      ];
 
-  return { isAdmin, account, server };
+  return { isAdmin, account, server, serverItems };
 }
 
 function UserMenu({
@@ -340,7 +354,7 @@ export function PortalShell({ session, children }: { session: Session; children:
   const path = usePath();
   const [more, setMore] = useState(false);
   const [appearance, setAppearance] = useState(false);
-  const { isAdmin, account, server } = useNavigation(session);
+  const { isAdmin, account, server, serverItems } = useNavigation(session);
   const mode: Mode = isAdmin ? modeOf(path) : "account";
   const groups = mode === "server" ? server : account;
   const close = () => setMore(false);
@@ -352,12 +366,13 @@ export function PortalShell({ session, children }: { session: Session; children:
     return () => document.removeEventListener("keydown", onKey);
   }, [more]);
 
+  const alsoOf = (to: string) => serverItems.find((item) => item.to === to)?.also;
   const tabTargets: { to: string; label: string; icon: LucideIcon; also?: string[] }[] =
     mode === "server"
       ? [
-          { to: "/admin", label: t("nav.tabs.server"), icon: ICONS.overview, also: server[0]?.items[0]?.also },
-          { to: "/admin/people", label: t("nav.tabs.people"), icon: ICONS.people, also: server[0]?.items[1]?.also },
-          { to: "/admin/queue", label: t("nav.tabs.queue"), icon: ICONS.send },
+          { to: "/admin", label: t("nav.tabs.server"), icon: ICONS.overview },
+          { to: "/admin/people", label: t("nav.tabs.people"), icon: ICONS.people, also: alsoOf("/admin/people") },
+          { to: "/admin/queue", label: t("nav.tabs.queue"), icon: ICONS.send, also: alsoOf("/admin/queue") },
         ]
       : [
           { to: "/account", label: t("nav.overview"), icon: ICONS.overview },

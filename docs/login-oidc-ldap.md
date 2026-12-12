@@ -10,7 +10,7 @@ LDAP directory. The portal can use it:
   form, and the server checks it at the directory. Mail apps can use the same
   password.
 
-Both are set under *Server → Settings → Login*, take effect at once without a
+Both are set under *Server → Security → Sign-in*, take effect at once without a
 restart, and can be tried with *Test connection* before they are saved. Logins
 at the server itself keep working next to them.
 

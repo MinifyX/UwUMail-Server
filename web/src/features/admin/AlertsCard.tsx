@@ -171,9 +171,6 @@ export function AlertsCard() {
             </ul>
           </details>
         )}
-        <div className="border-t border-hairline pt-4">
-          <AlertMailChoice />
-        </div>
       </div>
     </Card>
   );

@@ -214,7 +214,7 @@ assist = false
 ```
 
 As an environment variable `UWUMAIL_EGRESS__ASSIST`; in the portal under
-*Server → Settings → VPN & proxy*.
+*Server → Settings → Network*.
 
 ## Costs
 

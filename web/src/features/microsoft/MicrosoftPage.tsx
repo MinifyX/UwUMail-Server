@@ -549,7 +549,7 @@ function Guides() {
   );
 }
 
-/** Server → Microsoft: refusals by Outlook.com and friends, their rules for senders, and their tools. */
+/** Server → Delivery → Microsoft: refusals by Outlook.com and friends, their rules for senders, and their tools. */
 export function MicrosoftPage() {
   return (
     <div className="flex flex-col gap-5">

@@ -169,7 +169,7 @@ impl Web {
                 code: "sendingSuspended".into(),
                 level: AlertLevel::Warning,
                 params: json!({ "login": suspension.login, "until": suspension.until, "reason": suspension.reason }),
-                link: Some("/admin/logs/sending".into()),
+                link: Some("/admin/delivery/log".into()),
             })),
             Err(err) => tracing::debug!(%err, "reading send suspensions failed"),
         }
@@ -177,7 +177,13 @@ impl Web {
         match self.store().honeypot_alert(now).await {
             Ok(Some(alert)) => {
                 let params = json!({ "events": alert.events, "lastAt": alert.last_at, "lastIp": alert.last_ip });
-                found.push(observation("honeypot", "honeypotActivity", AlertLevel::Warning, params, "/admin/honeypot"));
+                found.push(observation(
+                    "honeypot",
+                    "honeypotActivity",
+                    AlertLevel::Warning,
+                    params,
+                    "/admin/security/honeypot",
+                ));
             }
             Ok(None) => {}
             Err(err) => tracing::debug!(%err, "reading the honeypot log failed"),
@@ -387,7 +393,7 @@ mod tests {
                             code: "tlsFailures",
                             level: Level::Warning,
                             params: json!({ "domain": "example.org", "count": 2 }),
-                            link: Some("/admin/reports".into()),
+                            link: Some("/admin/delivery/reports".into()),
                         },
                         Finding {
                             code: "dnsPending",
@@ -416,7 +422,7 @@ mod tests {
                     code: "microsoftBlocked",
                     level: Level::Problem,
                     params: json!({ "ip": "203.0.113.5", "code": "S3150" }),
-                    link: Some("/admin/microsoft".into()),
+                    link: Some("/admin/delivery/microsoft".into()),
                 }],
             }],
         };

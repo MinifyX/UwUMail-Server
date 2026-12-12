@@ -15,7 +15,8 @@ At the top of the overview each admin chooses how much they want to see:
   that are yellow or red, each with what to do about it and a link to the page
   where it can be done. Then shortcuts to *People*, *Add a person*, *Domains*
   and *Backups*. In the menu, *Server* keeps *Overview* and *Accounts &
-  domains*; everything else (queue, spam filter, settings, logs) folds away
+  domains*; everything else (spam filter, delivery, monitoring, maintenance,
+  security, settings) folds away
   under *More*, one click away and unfolding by itself on those pages.
 - **Everything** is the full overview with every area, the tiles, the alerts
   and the numbers, as before.
@@ -61,13 +62,13 @@ other servers is what is broken.
 *Got it* stops the daily reminders for that alert (for every admin; the list
 says who clicked it). Getting worse or being fine again is still mailed.
 
-Below the alerts each admin chooses which mails they want (`adminAlerts`):
+Under *Server → Settings → General* each admin chooses which mails they want (`adminAlerts`):
 *All* (yellow and red), *Only problems* (red, and the "fine again" of something
 that was red), or *None*. The list on the overview is the same for everyone.
 
 ## Statistics
 
-*Server → Statistics* shows what happened on the server over the last 30 days
+*Server → Monitoring → Statistics* shows what happened on the server over the last 30 days
 or 12 months:
 
 - **Mail received** from other servers and fetched mailboxes, and how much of it

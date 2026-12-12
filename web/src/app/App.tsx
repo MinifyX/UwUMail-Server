@@ -24,8 +24,10 @@ import { MovePage } from "@/features/moves/MovePage";
 import { NewMovePage } from "@/features/moves/NewMovePage";
 import { AddressesPage } from "@/features/addresses/AddressesPage";
 import { MaskedPage } from "@/features/masked/MaskedPage";
-import { SERVER_PATHS, ServerPage, type ServerTab } from "@/features/admin/ServerPage";
-import { UpdatesPage } from "@/features/updates/UpdatesPage";
+import { DELIVERY_PATHS, DeliveryPage, type DeliveryTab } from "@/features/admin/DeliveryPage";
+import { MAINTENANCE_PATHS, MaintenancePage, type MaintenanceTab } from "@/features/admin/MaintenancePage";
+import { ServerPage } from "@/features/admin/ServerPage";
+import { SECURITY_PATHS, ServerSecurityPage, type ServerSecurityTab } from "@/features/admin/ServerSecurityPage";
 import { DomainPage } from "@/features/domains/DomainPage";
 import { ForwardConfirmPage } from "@/features/mailbox/ForwardConfirmPage";
 import { MailboxPage } from "@/features/mailbox/MailboxPage";
@@ -35,7 +37,6 @@ import { PROTOCOLS_PATHS, ProtocolsPage, type ProtocolsTab } from "@/features/lo
 import { PasswordPage } from "@/features/password/PasswordPage";
 import { DIRECTORY_PATHS, DirectoryPage, type DirectoryTab } from "@/features/people/DirectoryPage";
 import { PersonPage } from "@/features/people/PersonPage";
-import { QueuePage } from "@/features/queue/QueuePage";
 import { SecurityPage } from "@/features/security/SecurityPage";
 import { AdminSettingsPage, SETTINGS_PATHS, type AdminSettingsTab } from "@/features/settings/AdminSettingsPage";
 import { SetupWizard } from "@/features/setup/SetupWizard";
@@ -43,6 +44,7 @@ import { AccountSpamPage, AdminSpamPage, SPAM_TABS, type SpamTab } from "@/featu
 import { useInfo, useSession } from "@/features/session/session";
 import { PortalShell } from "@/features/shell/PortalShell";
 import { useApplyLanguage, useT } from "@/i18n";
+import { MOVED } from "./moved";
 import type { Session } from "@/lib/api";
 import { matchPath, navigate, usePath } from "@/lib/router";
 import { useApplyBrand } from "@/lib/brand";
@@ -70,15 +72,6 @@ function Redirect({ to }: { to: string }) {
   useEffect(() => navigate(to, { replace: true }), [to]);
   return null;
 }
-
-/** Addresses from before pages were gathered into tabs, as bookmarks and old mails still have them. */
-const MOVED: Record<string, string> = {
-  "/admin/setup": SERVER_PATHS.mailFlow,
-  "/admin/log": PROTOCOLS_PATHS.changes,
-  "/admin/vpn": SETTINGS_PATHS.vpn,
-  // The honeypot alert links here.
-  "/admin/honeypot": PROTOCOLS_PATHS.honeypot,
-};
 
 /** Which tab of a tabbed page an address opens, if any. */
 function tabOf<T extends string>(paths: Record<T, string>, path: string): T | undefined {
@@ -108,8 +101,7 @@ function page(path: string, session: Session): ReactNode {
   if (session.account.role !== "admin") return <NotFound />;
   const moved = MOVED[path];
   if (moved) return <Redirect to={moved} />;
-  const serverTab = tabOf<ServerTab>(SERVER_PATHS, path);
-  if (serverTab) return <ServerPage tab={serverTab} session={session} />;
+  if (matchPath("/admin", path)) return <ServerPage />;
   if (path === "/admin/moves/new") return <NewMovePage />;
   const moveId = matchPath("/admin/moves/:id", path)?.id;
   if (moveId && /^\d+$/.test(moveId)) return <MovePage key={moveId} id={Number(moveId)} />;
@@ -119,15 +111,19 @@ function page(path: string, session: Session): ReactNode {
   if (person?.login) return <PersonPage key={person.login} login={person.login} session={session} />;
   const domain = matchPath("/admin/domains/:name", path);
   if (domain?.name) return <DomainPage key={domain.name} name={domain.name} />;
-  if (matchPath("/admin/queue", path)) return <QueuePage />;
-  if (matchPath("/admin/updates", path)) return <UpdatesPage />;
+  const deliveryTab = tabOf<DeliveryTab>(DELIVERY_PATHS, path);
+  if (deliveryTab) return <DeliveryPage tab={deliveryTab} session={session} />;
+  const securityTab = tabOf<ServerSecurityTab>(SECURITY_PATHS, path);
+  if (securityTab) return <ServerSecurityPage tab={securityTab} />;
+  const maintenanceTab = tabOf<MaintenanceTab>(MAINTENANCE_PATHS, path);
+  if (maintenanceTab) return <MaintenancePage tab={maintenanceTab} />;
   if (matchPath("/admin/spam", path)) return <AdminSpamPage />;
   const spamTab = matchPath("/admin/spam/:tab", path)?.tab;
   if (spamTab && SPAM_TABS.includes(spamTab as SpamTab)) return <AdminSpamPage tab={spamTab as SpamTab} />;
   const protocolsTab = tabOf<ProtocolsTab>(PROTOCOLS_PATHS, path);
   if (protocolsTab) return <ProtocolsPage tab={protocolsTab} />;
   const settingsTab = tabOf<AdminSettingsTab>(SETTINGS_PATHS, path);
-  if (settingsTab) return <AdminSettingsPage tab={settingsTab} />;
+  if (settingsTab) return <AdminSettingsPage tab={settingsTab} session={session} />;
   return <NotFound />;
 }
 

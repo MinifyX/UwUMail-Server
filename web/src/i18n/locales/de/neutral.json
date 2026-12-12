@@ -84,7 +84,10 @@
     "groups": {
       "account": "Konto",
       "mail": "Mail",
-      "extras": "Extras"
+      "extras": "Extras",
+      "manage": "Verwalten",
+      "operations": "Betrieb",
+      "security": "Sicherheit"
     },
     "codes": "Verifizierungscodes",
     "new": "Neu",
@@ -97,7 +100,10 @@
       "queue": "Warteschlange",
       "codes": "Codes"
     },
-    "aiAccess": "KI-Zugriff"
+    "aiAccess": "KI-Zugriff",
+    "delivery": "Zustellung",
+    "monitoring": "Überwachung",
+    "maintenance": "Wartung"
   },
   "userMenu": {
     "open": "Kontomenü öffnen",
@@ -264,14 +270,10 @@
       "version": "Version",
       "uptime": "Läuft seit"
     },
-    "tab": "Bereiche des Servers",
     "tabs": {
-      "overview": "Übersicht",
       "mailFlow": "Mailfluss",
       "backups": "Backups",
-      "updates": "Updates",
-      "stats": "Statistik",
-      "microsoft": "Microsoft"
+      "updates": "Updates"
     },
     "tiles": {
       "news": "neu",
@@ -381,8 +383,8 @@
       "backupFailed": "Auf der Backup-Seite steht der Fehler. Prüfe das Ziel und starte eins von Hand.",
       "backupOld": "Backups laufen normalerweise jede Nacht. Auf der Backup-Seite siehst du, ob sie pausiert sind oder was schiefging.",
       "updateAvailable": "Auf der Update-Seite steht, was neu ist, und ein Klick aktualisiert.",
-      "sendingSuspended": "Zu viele Ablehnungen, Bounces oder Beschwerden. Der Tab „Versand“ unter Protokolle zeigt den Grund und hebt die Pause auf.",
-      "honeypotActivity": "Jemand hat ein Lockkonto, ein Köder-Passwort oder einen Köder-Link benutzt. Der Tab „Honeypot“ unter Protokolle zeigt, was getan wurde."
+      "sendingSuspended": "Zu viele Ablehnungen, Bounces oder Beschwerden. Der Tab „Versand-Log“ unter Zustellung zeigt den Grund und hebt die Pause auf.",
+      "honeypotActivity": "Jemand hat ein Lockkonto, ein Köder-Passwort oder einen Köder-Link benutzt. Der Tab „Honeypot“ unter Sicherheit zeigt, was getan wurde."
     }
   },
   "stats": {
@@ -1588,7 +1590,7 @@
     }
   },
   "logs": {
-    "title": "Protokolle",
+    "title": "Überwachung",
     "intro": "Die neuesten Zeilen aus dem Server-Log, live.",
     "level": {
       "label": "Stufe",
@@ -1659,16 +1661,13 @@
       }
     },
     "gateway": "Gateway",
-    "tab": "Protokoll",
+    "tab": "Bereiche der Überwachung",
     "tabs": {
       "live": "Live-Log",
       "changes": "Änderungen",
-      "blocks": "Sperren",
-      "honeypot": "Honeypot",
-      "shipping": "Log-Versand",
-      "sending": "Versand"
+      "stats": "Statistik",
+      "export": "Export"
     },
-    "shippingIntro": "Wohin der Server seine Logs zusätzlich schickt, damit sie auch nach einem Neustart und an einem Ort mit anderen Servern bleiben.",
     "blocksIntro": "Welche Adressen sich gerade nicht anmelden dürfen, warum, und welche nie gesperrt werden.",
     "blocks": {
       "rulesTitle": "Wann gesperrt wird",
@@ -1812,7 +1811,8 @@
       "notCounted": "Nicht gezählt",
       "noSubject": "(kein Betreff)",
       "unknownAccount": "unbekanntes Konto"
-    }
+    },
+    "exportIntro": "Wohin der Server seine Kennzahlen und Logs zusätzlich gibt: Prometheus holt die Zahlen ab, Loki bekommt die Logs, damit sie auch nach einem Neustart und an einem Ort mit anderen Servern bleiben."
   },
   "settings": {
     "title": "Einstellungen",
@@ -1983,11 +1983,10 @@
       "general": "Allgemein",
       "mail": "Versand & Empfang",
       "apps": "Apps & Webmail",
-      "vpn": "VPN & Proxy",
+      "vpn": "Netzwerk",
       "branding": "Erscheinungsbild",
-      "login": "Anmeldung",
       "assist": "KI-Assistent",
-      "uwuauth": "UwUAuth"
+      "extras": "Zusatzdienste"
     },
     "mailIntro": "Wie Mail den Server verlässt und was er annimmt. Änderungen wirken sofort, ohne Neustart.",
     "appsIntro": "Was für Mail-Apps und das Postfach im Browser gilt. Änderungen wirken sofort, ohne Neustart.",
@@ -2002,7 +2001,8 @@
       "upsClientSecret": "UPS Client-Secret",
       "fedexClientId": "FedEx Client-ID",
       "fedexClientSecret": "FedEx Client-Secret"
-    }
+    },
+    "extrasIntro": "Dienste, die der Server zusätzlich anbietet: Pakete aus Mails erkennen und verfolgen, und News aus Feeds. Änderungen wirken sofort, ohne Neustart."
   },
   "health": {
     "loading": "Zustand wird geladen …",
@@ -2113,7 +2113,7 @@
       "tlsFailures": "Unter Berichte auf der Domain-Seite steht, was schiefging, zum Beispiel ein abgelaufenes Zertifikat.",
       "dmarcOwnFailures": "Meist fehlt der Server im SPF-Eintrag oder DKIM passt nicht. Die Domain-Seite zeigt die Einträge.",
       "gatewayDown": "Mails warten so lange in der Warteschlange. Prüfe, ob das Gateway läuft und ob dein Server UDP zum Gateway senden darf.",
-      "gatewayRefused": "Koppel das Gateway unter Server → Einrichtung neu.",
+      "gatewayRefused": "Koppel das Gateway unter Einstellungen → Netzwerk neu.",
       "gatewayPort25Blocked": "Viele VPS-Anbieter sperren Port 25 ausgehend. Frag den Support, ob er ihn freischaltet; bis dahin hilft ein Relay.",
       "gatewayOutboundBlocked": "Viele VPS-Anbieter sperren Port 25 ausgehend. Frag den Support, ob er ihn freischaltet; bis dahin hilft ein Relay.",
       "maskedStranded": "Seit 0.16.0 bietet eine Domain, auf der sich niemand anmeldet, niemandem maskierte Adressen an. Mach sie auf ihrer Seite zu einer Domain nur für maskierte Adressen und wähle sie für die Domains aus, deren Leute sie nutzen sollen. Die Adressen dort funktionieren so oder so weiter.",
@@ -2938,7 +2938,7 @@
     },
     "closed": {
       "title": "Dieser Server ist schon eingerichtet",
-      "body": "Melde dich mit deinem Admin-Konto an. Die Prüfungen findest du danach unter Server → Einrichtung.",
+      "body": "Melde dich mit deinem Admin-Konto an. Die Prüfungen findest du danach unter Zustellung → DNS & Erreichbarkeit.",
       "login": "Zur Anmeldung"
     },
     "noCode": {
@@ -3033,7 +3033,7 @@
     "done": {
       "title": "Fertig!",
       "body": "Dein Server ist eingerichtet.",
-      "summary": "Die Prüfungen findest du jederzeit wieder unter Server → Einrichtung.",
+      "summary": "Die Prüfungen findest du jederzeit wieder unter Zustellung → DNS & Erreichbarkeit.",
       "next": "Als Nächstes: Personen anlegen und für dein Konto die Zwei-Faktor-Anmeldung einschalten.",
       "open": "Zur Verwaltung"
     },
@@ -5599,6 +5599,35 @@
       "callsPerDay": "Aufrufe pro Tag",
       "noActivity": "Was die Aufrufe waren, bleibt bei der Person.",
       "disconnectBody": "Der Assistent verliert sofort den Zugriff. Die Person sieht ihn aus ihrer Liste verschwinden."
+    }
+  },
+  "delivery": {
+    "title": "Zustellung",
+    "tab": "Bereiche der Zustellung",
+    "tabs": {
+      "queue": "Warteschlange",
+      "log": "Versand-Log",
+      "dns": "DNS & Erreichbarkeit",
+      "microsoft": "Microsoft",
+      "reports": "Reports"
+    }
+  },
+  "serverSecurity": {
+    "title": "Sicherheit",
+    "tab": "Bereiche der Sicherheit",
+    "tabs": {
+      "blocks": "Sperren",
+      "honeypot": "Honeypot",
+      "login": "Anmeldung",
+      "uwuauth": "UwUAuth"
+    }
+  },
+  "maintenance": {
+    "title": "Wartung",
+    "tab": "Bereiche der Wartung",
+    "tabs": {
+      "updates": "Updates",
+      "backups": "Backups"
     }
   }
 }

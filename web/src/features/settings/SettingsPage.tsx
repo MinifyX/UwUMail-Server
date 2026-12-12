@@ -331,7 +331,7 @@ export function TextField({
 }
 
 /** The admin's settings, one tab per kind; VPN & proxy has a tab of its own beside these. */
-export type SettingsTab = "general" | "mail" | "apps";
+export type SettingsTab = "general" | "mail" | "apps" | "extras";
 
 export function SettingsPage({ tab = "general" }: { tab?: SettingsTab }) {
   const { t } = useT();
@@ -545,6 +545,11 @@ export function SettingsPage({ tab = "general" }: { tab?: SettingsTab }) {
               />
             )}
           </Section>
+        </div>
+      )}
+
+      {tab === "extras" && (
+        <div className="grid gap-5 lg:grid-cols-2">
           <Section
             title={t("settings.shipments.title")}
             intro={t("settings.shipments.intro")}
@@ -953,7 +958,7 @@ export function DeliveryFields({
       {throughGateway && !relayOnly && (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-control bg-pink-tint/50 px-3 py-2 text-[13px]">
           {t("settings.delivery.gatewayNote")}
-          <Link to="/admin/mail-flow" className="font-semibold text-pink-ink hover:underline">
+          <Link to="/admin/settings/vpn" className="font-semibold text-pink-ink hover:underline">
             {t("settings.delivery.gatewayLink")}
           </Link>
         </p>

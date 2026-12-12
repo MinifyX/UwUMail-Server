@@ -84,7 +84,10 @@
     "groups": {
       "account": "Account",
       "mail": "Mail",
-      "extras": "Extra’s"
+      "extras": "Extra’s",
+      "manage": "Beheren",
+      "operations": "Werking",
+      "security": "Beveiliging"
     },
     "codes": "Verificatiecodes",
     "new": "Nieuw",
@@ -97,7 +100,10 @@
       "queue": "Wachtrij",
       "codes": "Codes"
     },
-    "aiAccess": "AI-toegang"
+    "aiAccess": "AI-toegang",
+    "delivery": "Bezorging",
+    "monitoring": "Monitoring",
+    "maintenance": "Onderhoud"
   },
   "userMenu": {
     "open": "Accountmenu openen",
@@ -264,14 +270,10 @@
       "version": "Versie",
       "uptime": "Actief sinds"
     },
-    "tab": "Onderdelen van de server",
     "tabs": {
-      "overview": "Overzicht",
       "mailFlow": "Mailverkeer",
       "backups": "Back-ups",
-      "updates": "Updates",
-      "stats": "Statistieken",
-      "microsoft": "Microsoft"
+      "updates": "Updates"
     },
     "tiles": {
       "news": "nieuw",
@@ -381,8 +383,8 @@
       "backupFailed": "Op de back-uppagina staat de fout. Controleer het doel en start er één met de hand.",
       "backupOld": "Back-ups lopen normaal elke nacht. Op de back-uppagina zie je of ze gepauzeerd zijn of wat er misging.",
       "updateAvailable": "Op de updatepagina staat wat er nieuw is, en één klik werkt bij.",
-      "sendingSuspended": "Te veel weigeringen, bounces of klachten. Het tabblad Verzenden onder Logboeken toont de reden en heft de pauze op.",
-      "honeypotActivity": "Iemand gebruikte een lokaccount, een lokwachtwoord of een loklink. Het tabblad Honeypot onder Logs toont wat er gedaan is."
+      "sendingSuspended": "Te veel weigeringen, bounces of klachten. Het tabblad Verzendlog onder Bezorging toont de reden en heft de pauze op.",
+      "honeypotActivity": "Iemand gebruikte een lokaccount, een lokwachtwoord of een loklink. Het tabblad Honeypot onder Beveiliging toont wat er gedaan is."
     }
   },
   "stats": {
@@ -1588,7 +1590,7 @@
     }
   },
   "logs": {
-    "title": "Logs",
+    "title": "Monitoring",
     "intro": "De nieuwste regels van de serverlog, live.",
     "level": {
       "label": "Niveau",
@@ -1659,16 +1661,13 @@
       }
     },
     "gateway": "Gateway",
-    "tab": "Log",
+    "tab": "Onderdelen van de monitoring",
     "tabs": {
       "live": "Live log",
       "changes": "Wijzigingen",
-      "blocks": "Blokkades",
-      "honeypot": "Honeypot",
-      "shipping": "Logs doorsturen",
-      "sending": "Verzenden"
+      "stats": "Statistieken",
+      "export": "Export"
     },
-    "shippingIntro": "Waar de server zijn logs ook naartoe stuurt, zodat ze een herstart overleven en samen met andere servers op één plek staan.",
     "blocksIntro": "Welke adressen nu niet mogen inloggen, waarom, en welke nooit worden geblokkeerd.",
     "blocks": {
       "rulesTitle": "Wanneer er wordt geblokkeerd",
@@ -1812,7 +1811,8 @@
       "notCounted": "Niet geteld",
       "noSubject": "(geen onderwerp)",
       "unknownAccount": "onbekend account"
-    }
+    },
+    "exportIntro": "Waar de server zijn statistieken en logs ook naartoe stuurt: Prometheus haalt de cijfers op, Loki ontvangt de logs, zodat ze een herstart overleven en op één plek staan met die van andere servers."
   },
   "settings": {
     "title": "Instellingen",
@@ -1983,11 +1983,10 @@
       "general": "Algemeen",
       "mail": "Verzenden & ontvangen",
       "apps": "Apps & webmail",
-      "vpn": "VPN & proxy",
+      "vpn": "Netwerk",
       "branding": "Uiterlijk",
-      "login": "Inloggen",
       "assist": "AI-assistent",
-      "uwuauth": "UwUAuth"
+      "extras": "Extra diensten"
     },
     "mailIntro": "Hoe mail de server verlaat en wat hij aanneemt. Wijzigingen werken meteen, zonder herstart.",
     "appsIntro": "Wat geldt voor mailapps en de mailbox in de browser. Wijzigingen werken meteen, zonder herstart.",
@@ -2002,7 +2001,8 @@
       "upsClientSecret": "UPS client-secret",
       "fedexClientId": "FedEx client-ID",
       "fedexClientSecret": "FedEx client-secret"
-    }
+    },
+    "extrasIntro": "Diensten die de server er extra bij biedt: pakketten uit mails herkennen en volgen, en nieuws uit feeds. Wijzigingen gelden meteen, zonder herstart."
   },
   "health": {
     "loading": "Gezondheid van de server laden …",
@@ -2113,7 +2113,7 @@
       "tlsFailures": "Rapporten op de domeinpagina laten zien wat er misging, bijvoorbeeld een verlopen certificaat.",
       "dmarcOwnFailures": "Meestal ontbreekt de server in het SPF-record of klopt DKIM niet. De domeinpagina toont de records.",
       "gatewayDown": "Mail wacht intussen in de wachtrij. Controleer of de gateway draait en of je server er UDP naartoe mag sturen.",
-      "gatewayRefused": "Koppel de gateway opnieuw onder Server → Set-up.",
+      "gatewayRefused": "Koppel de gateway opnieuw onder Instellingen → Netwerk.",
       "gatewayPort25Blocked": "Veel VPS-providers blokkeren uitgaande poort 25. Vraag hun support om hem te openen; tot dan helpt een relay.",
       "gatewayOutboundBlocked": "Veel VPS-providers blokkeren uitgaande poort 25. Vraag hun support om hem te openen; tot dan helpt een relay.",
       "maskedStranded": "Sinds 0.16.0 biedt een domein waarop niemand inlogt aan niemand gemaskeerde adressen aan. Maak het op zijn pagina een domein alleen voor gemaskeerde adressen en kies het voor de domeinen waarvan de mensen het moeten gebruiken. De adressen die er zijn blijven hoe dan ook werken.",
@@ -2938,7 +2938,7 @@
     },
     "closed": {
       "title": "Deze server is al ingesteld",
-      "body": "Log in met je beheerdersaccount. De controles staan daarna onder Server → Set-up.",
+      "body": "Log in met je beheerdersaccount. De controles staan daarna onder Bezorging → DNS & bereikbaarheid.",
       "login": "Naar inloggen"
     },
     "noCode": {
@@ -3033,7 +3033,7 @@
     "done": {
       "title": "Klaar!",
       "body": "Je server is ingesteld.",
-      "summary": "Je vindt de controles altijd terug onder Server → Set-up.",
+      "summary": "Je vindt de controles altijd terug onder Bezorging → DNS & bereikbaarheid.",
       "next": "Volgende: voeg personen toe en zet inloggen met twee factoren aan voor je account.",
       "open": "Naar het beheergedeelte"
     },
@@ -5599,6 +5599,35 @@
       "callsPerDay": "Aanroepen per dag",
       "noActivity": "Wat de aanroepen waren, blijft bij de persoon.",
       "disconnectBody": "De assistent verliest meteen de toegang. De persoon ziet hem uit de lijst verdwijnen."
+    }
+  },
+  "delivery": {
+    "title": "Bezorging",
+    "tab": "Onderdelen van de bezorging",
+    "tabs": {
+      "queue": "Wachtrij",
+      "log": "Verzendlog",
+      "dns": "DNS & bereikbaarheid",
+      "microsoft": "Microsoft",
+      "reports": "Rapporten"
+    }
+  },
+  "serverSecurity": {
+    "title": "Beveiliging",
+    "tab": "Onderdelen van de beveiliging",
+    "tabs": {
+      "blocks": "Blokkades",
+      "honeypot": "Honeypot",
+      "login": "Aanmelden",
+      "uwuauth": "UwUAuth"
+    }
+  },
+  "maintenance": {
+    "title": "Onderhoud",
+    "tab": "Onderdelen van het onderhoud",
+    "tabs": {
+      "updates": "Updates",
+      "backups": "Back-ups"
     }
   }
 }

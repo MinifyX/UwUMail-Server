@@ -1,6 +1,6 @@
 //! The setup assistant. On a fresh server a one-time code from the log unlocks creating the first
 //! domain and admin; the checks and the test mail afterwards are ordinary admin requests, and
-//! stay available under Server → Setup.
+//! stay available under Server → Delivery → DNS & reachability.
 
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;

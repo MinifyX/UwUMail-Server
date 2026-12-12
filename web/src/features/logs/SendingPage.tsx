@@ -130,7 +130,7 @@ function Complaints() {
   );
 }
 
-/** Server → Logs → Sending: accounts held back from sending, and complaints about the mail they sent. */
+/** Server → Delivery → Sending log: accounts held back from sending, and complaints about the mail they sent. */
 export function SendingPage() {
   return (
     <div className="flex flex-col gap-5">

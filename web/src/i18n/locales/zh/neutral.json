@@ -84,7 +84,10 @@
     "groups": {
       "account": "账户",
       "mail": "邮件",
-      "extras": "更多功能"
+      "extras": "更多功能",
+      "manage": "管理",
+      "operations": "运行",
+      "security": "安全"
     },
     "codes": "验证码",
     "new": "新",
@@ -97,7 +100,10 @@
       "queue": "队列",
       "codes": "验证码"
     },
-    "aiAccess": "AI 访问"
+    "aiAccess": "AI 访问",
+    "delivery": "投递",
+    "monitoring": "监控",
+    "maintenance": "维护"
   },
   "userMenu": {
     "open": "打开账户菜单",
@@ -255,14 +261,10 @@
       "version": "版本",
       "uptime": "已运行"
     },
-    "tab": "服务器分区",
     "tabs": {
-      "overview": "概览",
       "mailFlow": "邮件流",
       "backups": "备份",
-      "updates": "更新",
-      "stats": "统计",
-      "microsoft": "Microsoft"
+      "updates": "更新"
     },
     "tiles": {
       "news": "新",
@@ -367,8 +369,8 @@
       "backupFailed": "备份页面上显示了错误。请检查备份目标，并手动运行一次。",
       "backupOld": "备份通常每晚运行。在备份页面上可以看到是否已暂停或出了什么问题。",
       "updateAvailable": "更新页面会显示新内容，点一下即可更新。",
-      "sendingSuspended": "拒收、退信或投诉过多。日志中的“发送”标签页会显示原因，并可解除暂停。",
-      "honeypotActivity": "有人使用了诱饵账户、诱饵密码或诱饵链接。日志下的“蜜罐”标签页显示具体做了什么。"
+      "sendingSuspended": "拒收、退信或投诉过多。投递中的“发送日志”标签页会显示原因，并可解除暂停。",
+      "honeypotActivity": "有人使用了诱饵账户、诱饵密码或诱饵链接。安全下的“蜜罐”标签页显示具体做了什么。"
     }
   },
   "stats": {
@@ -1547,7 +1549,7 @@
     }
   },
   "logs": {
-    "title": "日志",
+    "title": "监控",
     "intro": "服务器日志的最新内容，实时显示。",
     "level": {
       "label": "级别",
@@ -1617,16 +1619,13 @@
       }
     },
     "gateway": "网关",
-    "tab": "日志",
+    "tab": "监控分区",
     "tabs": {
       "live": "实时日志",
       "changes": "更改记录",
-      "blocks": "封禁",
-      "honeypot": "蜜罐",
-      "shipping": "日志转发",
-      "sending": "发送"
+      "stats": "统计",
+      "export": "导出"
     },
-    "shippingIntro": "服务器还会将日志发送到哪里，让它们在重启后依然保留，并与其他服务器的日志集中存放。",
     "blocksIntro": "哪些地址目前不能登录、原因是什么，以及哪些地址永不封禁。",
     "blocks": {
       "rulesTitle": "何时封禁",
@@ -1768,7 +1767,8 @@
       "notCounted": "未计入",
       "noSubject": "（无主题）",
       "unknownAccount": "未知账户"
-    }
+    },
+    "exportIntro": "服务器另外把指标和日志交给哪里：Prometheus 拉取数据，Loki 接收日志，这样重启后它们仍在，并与其他服务器放在同一处。"
   },
   "settings": {
     "title": "设置",
@@ -1939,11 +1939,10 @@
       "general": "常规",
       "mail": "发信与收信",
       "apps": "应用与网页邮箱",
-      "vpn": "VPN 与代理",
+      "vpn": "网络",
       "branding": "品牌外观",
-      "login": "登录",
       "assist": "AI 助手",
-      "uwuauth": "UwUAuth"
+      "extras": "附加服务"
     },
     "mailIntro": "邮件如何离开服务器，以及服务器接收哪些邮件。更改会立即生效，无需重启。",
     "appsIntro": "适用于邮件应用和浏览器中邮箱的设置。更改会立即生效，无需重启。",
@@ -1958,7 +1957,8 @@
       "upsClientSecret": "UPS 客户端密钥",
       "fedexClientId": "FedEx 客户端 ID",
       "fedexClientSecret": "FedEx 客户端密钥"
-    }
+    },
+    "extrasIntro": "服务器额外提供的服务：从邮件中识别并跟踪包裹，以及来自订阅源的新闻。更改立即生效，无需重启。"
   },
   "health": {
     "loading": "正在加载服务器健康状况…",
@@ -2058,7 +2058,7 @@
       "tlsFailures": "域名页面上的报告会显示出了什么问题，例如证书已过期。",
       "dmarcOwnFailures": "通常是 SPF 记录中缺少此服务器，或 DKIM 不匹配。域名页面会显示这些记录。",
       "gatewayDown": "在此期间，邮件会在队列中等待。请检查网关是否在运行，以及你的服务器能否向它发送 UDP。",
-      "gatewayRefused": "请在“服务器 → 设置向导”中重新配对网关。",
+      "gatewayRefused": "请在“设置 → 网络”中重新配对网关。",
       "gatewayPort25Blocked": "许多 VPS 服务商会屏蔽外发端口 25。请联系其客服开放；在此之前可以使用中继。",
       "gatewayOutboundBlocked": "许多 VPS 服务商会屏蔽外发端口 25。请联系其客服开放；在此之前可以使用中继。",
       "maskedStranded": "自 0.16.0 起，没有人登录的域名不会向任何人提供隐藏地址。请在该域名的页面上将其设为仅用于隐藏地址，并为应使用它的域名选中它。现有的地址在任何情况下都会继续可用。",
@@ -2867,7 +2867,7 @@
     },
     "closed": {
       "title": "此服务器已经设置好了",
-      "body": "请使用你的管理员账户登录。之后可以在“服务器 → 设置向导”中找到各项检查。",
+      "body": "请使用你的管理员账户登录。之后可以在“投递 → DNS 与可达性”中找到各项检查。",
       "login": "前往登录"
     },
     "noCode": {
@@ -2962,7 +2962,7 @@
     "done": {
       "title": "完成！",
       "body": "你的服务器已设置好。",
-      "summary": "你随时可以在“服务器 → 设置向导”中再次找到这些检查。",
+      "summary": "你随时可以在“投递 → DNS 与可达性”中再次找到这些检查。",
       "next": "下一步：添加成员，并为你的账户开启双重验证登录。",
       "open": "前往管理区域"
     },
@@ -5482,6 +5482,35 @@
       "callsPerDay": "每天调用次数",
       "noActivity": "调用的具体内容只有本人可见。",
       "disconnectBody": "助手会立即失去访问权限。本人会看到它从列表中消失。"
+    }
+  },
+  "delivery": {
+    "title": "投递",
+    "tab": "投递分区",
+    "tabs": {
+      "queue": "队列",
+      "log": "发送日志",
+      "dns": "DNS 与可达性",
+      "microsoft": "Microsoft",
+      "reports": "报告"
+    }
+  },
+  "serverSecurity": {
+    "title": "安全",
+    "tab": "安全分区",
+    "tabs": {
+      "blocks": "封禁",
+      "honeypot": "蜜罐",
+      "login": "登录",
+      "uwuauth": "UwUAuth"
+    }
+  },
+  "maintenance": {
+    "title": "维护",
+    "tab": "维护分区",
+    "tabs": {
+      "updates": "更新",
+      "backups": "备份"
     }
   }
 }

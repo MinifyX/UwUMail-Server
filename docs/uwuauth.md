@@ -12,7 +12,7 @@ with it, UwUMail gets two things at once:
 ## Pairing
 
 1. In UwUAuth, add UwUMail as an app. UwUAuth shows a one-time pairing code and a QR code.
-2. In UwUMail, open *Server → Settings → UwUAuth*, paste the code, and type UwUAuth's address. The
+2. In UwUMail, open *Server → Security → UwUAuth*, paste the code, and type UwUAuth's address. The
    text of the QR code (`https://auth.example.com/#pair=CODE`) holds both: pasted into the code
    field, the address is not needed.
 3. *Pair*. A login older than a few minutes confirms with the password first, as for every

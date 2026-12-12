@@ -183,7 +183,7 @@ export interface AlertsView {
 
 export type StatsRange = "days" | "months";
 
-/** Server → Statistics: per day or month, counters summed, `gauge.*` as last read. */
+/** Server → Monitoring → Statistics: per day or month, counters summed, `gauge.*` as last read. */
 export interface StatsView {
   range: StatsRange;
   periods: { period: string; values: Record<string, number> }[];

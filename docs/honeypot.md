@@ -1,7 +1,7 @@
 # Honeypot
 
 Two tools against people who should not be here, both admin-only and both under
-*Logs → Honeypot* in the portal. The plan with the reasoning behind each rule is
+*Server → Security → Honeypot* in the portal. The plan with the reasoning behind each rule is
 in [plans/honeypot.md](plans/honeypot.md).
 
 ## A. Spam traps

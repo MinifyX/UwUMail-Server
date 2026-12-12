@@ -388,7 +388,7 @@ pub(crate) fn body(letter: Letter<'_>) -> String {
             format!(
                 "Hallo {name},\n\n{intro}\n\n{items}\nWas zu tun ist, steht im Admin-Bereich: {admin}\n\n\
                  Du bekommst diese Mails als Admin dieses Servers. Welche (alle, nur Probleme, keine), \
-                 stellst du auf der Server-Übersicht ein.\n\n{sign}\n"
+                 stellst du unter Einstellungen → Allgemein ein.\n\n{sign}\n"
             )
         }
         L::En => {
@@ -403,7 +403,7 @@ pub(crate) fn body(letter: Letter<'_>) -> String {
             format!(
                 "Hi {name},\n\n{intro}\n\n{items}\nThe admin panel shows what to do: {admin}\n\n\
                  You get these mails as an admin of this server. Which ones (all, only problems, none) \
-                 you choose on the server overview.\n\n{sign}\n"
+                 you choose under Settings → General.\n\n{sign}\n"
             )
         }
         L::Fr => {
@@ -418,7 +418,7 @@ pub(crate) fn body(letter: Letter<'_>) -> String {
             format!(
                 "Bonjour {name},\n\n{intro}\n\n{items}\nL'espace d'administration indique quoi faire : {admin}\n\n\
                  Vous recevez ces mails en tant qu'admin de ce serveur. Lesquels (tous, seulement les problèmes, \
-                 aucun), vous le choisissez sur la vue d'ensemble du serveur.\n\n{sign}\n"
+                 aucun), vous le choisissez sous Paramètres → Général.\n\n{sign}\n"
             )
         }
         L::Nl => {
@@ -433,7 +433,7 @@ pub(crate) fn body(letter: Letter<'_>) -> String {
             format!(
                 "Hallo {name},\n\n{intro}\n\n{items}\nIn het beheer staat wat je kunt doen: {admin}\n\n\
                  Je krijgt deze mails als admin van deze server. Welke (alle, alleen problemen, geen) \
-                 kies je op het serveroverzicht.\n\n{sign}\n"
+                 kies je onder Instellingen → Algemeen.\n\n{sign}\n"
             )
         }
         L::Ja => {
@@ -451,7 +451,7 @@ pub(crate) fn body(letter: Letter<'_>) -> String {
             format!(
                 "{name} さん\n\n{intro}\n\n{items}\n対処方法は管理画面で確認できます：{admin}\n\n\
                  このメールは、このサーバーの管理者に送られています。受け取るメール（すべて・問題のみ・なし）は\
-                 サーバーの概要ページで選べます。\n\n{sign}\n"
+                 「設定」→「一般」で選べます。\n\n{sign}\n"
             )
         }
         L::Zh => {
@@ -469,7 +469,7 @@ pub(crate) fn body(letter: Letter<'_>) -> String {
             format!(
                 "{name}，你好：\n\n{intro}\n\n{items}\n在管理后台可以看到该怎么处理：{admin}\n\n\
                  你作为这台服务器的管理员收到这些邮件。要接收哪些邮件（全部、仅问题、不接收），\
-                 可以在服务器概览页面上选择。\n\n{sign}\n"
+                 可以在“设置 → 常规”中选择。\n\n{sign}\n"
             )
         }
     }

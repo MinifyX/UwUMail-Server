@@ -194,7 +194,7 @@ only once the network has come back ten more times while your server keeps it
 out (24 hours, then 7 days). One bad login and then silence is dealt with at
 home and never becomes a firewall rule. A ban at the gateway lasts an hour;
 a network that is still coming after that is handed over again. An admin who
-lets an address back in under *Server → Logs → Blocks* lifts the ban at the
+lets an address back in under *Server → Security → Blocks* lifts the ban at the
 gateway as well.
 
 These bans cover the ports somebody logs in on — 80, 443, 465, 587 and 993 —
@@ -207,7 +207,7 @@ every port.
 
 ### What it says, and where
 
-The portal shows it under *Server → Overview → Mail flow*: updates waiting on the gateway,
+The portal shows it under *Server → Delivery → DNS & reachability*: updates waiting on the gateway,
 whether security updates install themselves, whether a restart is due, the
 firewall and jails, and the address the gateway keeps safe from bans. Logging in
 over SSH says the same thing, and `sudo bash install.sh --check` prints it on
@@ -221,7 +221,7 @@ server is away the gateway keeps its last 1000 lines and hands them over when it
 is back. `journalctl -u uwumail-gateway` still has all of it.
 
 The buttons for the VPS itself — install its updates, fetch a newer gateway,
-restart it — are under *Server → Updates*, where *Update everything* takes the
+restart it — are under *Server → Maintenance → Updates*, where *Update everything* takes the
 VPS and the gateway first and the server last (see
 [deployment.md](deployment.md#updates)). They are there when `install.sh`
 hardened the machine, because that is what puts the privileged helper beside
@@ -317,7 +317,7 @@ network it belongs to and whether port 25 works, and recommends a gateway or
 sending directly. Choose *Through a gateway*, paste the code and pair; the
 panel shows when the tunnel is up and where the host name has to point. After a
 pairing from the configuration it shows the gateway as already paired. The
-same checks and the pairing stay under *Server → Overview → Mail flow*. Pairing and
+same checks and the pairing stay under *Server → Delivery → DNS & reachability*. Pairing and
 forgetting ask for your password again.
 
 The token only works once: the gateway now knows your server by its
@@ -352,7 +352,7 @@ Everything that pointed to your server now points to the gateway:
 
 If the domain is at Cloudflare, the portal can set the A and AAAA records for
 you: *Point host names here via Cloudflare* under the gateway, in the setup
-assistant and under *Server → Overview → Mail flow*. It needs an API token with
+assistant and under *Server → Delivery → DNS & reachability*. It needs an API token with
 "Zone → DNS → Edit", used only for that and never stored. It first shows what
 would change, then writes the records, never proxied (Cloudflare's proxy does
 not pass mail). Besides the host name it keeps `mta-sts.<domain>`,
