@@ -3,6 +3,12 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.43.2
+
+- Contacts: the one-time backfill of "last contact" after the PRM update (0.41) failed at every
+  start on columns the calendars table doesn't have; it runs through now, so cards that existed
+  before PRM get their last contact from older mail and events.
+
 ## 0.43.1
 
 0.43.0 was never published as an image or release: its image scan stopped at a glibc advisory.
