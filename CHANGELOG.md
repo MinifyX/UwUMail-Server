@@ -3,13 +3,22 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.49.0
 
-- Codes: sign-in links ("magic links") are also found when the button leads to another domain than
-  the sender's, as long as the From domain's own DKIM signature vouches for the mail; they are
-  marked `foreign` and clients name the target host. Click trackers (`/ls/click`, `/wf/click`) are no
-  sign-in links. Signed link mails go into the automatic cleanup like code mails. The look for codes
-  in the mail of the last day runs once more (detector 3).
+- Codes: sign-in links ("magic links") show at the top like codes, with an "Open link – host"
+  button instead of copying. They are also found when the button leads to another domain than the
+  sender's, as long as the From domain's own DKIM signature vouches for the mail and it comes from
+  no freemail domain, no platform (`Reply-To`/`Sender` of another domain) and carries no invitation;
+  such links are marked `foreign`, and webmail and app show the target host with an "Other domain"
+  tag. Click trackers (`/ls/click`, `/wf/click`), IP addresses and local names are no sign-in links;
+  DKIM signatures with `l=` no longer count as aligned. Signed link mails go into the automatic
+  cleanup like code mails. The look for codes in the mail of the last day runs once more
+  (detector 3).
+- Webmail 0.43.0: the "Open link – host" button and the other-domain warning.
+- Push previews: the open findings PP-1 to PP-5 of docs/security-audit-0.47.0.md are fixed
+  (`EmailDelivery` only dropped where a preview went out, one preview per subscription and interval,
+  control and bidi characters removed).
+- Security review of the new code: docs/security-audit-0.49.0.md.
 
 ## 0.48.0
 

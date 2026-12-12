@@ -16,6 +16,9 @@ Scope when it was taken:
 - Client, uncommitted changes in `wt/magic-links`: `crates/uwumail-core/src/jmap_verification.rs`,
   `apps/desktop/src/features/verification/VerificationCodeBar.tsx`.
 
+Also in 0.49.0, merged before it: PR #111, the fixes for PP-1 to PP-5 of
+docs/security-audit-0.47.0.md; their review and status are recorded there.
+
 Done with Claude, not an independent firm; an honest sweep, not a certificate. Code review only;
 nothing was built or run. DKIM behaviour was read in `mail-auth` 0.13.2 (`src/dkim/canonicalize.rs`).
 
