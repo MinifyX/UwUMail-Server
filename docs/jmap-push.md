@@ -30,6 +30,25 @@ A subscription whose `types` are `null` or name `NewsNotification` gets new
 news items while News is on: one push per source or collection and round, with
 the item ids, and the source's or collection's name only when encrypted (see
 [news.md](news.md#notifications)).
+A subscription that came with keys and whose `types` name `EmailPreview`
+(`null` is not enough) gets what a notification shows for new mail: sender and
+subject of the newest message, cut to 60 and 120 characters, and how many came
+in that round. It is the same new mail as `EmailDelivery` (unread, not in
+drafts, sent, junk, trash or newsletters), for a shared folder only to those who
+may read it, one push per account and round, urgent, and in place of
+`EmailDelivery` (an app can name both and works with servers without previews
+too). An app that has no access
+to the mailbox while the device is locked (the iOS notification extension) can
+show a real notification this way, and the push service still reads nothing.
+
+```json
+{
+  "@type": "EmailPreview",
+  "accountId": "a1", "emailId": "e42", "threadId": "t40", "count": 1,
+  "from": { "name": "Nyu", "email": "nyu@example.net" },
+  "subject": "Wochenplan"
+}
+```
 
 ```json
 {

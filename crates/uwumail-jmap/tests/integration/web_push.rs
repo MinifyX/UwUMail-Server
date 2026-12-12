@@ -819,3 +819,35 @@ async fn verification_codes_go_encrypted_to_those_who_asked_for_them() {
 fn unix_now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
 }
+
+#[tokio::test]
+async fn previews_go_encrypted_to_those_who_named_them() {
+    let mut setup = setup().await;
+    let account = setup.server.account_id(MINI).await;
+    let device = Device::new();
+    setup.subscribe(MINI, "preview", Some(&device), json!(["EmailDelivery", "EmailPreview"])).await;
+    setup.subscribe(MINI, "plain", None, json!(["EmailPreview", "Email"])).await;
+    setup.subscribe(MINI, "all", Some(&Device::new()), Value::Null).await;
+
+    let email = setup.server.deliver(MINI, &mail("Wochenplan")).await;
+
+    // The one that named the type and gave keys gets sender and subject instead of EmailDelivery;
+    // the one without keys only the StateChange, the one asking for everything no preview.
+    let mut names = Vec::new();
+    let mut preview = None;
+    while names.len() < 3 {
+        let pushed = setup.next().await;
+        if pushed.name == "preview" {
+            assert_eq!(header(&pushed, "urgency"), "high");
+            preview = Some(device.decrypt(&pushed.body));
+        }
+        names.push(pushed.name);
+    }
+    names.sort();
+    assert_eq!(names, vec!["all", "plain", "preview"]);
+    let body = preview.unwrap();
+    assert_eq!(body["@type"], "EmailPreview", "{body}");
+    assert_eq!((body["accountId"].as_str(), body["emailId"].as_str()), (Some(account.as_str()), Some(email.as_str())));
+    assert_eq!(body["from"], json!({ "name": "Nyu", "email": "nyu@example.net" }));
+    assert_eq!((body["subject"].as_str(), body["count"].as_i64()), (Some("Wochenplan"), Some(1)));
+}
