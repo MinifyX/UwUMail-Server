@@ -39,6 +39,7 @@ pub mod pictures;
 pub mod profile_pictures;
 pub mod provider_oauth;
 pub mod reachability;
+mod recipient_limits;
 mod relay;
 pub mod remote_images;
 mod reports;
@@ -87,6 +88,7 @@ pub use headers::values as header_values;
 pub use headers::{AuthResultsParts, auth_results_parts, authserv_id, is_bidi_control, without_bidi};
 pub use inbound::{ListenerKind, Taken, deliver_fetched, serve, serve_stream};
 pub use outbound::run_queue;
+pub use recipient_limits::RecipientLimit;
 pub use relay::IpNetwork;
 pub use spam::{Authentication, Score, phishing, score_offline};
 pub use spam::{FEEDS, Feed, feed, run_learning, run_list_updates, run_recheck};
@@ -164,6 +166,8 @@ pub(crate) struct Context {
     pub(crate) parcels: parcels::Parcels,
     /// Recipients each account sent to lately, for `smtp.max_recipients_per_hour` and `_per_day`.
     pub(crate) send_limits: send_limit::SendLimits,
+    /// What other servers said about the size of messages they take (`Recipient/limits`).
+    pub(crate) size_probes: recipient_limits::SizeProbes,
 }
 
 /// The settings in effect right now. Take a snapshot per connection or delivery.
@@ -281,6 +285,7 @@ impl Smtp {
                 provider_oauth: provider_oauth::ProviderOAuth::default(),
                 parcels: parcels::Parcels::default(),
                 send_limits: send_limit::SendLimits::default(),
+                size_probes: recipient_limits::SizeProbes::default(),
             }),
         })
     }

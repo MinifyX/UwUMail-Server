@@ -15,9 +15,9 @@ use uwumail_store::{
     MailboxRole, NewAccount, NewQueueRecipient, QueueRecipientStatus, Role, Store, TLS_REPORT_ADDRESS, tls_rpt_day,
 };
 
-struct Server {
-    smtp: Smtp,
-    mx: SocketAddr,
+pub(crate) struct Server {
+    pub(crate) smtp: Smtp,
+    pub(crate) mx: SocketAddr,
     _shutdown: watch::Sender<bool>,
     _dir: tempfile::TempDir,
 }
@@ -29,7 +29,7 @@ async fn server(domain: &str, user: &str, mx_port: u16, starttls: bool) -> (Serv
 }
 
 /// [`server`], delivering to MX hosts on private addresses only when `private_mx`.
-async fn server_with(
+pub(crate) async fn server_with(
     domain: &str,
     user: &str,
     mx_port: u16,

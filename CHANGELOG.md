@@ -3,6 +3,14 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- Recipient limits (OMXP draft, phase 2): `Recipient/limits` in the new JMAP capability
+  `urn:uwumail:jmap:limits` tells clients how large a message each recipient's server takes, so
+  they can warn about big attachments while one writes (see `docs/jmap-limits.md`). For other
+  servers the size comes from their EHLO `SIZE`, asked once a day per domain without touching any
+  address.
+
 ## 0.43.1
 
 0.43.0 was never published as an image or release: its image scan stopped at a glibc advisory.

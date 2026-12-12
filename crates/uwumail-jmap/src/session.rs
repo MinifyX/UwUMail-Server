@@ -40,6 +40,9 @@ pub const IMAGETEXT: &str = "urn:uwumail:jmap:imagetext";
 /// OMXP draft capability `urn:omxp:params:jmap:verification` under our own name until that is final.
 pub const VERIFICATION: &str = "urn:uwumail:jmap:verification";
 pub const SHIPMENTS: &str = "urn:uwumail:jmap:shipments";
+/// Our own extension: how large a message recipients' servers take, `Recipient/limits`
+/// (docs/jmap-limits.md). The OMXP draft capability `urn:omxp:params:jmap:limits` under our own name.
+pub const LIMITS: &str = "urn:uwumail:jmap:limits";
 /// Our own extension: feeds the server fetches, with what one read and starred (docs/news.md).
 pub const NEWS: &str = "urn:uwumail:jmap:news";
 /// JMAP Calendars (draft-ietf-jmap-calendars) on the CalDAV calendars; see docs/jmap-calendars.md.
@@ -189,6 +192,7 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             WEBMAIL: {},
             UNSUBSCRIBE: {},
             VERIFICATION: {},
+            LIMITS: { "maxAddresses": crate::methods::MAX_LIMIT_ADDRESSES },
             SHIPMENTS: {},
             REMOTE: {
                 "imageUrl": format!("{base}/jmap/image/{{accountId}}?url={{url}}"),
@@ -228,6 +232,7 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
                     MASKED: {},
                     UNSUBSCRIBE: {},
                     VERIFICATION: {},
+                    LIMITS: { "maxAddresses": crate::methods::MAX_LIMIT_ADDRESSES },
                     SHIPMENTS: { "maxEvents": uwumail_store::SHIPMENT_MAX_EVENTS, "maxRescanDays": uwumail_store::SHIPMENT_RESCAN_MAX_DAYS },
                     SENDERS: { "maxEntries": uwumail_store::SENDER_LIST_PERSONAL_LIMIT },
                     SUGGEST: { "maxLimit": crate::methods::MAX_SUGGESTIONS },
@@ -262,6 +267,7 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             UNSUBSCRIBE: account_id.clone(),
             IMAGETEXT: account_id.clone(),
             VERIFICATION: account_id.clone(),
+            LIMITS: account_id.clone(),
             SHIPMENTS: account_id.clone()
         },
         "username": account.login,
