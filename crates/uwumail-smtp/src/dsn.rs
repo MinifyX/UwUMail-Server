@@ -72,18 +72,22 @@ async fn notify(ctx: &Context, return_path: &str, original: &[u8], failed: &[Fai
             return;
         }
     };
+    // A bounce for a forwarded mail (SRS) goes to the address an outside sender used: nobody here
+    // caused it, so it is not marked as the server's own notice (security-audit-0.50.0 DS-1).
+    let forwarded = unwrapped.is_some();
     let result = match local_account {
-        Some(account_id) => ctx
-            .store
-            .ingest_system_notice(IngestRequest {
+        Some(account_id) => {
+            let request = IngestRequest {
                 account_id,
                 raw,
                 mailboxes: vec![MailboxTarget::Role(MailboxRole::Inbox)],
                 keywords: vec![],
                 received_at: None,
-            })
-            .await
-            .map(|_| ()),
+            };
+            let ingested =
+                if forwarded { ctx.store.ingest(request).await } else { ctx.store.ingest_system_notice(request).await };
+            ingested.map(|_| ())
+        }
         None => {
             let recipient = NewQueueRecipient { address: return_path.to_owned(), notify_flags: 0, orcpt: None };
             let lifetime = ctx.live().delivery.max_lifetime_hours as i64 * 3600;
@@ -173,8 +177,15 @@ fn build(
         .write_to_vec()
 }
 
+/// The remote server's reply on one line, cut at 300 characters: it is text from outside inside
+/// the server's own notice (security-audit-0.50.0 DS-1).
 fn single_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    const MAX: usize = 300;
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(MAX) {
+        Some((cut, _)) => format!("{} …", &line[..cut]),
+        None => line,
+    }
 }
 
 /// Pulls an enhanced status code like `5.1.1` out of a server response.
@@ -194,6 +205,15 @@ pub fn status_code(error: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_remote_reply_is_one_short_line() {
+        assert_eq!(single_line("550  5.1.1\r\n unknown"), "550 5.1.1 unknown");
+        let long = "ä".repeat(400);
+        let cut = single_line(&long);
+        assert_eq!(cut.chars().count(), 302);
+        assert!(cut.ends_with(" …"));
+    }
 
     #[test]
     fn microsoft_refusals_are_told_apart_from_other_bounces() {

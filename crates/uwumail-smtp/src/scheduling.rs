@@ -189,7 +189,16 @@ impl Smtp {
 
     /// Puts the mail of an alert with the `email` action into the account's inbox (a service's
     /// goes where its mail goes): `title`, `when` and `place` describe the event.
-    pub async fn send_reminder(&self, account: &Account, title: &str, when: &str, place: &str) -> Result<(), String> {
+    /// `own`: the account organised the event (or nobody did); otherwise title and place come from
+    /// outside and the mail is not marked as the server's own notice (security-audit-0.50.0 DS-1).
+    pub async fn send_reminder(
+        &self,
+        account: &Account,
+        title: &str,
+        when: &str,
+        place: &str,
+        own: bool,
+    ) -> Result<(), String> {
         let ctx = &self.inner;
         let language = language_of(ctx, account.id).await;
         let texts = scheduling_texts::reminder(language, title, when, place);
@@ -215,7 +224,9 @@ impl Smtp {
             keywords: vec![],
             received_at: None,
         };
-        ctx.store.ingest_system_notice(request).await.map(|_| ()).map_err(|err| err.to_string())
+        let ingested =
+            if own { ctx.store.ingest_system_notice(request).await } else { ctx.store.ingest(request).await };
+        ingested.map(|_| ()).map_err(|err| err.to_string())
     }
 
     /// Hands one message to one person: into their calendar when they are on this server and use
