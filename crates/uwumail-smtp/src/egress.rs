@@ -1165,32 +1165,6 @@ impl Egress {
         self.exchange_checked(purpose, request, max_bytes).await
     }
 
-    /// Sends JSON to a public https address, or GETs it when `body` is `None`, with a bearer key
-    /// when given, and answers the status and at most `max_bytes` of the answer. No redirects.
-    pub async fn json_request(
-        &self,
-        purpose: Purpose,
-        url: &str,
-        bearer: Option<&str>,
-        body: Option<String>,
-        max_bytes: usize,
-    ) -> Result<(u16, Bytes), EgressError> {
-        let url = check_url(url, false).map_err(EgressError::NotAllowed)?;
-        let mut request = if body.is_some() { Request::post(url.as_str()) } else { Request::get(url.as_str()) }
-            .header(USER_AGENT, AGENT)
-            .header(ACCEPT, "application/json");
-        if body.is_some() {
-            request = request.header(CONTENT_TYPE, "application/json");
-        }
-        if let Some(key) = bearer {
-            request = request.header(hyper::header::AUTHORIZATION, format!("Bearer {key}"));
-        }
-        let request = request
-            .body(Full::new(Bytes::from(body.unwrap_or_default())))
-            .map_err(|_| EgressError::NotAllowed("that is not a web address".into()))?;
-        self.exchange_checked(purpose, request, max_bytes).await
-    }
-
     /// Sends `request` to a public https address the way requests for `purpose` leave, like
     /// [`Egress::post_form`], and answers the status and the body read up to `max_bytes`. For the parcel
     /// carriers' tracking APIs. Redirects are answered, not followed.

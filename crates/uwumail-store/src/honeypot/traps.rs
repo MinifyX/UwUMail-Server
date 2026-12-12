@@ -85,8 +85,8 @@ pub(crate) fn note_sent(tx: &Transaction<'_>, addresses: &[String], at: i64) -> 
 
 impl Store {
     /// Notes what `trap` caught at `at`. Returns false, and notes nothing, when one of `senders`
-    /// (envelope and `From`) is somebody's contact or correspondent: then the message is not learned
-    /// from either.
+    /// (only a `From` its domain signed for: the rest is anybody's to forge) is somebody's contact
+    /// or correspondent: then the message is not learned from either.
     pub async fn note_trap_catch(&self, trap: &str, senders: Vec<String>, keys: Vec<TrapKey>, at: i64) -> Result<bool> {
         let (trap, keys) = (trap.to_lowercase(), usable(keys));
         self.write(move |tx| {

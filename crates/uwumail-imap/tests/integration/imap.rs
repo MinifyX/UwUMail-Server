@@ -628,6 +628,10 @@ async fn a_decoy_login_sees_fake_mail_and_shuts_the_address_for_real_accounts() 
     assert!(exists > 0, "the fake mailbox has mail");
     let (lines, _) = client.command("UID SEARCH SUBJECT \"Nur fuer Mini\"").await;
     assert_eq!(find(&lines, "* SEARCH").trim(), "* SEARCH", "Mini's mail is not there");
+    // Each log line is a write on the main store: one session logs its first 50 commands only.
+    for _ in 0..60 {
+        client.command("NOOP").await;
+    }
     client.command("LOGOUT").await;
 
     let mut client = Client::connect_from(&server, "203.0.113.9:40001").await;
@@ -635,4 +639,5 @@ async fn a_decoy_login_sees_fake_mail_and_shuts_the_address_for_real_accounts() 
     assert!(denied.contains("NO [AUTHENTICATIONFAILED]"), "{denied}");
     let events = server.store.honeypot_events(Some("203.0.113.9".into()), None, 100).await.unwrap();
     assert!(events.iter().any(|e| e.kind == "login" && e.protocol == "imap"));
+    assert_eq!(events.iter().filter(|e| e.kind == "command").count(), 50);
 }

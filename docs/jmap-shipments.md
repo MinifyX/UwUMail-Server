@@ -36,9 +36,9 @@ Each account keeps its own shipments; they are never merged. An account others
 share with the person (a shared mailbox such as `info@`, a shared folder) shows
 its shipments to whoever may read the mail they came from: `Shipment/get`,
 `/changes`, `/query` and `/queryChanges` with the shared account's `accountId`
-see a shipment when one of its mails lies in a mailbox the person may read
-(`r`), and then only the events and `emailIds` of mails they may read, plus the
-events apps added. A shipment someone added by hand goes by the inbox. `Shipment/set`
+see a shipment when all of its mails lie in mailboxes the person may read
+(`r`): number, links, shop and merged parts may come from any of them, so one
+mail they may not read hides the shipment. A shipment someone added by hand goes by the inbox. `Shipment/set`
 needs the right to change that mail (`w`): without it `create`, `update` and
 `destroy` answer `forbidden`, and a shipment the person cannot see is
 `notFound`. `Shipment/rescan` works only on the person's own account

@@ -222,14 +222,16 @@ async fn mail_comes_in_and_goes_out_through_the_gateway() {
         .unwrap();
     a.smtp.submit(submit("Waits for the gateway")).await.unwrap();
     let started = Instant::now();
-    let error = loop {
+    // An attempt racing the stop can first fail with "connection lost"; wait for the one after it.
+    loop {
         let entries = a.smtp.store().queue_entries().await.unwrap();
-        if let Some(error) = entries.iter().flat_map(|e| &e.recipients).find_map(|r| r.last_error.clone()) {
-            break error;
+        let errors: Vec<String> =
+            entries.iter().flat_map(|e| &e.recipients).filter_map(|r| r.last_error.clone()).collect();
+        if errors.iter().any(|e| e.contains("not connected")) {
+            break;
         }
-        assert!(started.elapsed() < Duration::from_secs(20), "the delivery attempt shows up in the queue");
+        assert!(started.elapsed() < Duration::from_secs(20), "the delivery attempt shows up in the queue: {errors:?}");
         tokio::time::sleep(Duration::from_millis(100)).await;
-    };
-    assert!(error.contains("not connected"), "{error}");
+    }
     assert_eq!(inbox(&b.smtp, "bo@b.test", 1).await.len(), 1, "nothing went out directly");
 }

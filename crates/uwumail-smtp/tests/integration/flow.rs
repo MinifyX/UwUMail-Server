@@ -1890,11 +1890,15 @@ async fn what_a_spam_trap_caught_goes_to_junk_for_everybody() {
     assert_eq!(a.mailbox("mini@a.test", MailboxRole::Junk).await.len(), 1, "caught once, junk from then on");
 }
 
-/// A sender somebody here keeps in an address book is never put on the list, nor learned from.
+/// A sender somebody here keeps in an address book is never put on the list, nor learned from --
+/// but only a `From` its domain vouches for is that sender: anybody can write a contact's address.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_spam_trap_never_lists_a_sender_somebody_knows() {
     let spam = SpamConfig { traps: vec!["alt@a.test".into()], greylist_score: 100.0, ..SpamConfig::default() };
     let a = spam_test_server_for(&["mini"], spam, None).await;
+    // sender.test sends from the relay's client, so its mail authenticates by SPF.
+    a.smtp.dns_cache().pin_txt("sender.test", "v=spf1 ip4:203.0.113.7 -all").unwrap();
+    a.smtp.dns_cache().pin_no_txt("mail.sender.test");
     let store = a.smtp.store();
     let mini = store.account("mini@a.test").await.unwrap().unwrap().id;
     let contacts = uwumail_store::NewDavCollection {
@@ -1903,7 +1907,8 @@ async fn a_spam_trap_never_lists_a_sender_somebody_knows() {
         ..Default::default()
     };
     let book = store.dav_collections(mini, uwumail_store::DavKind::Addressbook, contacts).await.unwrap()[0].id;
-    let card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:news\r\nFN:News\r\nEMAIL:news@sender.test\r\nEND:VCARD\r\n";
+    let card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:news\r\nFN:News\r\nEMAIL:news@sender.test\r\n\
+                EMAIL:friend@other.test\r\nEND:VCARD\r\n";
     let write = uwumail_store::ContactCardWrite {
         id: None,
         address_book_id: book,
@@ -1922,6 +1927,16 @@ async fn a_spam_trap_never_lists_a_sender_somebody_knows() {
 
     relay_message_to(&a, &["mini@a.test"], "From: news@sender.test\r\nSubject: Hallo\r\n\r\nAngebot\r\n").await;
     assert_eq!(a.inbox("mini@a.test").await.len(), 1);
+
+    // A contact's address in a From nobody vouches for is no shield: the trap learns from it. Its
+    // network is not listed either, though: the mail authenticated (SPF of the envelope), so the
+    // network is a mail service's, shared with everyone sending through it.
+    let reply =
+        relay_message_to(&a, &["alt@a.test"], "From: friend@other.test\r\nSubject: Nur heute\r\n\r\nAngebot\r\n").await;
+    assert!(reply.starts_with("250"), "{reply}");
+    wait_until_learned(&a, None, BayesTotals { spam: before.spam + 1, ham: before.ham }).await;
+    let blocks = store.trap_blocks(0).await.unwrap();
+    assert!(!blocks.iter().any(|block| block.kind == "network"), "{blocks:?}");
 }
 
 /// Hands in a message from news@sender.test for `to`; returns the reply to the data.

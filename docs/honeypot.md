@@ -15,15 +15,17 @@ Each catch also goes on a block list that runs out 30 days after the last catch:
 
 | Kind | Value |
 |---|---|
-| network | the sending network (/24 or /64), not for private addresses |
+| network | the sending network (/24 or /64), not for private addresses and not when SPF or DKIM passed (a provider's or mail service's network, shared with everyone sending through it) |
 | domain | the domain of a `From` its domain signed for (DMARC-aligned); never one of ours |
 | address | instead of the domain, at a freemail provider |
-| link | link domains, except freemail, link shorteners, ours and very common ones; counts from the second catch |
+| link | link domains, except freemail, link shorteners, ours, very common ones and the brands' own sites of the phishing check; counts from the second catch |
 | digest | SHA-256 of the text with case and spacing evened out, from 80 characters; counts from the second catch |
 
 A later message from outside that matches gets `SPAM_TRAP_LISTED` worth the junk
 score: Junk, not refused. A sender somebody here has as a contact or has written
-to is never noted, never learned from and never matched. One catch adds at most
+to is never noted, never learned from and never matched; only a `From` its
+domain signed for counts as that sender, as envelope and unsigned `From` are
+anybody's to forge. One catch adds at most
 12 entries.
 
 ## B. Login honeypot

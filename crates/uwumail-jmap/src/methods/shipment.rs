@@ -46,9 +46,10 @@ const DEFAULTS: &[&str] = &[
 /// The most parcels one Shipment/refresh asks about; each may take up to ten seconds.
 const MAX_REFRESH: usize = 20;
 
-/// In someone else's account, the shipments the caller has the `needed` rights for: those of a
-/// mailbox their mail lies in, as for the mail itself. One added by hand goes by the Inbox. In
-/// the caller's own account, all of them.
+/// In someone else's account, the shipments the caller has the `needed` rights for: those whose
+/// mail all lies in mailboxes with those rights, as for the mail itself. Number, links, shop and
+/// merged parts come from any of its mails, so one mail the caller may not see hides the whole
+/// shipment. One added by hand goes by the Inbox. In the caller's own account, all of them.
 pub(crate) async fn allowed(ctx: &Ctx<'_>, shipments: Vec<Shipment>, needed: &str) -> MethodResult<Vec<Shipment>> {
     let Some(view) = ctx.shared.as_ref() else { return Ok(shipments) };
     let store = &ctx.jmap.store;
@@ -63,7 +64,9 @@ pub(crate) async fn allowed(ctx: &Ctx<'_>, shipments: Vec<Shipment>, needed: &st
             if mails.is_empty() {
                 return by_inbox;
             }
-            mails.iter().filter_map(|mail| mailboxes.get(mail)).flatten().any(|mailbox| view.may(*mailbox, needed))
+            mails.iter().all(|mail| {
+                mailboxes.get(mail).is_some_and(|boxes| boxes.iter().any(|mailbox| view.may(*mailbox, needed)))
+            })
         })
         .map(|mut shipment| {
             // Only the events (and so the mail ids) of mail the caller may read, and the apps' own.

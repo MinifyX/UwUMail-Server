@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Duration, NaiveDate};
-use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Map, Value, json};
 
 use super::calendar::{drop_stays, stay_written, sync_stay};
@@ -332,20 +332,23 @@ pub(super) fn refresh(
     Ok(())
 }
 
-/// The cards the account sees that carry one of these addresses.
+/// The cards the account sees that carry one of these addresses. One JSON parameter, however many
+/// there are: SQLite takes at most 32,766 bound variables.
 fn cards_with(conn: &Connection, account_id: i64, emails: &BTreeSet<String>) -> Result<Vec<i64>> {
     if emails.is_empty() {
         return Ok(Vec::new());
     }
-    let marks = vec!["?"; emails.len()].join(", ");
-    let sql = format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT DISTINCT ce.resource_id FROM contact_emails ce JOIN dav_collections c ON c.id = ce.collection_id
-         WHERE ce.email IN ({marks}) AND {}",
-        VISIBLE.replace("?1", &format!("{account_id}"))
-    );
-    let mut stmt = conn.prepare(&sql)?;
-    Ok(stmt.query_map(params_from_iter(emails), |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+         WHERE ce.email IN (SELECT value FROM json_each(?2)) AND {VISIBLE}"
+    ))?;
+    let emails = serde_json::to_string(emails).unwrap_or_default();
+    Ok(stmt.query_map(params![account_id, emails], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
+
+/// The addresses of one stored message PRM takes at most: a From may name thousands, and each is
+/// a write inside the delivery's transaction.
+const ADDRESSES_PER_MAIL: usize = 100;
 
 /// The addresses a stored message counts for, with its time: `to`/`cc`/`bcc` in a sent mailbox,
 /// `from` in any mailbox but junk, trash and drafts. `email_id` `None`: every message of the
@@ -377,6 +380,7 @@ pub(crate) fn mail_stored(
     let mut stmt = tx.prepare_cached(COUNTED)?;
     let seen: Vec<(String, i64)> = stmt
         .query_map(params![account_id, email_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .take(ADDRESSES_PER_MAIL)
         .collect::<rusqlite::Result<_>>()?;
     drop(stmt);
     if seen.is_empty() {

@@ -155,6 +155,8 @@ async fn the_capability_comes_with_carddav() {
     assert_eq!(mini["primaryAccounts"][PRM], account);
     let solo = session("solo@example.org").await;
     assert!(solo["capabilities"].get(PRM).is_none(), "{solo}");
+    let off = server.call("solo@example.org", "ContactEntry/get", json!({})).await;
+    assert_eq!(off["type"], "accountNotSupportedByMethod", "{off}");
 
     // Without the capability in `using`: no private properties, and their keys are refused.
     let card = server.card(MINI, "Lena Example", "lena@example.com", json!({ "uwuFavorite": true })).await;

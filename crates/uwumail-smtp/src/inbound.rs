@@ -1740,7 +1740,6 @@ pub(crate) async fn receive(
         verdict: verdict.as_ref(),
         fetched: provenance.as_ref(),
         outbound: false,
-        mail_from: &envelope.address,
     };
     let score = if live.spam.enabled && (client.is_some() || provenance.is_some()) {
         spam::score(&ctx, &live.spam, source, &raw).await
@@ -2076,19 +2075,10 @@ pub(crate) async fn receive(
         if recipient.trap {
             // Remember what it was caught by, unless somebody here knows the sender: then it is
             // neither blocked nor learned from (docs/honeypot.md).
-            let senders = spam::traps::senders(&envelope.address, verdict.as_ref());
+            let senders = spam::traps::proven(verdict.as_ref());
             let keys = match score.as_ref() {
                 Some(score) => score.trap_keys.clone(),
-                None => {
-                    spam::traps::keys(
-                        &ctx,
-                        client.as_ref().map(|(ip, _)| *ip),
-                        &spam::traps::proven(verdict.as_ref()),
-                        &[],
-                        "",
-                    )
-                    .await
-                }
+                None => spam::traps::keys(&ctx, client.as_ref().map(|(ip, _)| *ip), verdict.as_ref(), &[], "").await,
             };
             let noted =
                 ctx.store.note_trap_catch(&recipient.address, senders, keys, crate::now()).await.unwrap_or_else(
