@@ -333,17 +333,14 @@ async fn whoever_may_read_the_mailbox_sees_its_shipments() {
     let archive = mailboxes.iter().find(|m| m.role == Some(MailboxRole::Archive)).unwrap().id;
 
     // One parcel from a mail in the inbox, one from a mail moved to the archive.
-    deliver(&server, SHIPPED).await;
+    let first = deliver(&server, SHIPPED).await;
     let private = SHIPPED.replace("00340434161234567890", "JJD000390007777777777").replace("shipped-1", "shipped-2");
     let moved = deliver(&server, &private).await;
-    // A second mail about the inbox's parcel, moved to the archive too.
-    let again = SHIPPED.replace("shipped-1", "shipped-3").replace("kommt bald", "ist unterwegs");
-    let again = deliver(&server, &again).await;
-    let update = json!({
-        moved.clone(): { "mailboxIds": { format!("m{archive}"): true } },
-        again.clone(): { "mailboxIds": { format!("m{archive}"): true } },
-    });
-    server.api_using(MINI, &MAIL, json!([["Email/set", { "accountId": account, "update": update }, "0"]])).await;
+    let to_archive = |mail: &str| {
+        json!([["Email/set", { "accountId": account, "update": {
+            mail: { "mailboxIds": { format!("m{archive}"): true } } } }, "0"]])
+    };
+    server.api_using(MINI, &MAIL, to_archive(&moved)).await;
     let own =
         call(&server, "Shipment/get", json!({ "accountId": account, "ids": null, "properties": ["number"] })).await;
     assert_eq!(own["list"].as_array().unwrap().len(), 2, "{own}");
@@ -363,9 +360,6 @@ async fn whoever_may_read_the_mailbox_sees_its_shipments() {
     let list = seen["list"].as_array().unwrap();
     assert_eq!(list.len(), 1, "{seen}");
     assert_eq!(list[0]["number"], "00340434161234567890");
-    assert_eq!(list[0]["emailIds"].as_array().unwrap().len(), 1, "not the archived mail: {seen}");
-    assert!(!list[0]["emailIds"].as_array().unwrap().contains(&json!(again)));
-    assert!(!seen.to_string().contains("ist unterwegs"), "nor its subject: {seen}");
     let parcel = list[0]["id"].as_str().unwrap().to_owned();
     let hidden = own["list"].as_array().unwrap().iter().find(|s| s["id"] != parcel).unwrap()["id"].clone();
     let found = nyu_call("Shipment/get", json!({ "accountId": account, "ids": [parcel, hidden] })).await;
@@ -396,6 +390,11 @@ async fn whoever_may_read_the_mailbox_sees_its_shipments() {
     let own_account = server.account_id(NYU).await;
     let theirs = nyu_call("Shipment/get", json!({ "accountId": own_account, "ids": null })).await;
     assert_eq!(theirs["list"], json!([]), "Nyu's own account has no parcels");
+
+    // Number, links and shop may come from any of its mails: one Nyu may not read hides the parcel.
+    server.api_using(MINI, &MAIL, to_archive(&first)).await;
+    let seen = nyu_call("Shipment/get", json!({ "accountId": account, "ids": null })).await;
+    assert_eq!(seen["list"], json!([]), "{seen}");
 }
 
 /// DHL, as far as these tests are concerned: it knows no parcel at all.
