@@ -1,9 +1,10 @@
-# Security audit — autofill only on the From domain's DKIM, portal sorted anew, 0.48.0
+# Security audit — autofill only on the From domain's DKIM, 0.48.0
 
-A security pass over the release after 0.47.0, branch `claude/code-autofill-dkim`, scope
-`git diff v0.47.0...HEAD` (lockfiles left out):
+A security pass over the code autofill change, branch `claude/code-autofill-dkim`, scope
+`git diff v0.47.0...HEAD` (lockfiles left out) when it was taken. PR #109 then shipped in 0.47.1
+first; its section below is kept as a second look at that code:
 
-- Commit 58d7aa9d "Codes: autofill only on the From domain's own DKIM signature":
+- Commit "Codes: autofill only on the From domain's own DKIM signature":
   `crates/uwumail-smtp/src/checks.rs` (`Verdict::dkim_aligned` with a DMARC record now
   `dmarc.dkim_result() == Pass`, without one the aligned signature as before),
   `crates/uwumail-store/src/verification.rs` (`find`: `autofill = auth.dkim_aligned`),
