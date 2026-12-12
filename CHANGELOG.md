@@ -3,6 +3,14 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.47.2
+
+- Updates: updates Ubuntu still holds back from a machine (phased updates) no longer count as
+  waiting. The Updates page shows them apart, under this machine and the gateway's VPS: "Still held
+  back by Ubuntu (phased update), arrives on its own", with no button and no step in the update run;
+  phasing is never worked around. The helpers count with the same `apt-get dist-upgrade` plan the
+  update job runs. Needs helper 8 (offered on the Updates page) and, for the VPS, gateway 0.47.2.
+
 ## 0.47.1
 
 - Shipments: shop mails through platforms are recognised. Shopify's order confirmation („Deine
