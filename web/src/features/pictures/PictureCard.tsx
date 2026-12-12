@@ -91,7 +91,30 @@ function CropDialog({
   };
 
   return (
-    <Dialog open onClose={onClose} title={t("pictures.crop.title")}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t("pictures.crop.title")}
+      footer={
+        <>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
+          <Button
+            variant="primary"
+            busy={busy}
+            disabled={!size || broken}
+            onClick={() => {
+              if (!image.current) return;
+              void render(image.current, placement, OUTPUT).then((blob) => {
+                if (blob) onDone(blob);
+                else toast(t("errors.codes.pictureType"), "error");
+              });
+            }}
+          >
+            {t("pictures.crop.save")}
+          </Button>
+        </>
+      }
+    >
       <div className="flex flex-col items-center gap-4 px-6 pt-1 pb-6">
         <p className="self-start text-[13px] text-muted">{t("pictures.crop.intro")}</p>
         {broken ? (
@@ -145,23 +168,6 @@ function CropDialog({
             className="accent-pink"
           />
         </label>
-        <div className="flex justify-end gap-2 self-stretch">
-          <Button onClick={onClose}>{t("common.cancel")}</Button>
-          <Button
-            variant="primary"
-            busy={busy}
-            disabled={!size || broken}
-            onClick={() => {
-              if (!image.current) return;
-              void render(image.current, placement, OUTPUT).then((blob) => {
-                if (blob) onDone(blob);
-                else toast(t("errors.codes.pictureType"), "error");
-              });
-            }}
-          >
-            {t("pictures.crop.save")}
-          </Button>
-        </div>
       </div>
     </Dialog>
   );

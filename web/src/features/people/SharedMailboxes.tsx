@@ -1,5 +1,5 @@
 import { Button, Field, Select, TextInput, Card, ICONS, Icon, Dialog } from "@uwusuite/design";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useT } from "@/i18n";
 import type { Person } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -40,6 +40,7 @@ function CreateSharedMailboxDialog({ open, onClose }: { open: boolean; onClose: 
   const [quota, setQuota] = useState(0);
   const [members, setMembers] = useState<PickedMember[]>([]);
   const chosenDomain = domain || domains.data?.[0]?.name || "";
+  const formId = useId();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -56,8 +57,27 @@ function CreateSharedMailboxDialog({ open, onClose }: { open: boolean; onClose: 
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={t("sharedMailboxes.create")}>
-      <form className="flex flex-col gap-4 px-6 pt-1 pb-6" onSubmit={submit}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={t("sharedMailboxes.create")}
+      footer={
+        <>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            icon={ICONS.add}
+            busy={create.isPending}
+            disabled={!local.trim()}
+          >
+            {t("sharedMailboxes.create")}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} className="flex flex-col gap-4 px-6 pt-1 pb-6" onSubmit={submit}>
         <p className="text-[13px] text-muted">{t("sharedMailboxes.createIntro")}</p>
         <Field label={t("sharedMailboxes.name")}>
           {(id) => (
@@ -115,12 +135,6 @@ function CreateSharedMailboxDialog({ open, onClose }: { open: boolean; onClose: 
             />
           )}
         </Field>
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>{t("common.cancel")}</Button>
-          <Button type="submit" variant="primary" icon={ICONS.add} busy={create.isPending} disabled={!local.trim()}>
-            {t("sharedMailboxes.create")}
-          </Button>
-        </div>
       </form>
     </Dialog>
   );

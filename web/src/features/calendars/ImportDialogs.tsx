@@ -1,7 +1,8 @@
 import { Button, Field, Segmented, Select, TextInput, Toggle, Card, ICONS, Dialog } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudDownload, FileUp } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
+import { DialogFooter, useDialogFooter } from "@/components/ui/DialogFooter";
 import { useT } from "@/i18n";
 import {
   api,
@@ -83,8 +84,11 @@ function kindOfFile(name: string): Kind | null {
   return null;
 }
 
-function FileImportDialog({ view, onClose }: { view: CalendarsView; onClose: () => void }) {
+type Props = { onClose: () => void; footerSlot: HTMLElement | null };
+
+function FileImportDialog({ view, onClose, footerSlot }: Props & { view: CalendarsView }) {
   const { t, i18n } = useT();
+  const formId = useId();
   const errorText = useErrorText();
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
@@ -123,7 +127,7 @@ function FileImportDialog({ view, onClose }: { view: CalendarsView; onClose: () 
   const tooBig = file !== null && file.size > view.limits.uploadBytes;
 
   return (
-    <form className="flex flex-col gap-4 p-5" onSubmit={submit}>
+    <form id={formId} className="flex flex-col gap-4 p-5" onSubmit={submit}>
       <p className="text-sm text-muted">{t("calendars.import.fileIntro")}</p>
       <Field
         label={t("calendars.import.file")}
@@ -181,22 +185,30 @@ function FileImportDialog({ view, onClose }: { view: CalendarsView; onClose: () 
       )}
       {run.isError && <p className="text-[13px] text-danger-ink">{errorText(run.error)}</p>}
       {run.data && <ReportView report={run.data.report} />}
-      <div className="flex justify-end gap-2">
+      <DialogFooter slot={footerSlot}>
         <Button variant="ghost" onClick={onClose}>
           {run.data ? t("common.close") : t("common.cancel")}
         </Button>
         {!run.data && (
-          <Button variant="primary" type="submit" icon={FileUp} busy={run.isPending} disabled={!file || tooBig}>
+          <Button
+            variant="primary"
+            type="submit"
+            form={formId}
+            icon={FileUp}
+            busy={run.isPending}
+            disabled={!file || tooBig}
+          >
             {t("calendars.import.run")}
           </Button>
         )}
-      </div>
+      </DialogFooter>
     </form>
   );
 }
 
-function SubscribeDialog({ onClose }: { onClose: () => void }) {
+function SubscribeDialog({ onClose, footerSlot }: Props) {
   const { t } = useT();
+  const formId = useId();
   const errorText = useErrorText();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState("");
@@ -236,7 +248,7 @@ function SubscribeDialog({ onClose }: { onClose: () => void }) {
   const result = subscribe.data;
 
   return (
-    <form className="flex flex-col gap-4 p-5" onSubmit={submit}>
+    <form id={formId} className="flex flex-col gap-4 p-5" onSubmit={submit}>
       <p className="text-sm text-muted">{t("calendars.subscribe.intro")}</p>
       {offered.length > 0 && (
         <Field label={t("calendars.subscribe.catalog")}>
@@ -309,16 +321,23 @@ function SubscribeDialog({ onClose }: { onClose: () => void }) {
       {subscribe.isError && <p className="text-[13px] text-danger-ink">{errorText(subscribe.error)}</p>}
       {result &&
         ("total" in result.report ? <ReportView report={result.report} /> : <MirrorView report={result.report} />)}
-      <div className="flex justify-end gap-2">
+      <DialogFooter slot={footerSlot}>
         <Button variant="ghost" onClick={onClose}>
           {result ? t("common.close") : t("common.cancel")}
         </Button>
         {!result && (
-          <Button variant="primary" type="submit" icon={ICONS.feed} busy={subscribe.isPending} disabled={!url.trim()}>
+          <Button
+            variant="primary"
+            type="submit"
+            form={formId}
+            icon={ICONS.feed}
+            busy={subscribe.isPending}
+            disabled={!url.trim()}
+          >
             {once ? t("calendars.import.run") : t("calendars.subscribe.run")}
           </Button>
         )}
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -335,8 +354,9 @@ function hintFor(address: string): string | null {
   return null;
 }
 
-function RemoteDialog({ view, onClose }: { view: CalendarsView; onClose: () => void }) {
+function RemoteDialog({ view, onClose, footerSlot }: Props & { view: CalendarsView }) {
   const { t } = useT();
+  const formId = useId();
   const errorText = useErrorText();
   const queryClient = useQueryClient();
   const [address, setAddress] = useState("");
@@ -375,7 +395,7 @@ function RemoteDialog({ view, onClose }: { view: CalendarsView; onClose: () => v
   };
 
   return (
-    <form className="flex flex-col gap-4 p-5" onSubmit={submit} autoComplete="off">
+    <form id={formId} className="flex flex-col gap-4 p-5" onSubmit={submit} autoComplete="off">
       <p className="text-sm text-muted">{t("calendars.remote.intro")}</p>
       <Field label={t("calendars.remote.address")}>
         {(id) => (
@@ -459,7 +479,7 @@ function RemoteDialog({ view, onClose }: { view: CalendarsView; onClose: () => v
           ))}
         </div>
       )}
-      <div className="flex justify-end gap-2">
+      <DialogFooter slot={footerSlot}>
         <Button variant="ghost" onClick={close}>
           {move.data ? t("common.close") : t("common.cancel")}
         </Button>
@@ -467,6 +487,7 @@ function RemoteDialog({ view, onClose }: { view: CalendarsView; onClose: () => v
           <Button
             variant="primary"
             type="submit"
+            form={formId}
             icon={CloudDownload}
             busy={move.isPending}
             disabled={!address.trim() || !password || !(calendars || contacts)}
@@ -474,7 +495,7 @@ function RemoteDialog({ view, onClose }: { view: CalendarsView; onClose: () => v
             {t("calendars.remote.run")}
           </Button>
         )}
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -486,6 +507,7 @@ export function ImportCard({ view }: { view: CalendarsView }) {
   const { t } = useT();
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
+  const { footer, slot } = useDialogFooter();
   return (
     <Card title={t("calendars.import.title")} className="lg:col-span-2">
       <div className="flex flex-col gap-3">
@@ -504,14 +526,14 @@ export function ImportCard({ view }: { view: CalendarsView }) {
           </Button>
         </div>
       </div>
-      <Dialog open={open === "file"} onClose={close} title={t("calendars.import.fileTitle")}>
-        {open === "file" && <FileImportDialog view={view} onClose={close} />}
+      <Dialog open={open === "file"} onClose={close} footer={footer} title={t("calendars.import.fileTitle")}>
+        {open === "file" && <FileImportDialog view={view} onClose={close} footerSlot={slot} />}
       </Dialog>
-      <Dialog open={open === "subscribe"} onClose={close} title={t("calendars.subscribe.title")}>
-        {open === "subscribe" && <SubscribeDialog onClose={close} />}
+      <Dialog open={open === "subscribe"} onClose={close} footer={footer} title={t("calendars.subscribe.title")}>
+        {open === "subscribe" && <SubscribeDialog onClose={close} footerSlot={slot} />}
       </Dialog>
-      <Dialog open={open === "remote"} onClose={close} title={t("calendars.remote.title")}>
-        {open === "remote" && <RemoteDialog view={view} onClose={close} />}
+      <Dialog open={open === "remote"} onClose={close} footer={footer} title={t("calendars.remote.title")}>
+        {open === "remote" && <RemoteDialog view={view} onClose={close} footerSlot={slot} />}
       </Dialog>
     </Card>
   );

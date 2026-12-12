@@ -1,7 +1,7 @@
 import { Button, Field, Segmented, Select, TextInput, ICONS, Icon, Dialog } from "@uwusuite/design";
 import { useMutation } from "@tanstack/react-query";
 import { UserRound } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useT } from "@/i18n";
 import { api, type NewRule, type Rule, type RuleChange, type SenderKind } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -96,14 +96,29 @@ export function RuleDialog({
     save.mutate();
   };
   const guessed = value.trim() ? guessSenderKind(value) : null;
+  const formId = useId();
 
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title={editing ? t("spam.rules.dialog.editTitle") : t("spam.rules.dialog.newTitle")}
+      footer={
+        <>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            busy={save.isPending}
+            disabled={!value.trim() || pointsInvalid}
+          >
+            {editing ? t("common.save") : t("spam.rules.dialog.add")}
+          </Button>
+        </>
+      }
     >
-      <form className="flex flex-col gap-4 px-6 pt-2 pb-6" onSubmit={submit}>
+      <form id={formId} className="flex flex-col gap-4 px-6 pt-2 pb-6" onSubmit={submit}>
         {!editing && (
           <Segmented<"sender" | "word">
             label={t("spam.rules.dialog.type")}
@@ -254,12 +269,6 @@ export function RuleDialog({
             {errorText(save.error)}
           </p>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button onClick={onClose}>{t("common.cancel")}</Button>
-          <Button type="submit" variant="primary" busy={save.isPending} disabled={!value.trim() || pointsInvalid}>
-            {editing ? t("common.save") : t("spam.rules.dialog.add")}
-          </Button>
-        </div>
       </form>
     </Dialog>
   );

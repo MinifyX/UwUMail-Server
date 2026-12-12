@@ -1,7 +1,8 @@
 import { Button, IconButton, Field, Select, TextInput, Toggle, Pill, ICONS, Dialog } from "@uwusuite/design";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { NyuScene } from "@/components/nyu/scenes";
 import { ConfirmDiscardDialog } from "@/components/ui/ConfirmDiscardDialog";
+import { DialogFooter, useDialogFooter } from "@/components/ui/DialogFooter";
 import { useT } from "@/i18n";
 import { absoluteUrl, type PasswordLinkCreated } from "@/lib/api";
 import { SecretBox } from "@/features/security/SecurityBits";
@@ -63,6 +64,7 @@ export function LinkBox({ link }: { link: PasswordLinkCreated }) {
 export function CreatePersonDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [dirty, setDirty] = useState(false);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const { footer, slot } = useDialogFooter();
 
   const requestClose = () => {
     if (dirty) setConfirmingDiscard(true);
@@ -72,8 +74,8 @@ export function CreatePersonDialog({ open, onClose }: { open: boolean; onClose: 
   // The dialog only renders its content while open, so every opening starts with an empty form.
   return (
     <>
-      <Dialog open={open} onClose={requestClose} width="sm" labelledBy="create-person-title">
-        <CreatePerson onClose={onClose} onCancel={requestClose} onDirtyChange={setDirty} />
+      <Dialog open={open} onClose={requestClose} width="sm" labelledBy="create-person-title" footer={footer}>
+        <CreatePerson onClose={onClose} onCancel={requestClose} onDirtyChange={setDirty} footerSlot={slot} />
       </Dialog>
       <ConfirmDiscardDialog
         open={confirmingDiscard}
@@ -91,12 +93,15 @@ function CreatePerson({
   onClose,
   onCancel,
   onDirtyChange,
+  footerSlot,
 }: {
   onClose: () => void;
   onCancel: () => void;
   onDirtyChange: (dirty: boolean) => void;
+  footerSlot: HTMLElement | null;
 }) {
   const { t } = useT();
+  const formId = useId();
   const domains = useMailDomains();
   const create = useCreatePerson();
   const errorText = useErrorText();
@@ -166,12 +171,12 @@ function CreatePerson({
           <div className="w-full text-left">
             <SecretBox login={created.person.login} secret={created.access.secret} />
           </div>
-          <div className="mt-2 flex w-full justify-end gap-2">
+          <DialogFooter slot={footerSlot}>
             <Button onClick={openCreated}>{t("people.invite.open")}</Button>
             <Button variant="primary" onClick={onClose}>
               {t("common.done")}
             </Button>
-          </div>
+          </DialogFooter>
         </div>
       ) : created?.link ? (
         <div className="flex flex-col items-center gap-3 px-6 pt-6 pb-6 text-center">
@@ -183,15 +188,15 @@ function CreatePerson({
           <div className="w-full text-left">
             <LinkBox link={created.link} />
           </div>
-          <div className="mt-2 flex w-full justify-end gap-2">
+          <DialogFooter slot={footerSlot}>
             <Button onClick={openCreated}>{t("people.invite.open")}</Button>
             <Button variant="primary" onClick={onClose}>
               {t("common.done")}
             </Button>
-          </div>
+          </DialogFooter>
         </div>
       ) : (
-        <form className="flex flex-col gap-4 px-6 pt-5 pb-6" onSubmit={submit}>
+        <form id={formId} className="flex flex-col gap-4 px-6 pt-5 pb-6" onSubmit={submit}>
           <header className="flex items-center justify-between gap-4">
             <h2 id="create-person-title" className="text-lg font-bold">
               {t("people.create.title")}
@@ -309,12 +314,12 @@ function CreatePerson({
               {errorText(create.error)}
             </p>
           )}
-          <div className="mt-1 flex justify-end gap-2">
+          <DialogFooter slot={footerSlot}>
             <Button onClick={onCancel}>{t("common.cancel")}</Button>
-            <Button type="submit" variant="primary" busy={create.isPending} disabled={!chosenDomain}>
+            <Button type="submit" form={formId} variant="primary" busy={create.isPending} disabled={!chosenDomain}>
               {t("people.create.submit")}
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       )}
     </>

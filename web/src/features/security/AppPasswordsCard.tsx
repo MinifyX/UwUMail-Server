@@ -1,8 +1,9 @@
 import { Button, Field, Select, TextInput, Toggle, Card, ICONS, Icon, Dialog } from "@uwusuite/design";
 import { KeySquare } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { ConfirmCloseSecretDialog } from "@/components/ui/ConfirmCloseSecretDialog";
 import { ConfirmDiscardDialog } from "@/components/ui/ConfirmDiscardDialog";
+import { DialogFooter, useDialogFooter } from "@/components/ui/DialogFooter";
 import { useT } from "@/i18n";
 import { api, type AppPasswordInfo, type AppScope, type SecurityView, type Session } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -27,13 +28,16 @@ function CreateForm({
   onCreated,
   onDirtyChange,
   usable,
+  footerSlot,
 }: {
   confirmed: Confirmed;
   onCreated: (created: Created) => void;
   onDirtyChange: (dirty: boolean) => void;
   usable: AppScope[];
+  footerSlot: HTMLElement | null;
 }) {
   const { t } = useT();
+  const formId = useId();
   const errorText = useErrorText();
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<AppScope[]>(() => usable.filter((scope) => scope !== "dav"));
@@ -62,7 +66,7 @@ function CreateForm({
   const failed = create.isError && !(create.error instanceof Cancelled);
 
   return (
-    <form className="flex flex-col gap-4 px-6 pt-1 pb-6" onSubmit={submit}>
+    <form id={formId} className="flex flex-col gap-4 px-6 pt-1 pb-6" onSubmit={submit}>
       <Field label={t("security.appPasswords.name")} hint={t("security.appPasswords.nameHint")}>
         {(id) => (
           <TextInput
@@ -118,11 +122,17 @@ function CreateForm({
           {errorText(create.error)}
         </p>
       )}
-      <div className="flex justify-end">
-        <Button type="submit" variant="primary" busy={create.isPending} disabled={scopes.length === 0 || !name.trim()}>
+      <DialogFooter slot={footerSlot}>
+        <Button
+          type="submit"
+          form={formId}
+          variant="primary"
+          busy={create.isPending}
+          disabled={scopes.length === 0 || !name.trim()}
+        >
           {t("security.appPasswords.create")}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -207,6 +217,7 @@ export function AppPasswordsCard({
   const [dirty, setDirty] = useState(false);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [confirmingSecret, setConfirmingSecret] = useState(false);
+  const { footer, slot } = useDialogFooter();
 
   const closeCreate = () => {
     setCreating(false);
@@ -270,6 +281,7 @@ export function AppPasswordsCard({
         open={creating || created !== null}
         onClose={requestCloseCreate}
         title={created ? t("security.appPasswords.createdTitle") : t("security.appPasswords.newTitle")}
+        footer={created ? undefined : footer}
       >
         {created ? (
           <CreatedView created={created} login={session.account.login} onClose={closeCreate} />
@@ -279,6 +291,7 @@ export function AppPasswordsCard({
               confirmed={confirmed}
               usable={security.appPasswordScopes}
               onDirtyChange={setDirty}
+              footerSlot={slot}
               onCreated={(result) => {
                 setCreated(result);
                 setCreating(false);
