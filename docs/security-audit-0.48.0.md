@@ -13,7 +13,13 @@ first; its section below is kept as a second look at that code:
 - Merge of PR #109 (portal information architecture): link and text changes in
   `crates/uwumail-web` (`alerts.rs`, `alert_texts.rs`, `health.rs`, `routes/*`, `vpn.rs`),
   `crates/uwumail-gateway` (pairing hint), and `web/src` (new pages `DeliveryPage`,
-  `ServerSecurityPage`, `MaintenancePage`, redirect table `app/moved.ts`, routing in `App.tsx`).
+  `ServerSecurityPage`, `MaintenancePage`, redirect table `app/moved.ts`, routing in `App.tsx`);
+- PR #114 (phased updates, merged right before the release, so part of 0.48.0), scope
+  `git diff e028c869~1 78196be7`: `deploy/host/helper` and `deploy/gateway/hardening/helper`
+  (`apt_plan`, `phased_packages`, `count_updates`, report JSON and login banner),
+  `phasedUpdates` in `HostMachine` (`uwumail-web/src/host.rs`), `GatewaySystem`
+  (`uwumail-web/src/gateway.rs`) and the tunnel's `System` (`uwumail-tunnel/src/proto.rs`),
+  `machine_view` in `uwumail-server/src/gateway.rs`, and `UpdatesPage.tsx` in the portal.
 
 Done with Claude, not an independent firm; an honest sweep, not a certificate. Code review only;
 nothing was built or run for this pass. The DMARC behaviour was read in `mail-auth` 0.13.2
@@ -23,7 +29,7 @@ nothing was built or run for this pass. The DMARC behaviour was read in `mail-au
 
 | Severity | Found | Fixed | Open |
 | --- | --- | --- | --- |
-| Low | 1 (AF-1) | 1 | 0 |
+| Low | 2 (AF-1, PU-1) | 2 | 0 |
 | Informational | 2 (AF-2, AF-3) | 2 | 0 |
 
 Nothing High or Medium. The change narrows autofill: before, `autofill = dmarc_passed || dkim_aligned`,
@@ -108,9 +114,48 @@ consulted after the admin check, with paths that start with `/admin`, so no prot
 object literal can match; all targets are constants from the page path tables. `AdminSettingsPage`
 now receives the session for the moved gateway/network section, as `MailFlowPage` did before.
 
+## Phased updates (PR #114)
+
+The helpers run as root and now parse `apt-get -s dist-upgrade` (forced to `LC_ALL=C`): the
+indented lines after a header ending in `due to phasing:` become package names, split on
+whitespace, kept only if they match `^[a-z0-9][a-z0-9.+:-]{0,99}$`, and cut to 100 lines. They
+reach JSON only through `jq --arg` and `split(" ")`, never through the shell or string-built JSON.
+
+### PU-1: package names from the gateway reached the portal unchecked
+
+| Field | Content |
+| --- | --- |
+| ID | PU-1 |
+| Severity | Low |
+| Component | `crates/uwumail-server/src/gateway.rs` `machine_view` (`phased_updates`) |
+| Attacker & preconditions | Whoever controls the paired gateway VPS (the gateway process can rewrite `machine.json`, and the tunnel peer is not trusted for content). |
+| Cause | The first commit (`e028c869`) passed the gateway's `phasedUpdates` list into the portal view as it came: any strings, any number, up to the 64 KiB tunnel message. The helper's filter only holds on a gateway that is not compromised. |
+| Impact | No script execution: React renders the list as text (i18next `escapeValue: false` is safe there) and the page shows at most 8 names. A compromised gateway could put arbitrary, misleading text (fake instructions, look-alike links as text, control or bidi characters) into an admin page that otherwise only shows facts. |
+| Recommended fix | Filter on the server with the helper's own rule and cap the list: keep only names matching the package-name pattern, at most 100. |
+| Status | fixed (commit `78196be7`, in the same PR: `is_package_name` plus `take(100)`, unit test with an escape sequence and an over-long name) |
+
+Also checked, no findings:
+
+- **Shell:** both helpers use `set -uo pipefail` without `-e`, so `grep -c` exiting 1 on zero
+  updates does not abort; counts are checked with `^[0-9]+$` before `--argjson`, and the security
+  count is capped at the total. `apt-check` output is reduced to digits by `sed`.
+- **Login banner (gateway):** `cmd_report` prints only the *number* of phased packages, through
+  `count` (1–6 digits or 0), and checks `type == "array"` first; no name from the gateway-writable
+  `machine.json` reaches the terminal.
+- **Host report:** `HostMachine.phased_updates` comes from the root helper via the bridge file,
+  same trust as the other fields there; rendered as React text, so no further filter is needed.
+- **Deserialising:** `System` and `HostMachine` carry `#[serde(default)]`, so an old gateway or
+  helper without the field gives an empty list; a wrong type fails the whole report like any other
+  field did before (logged, no panic). The tunnel message cap (64 KiB) bounds the list before the
+  server filters it.
+- **Portal:** `UpdatesPage.tsx` shows the first 8 names joined as text plus a count; no `href`, no
+  HTML. `HELPER_VERSION` is 8 in both `host.rs` and `web/src/features/admin/host.tsx`.
+- **Counting:** phased packages are no longer counted as waiting; Ubuntu does not phase the security
+  pocket, so no security update is hidden by this.
+
 ## Fixes
 
-All three were fixed in the same branch before the release, as recommended:
+All four were fixed before the release, as recommended:
 
 - **AF-1:** with a DMARC record the re-scan counts only a passing signature of the From domain
   itself (`rescan.rs`); re-scan test with a subdomain signer (`mail.example.com`, no autofill) and
@@ -118,5 +163,7 @@ All three were fixed in the same branch before the release, as recommended:
 - **AF-2:** the record branch in `checks.rs` also requires the PSL alignment `dkim_aligned(...)`.
 - **AF-3:** a DMARC lookup that ends in `TempError`/`PermError` is no longer "no record" in
   `checks.rs`; neither alignment counts then.
+- **PU-1:** `machine_view` keeps only gateway-reported names that match the helper's package-name
+  pattern, at most 100 (`is_package_name`, test `only_package_names_reach_the_portal`).
 
 Tested: `cargo test --workspace --locked`, clippy, fmt.

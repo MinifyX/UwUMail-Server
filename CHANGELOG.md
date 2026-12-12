@@ -11,6 +11,10 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   autofill codes (docs/verification-codes.md).
 - Webmail 0.42.0: a code read from the text of DKIM-signed mail shows as an autofill code, without
   the warning.
+- Updates: packages Ubuntu holds back as a phased update no longer count as open updates; the
+  count follows the plan `apt-get dist-upgrade` really runs, and the Updates page lists them as
+  "held back by Ubuntu, comes on its own" for this machine and the gateway's VPS. Needs helper 8
+  (offered on the Updates page) and, for the VPS, gateway 0.48.0.
 - Security review of the new code: docs/security-audit-0.48.0.md.
 
 ## 0.47.1
