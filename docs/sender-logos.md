@@ -28,7 +28,8 @@ Anything else, and any mail not stored by this server's SMTP (IMAP `APPEND`, imp
 company logo. A mail that allows neither asks nobody outside.
 
 - **Shop mail through a sending service** (`pictureAddress`, an address of the mail's Reply-To):
-  the shop's logo shows only when the service's own DKIM signature held for its From domain.
+  the shop's website icon shows only when the service's own DKIM signature held for its From
+  domain; never its BIMI logo, since the service's signature doesn't vouch for the brand.
 - **Logos never come from the mail itself**: no embedded pictures, no `cid:`, no remote images.
 - Without `message`, `pictureUrl` answers as before (composer, contacts, "take the company logo"):
   there is no mail there whose From could be forged.

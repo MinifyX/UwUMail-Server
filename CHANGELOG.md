@@ -12,7 +12,8 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   (`p=quarantine`/`reject`, `pct=100`) and are cleaned to SVG Tiny PS like our own; SVG website icons
   likewise. A start page or `/favicon.ico` that redirects to another domain gives no icon.
   "No logo" is now kept a day instead of a week; the answer carries `X-Picture-Source`
-  (`bimi`/`website`). See docs/sender-logos.md.
+  (`bimi`/`website`). A shop's address in Reply-To of a sending service's mail gets the website
+  icon at most, never the BIMI logo (security-audit-0.51.0 SL-1). See docs/sender-logos.md.
 - The server's own notices no longer carry the mark when the text inside comes from outside: a
   bounce for a forwarded mail (SRS) and a reminder for someone else's invitation are delivered as
   plain mail, and the remote server's reply in a bounce is cut at 300 characters
