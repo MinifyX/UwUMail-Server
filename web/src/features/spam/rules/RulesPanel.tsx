@@ -708,19 +708,23 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                   ))}
                 </Select>
               </label>
-              <IconButton
-                icon={ICONS.previous}
-                label={t("spam.rules.previous")}
-                disabled={filters.page === 0}
-                onClick={() => update({ page: filters.page - 1 }, true)}
-              />
-              <span className="whitespace-nowrap tabular-nums">{t("spam.rules.pageOf", { page: filters.page + 1, pages })}</span>
-              <IconButton
-                icon={ICONS.next}
-                label={t("spam.rules.next")}
-                disabled={filters.page + 1 >= pages}
-                onClick={() => update({ page: filters.page + 1 }, true)}
-              />
+              <div className="flex items-center gap-2">
+                <IconButton
+                  icon={ICONS.previous}
+                  label={t("spam.rules.previous")}
+                  disabled={filters.page === 0}
+                  onClick={() => update({ page: filters.page - 1 }, true)}
+                />
+                <span className="whitespace-nowrap tabular-nums">
+                  {t("spam.rules.pageOf", { page: filters.page + 1, pages })}
+                </span>
+                <IconButton
+                  icon={ICONS.next}
+                  label={t("spam.rules.next")}
+                  disabled={filters.page + 1 >= pages}
+                  onClick={() => update({ page: filters.page + 1 }, true)}
+                />
+              </div>
             </div>
           </div>
         )}
