@@ -101,6 +101,7 @@ export function CodesPage() {
                   disabled={settings.saving}
                   value={settings.cleanup}
                   onChange={(cleanup) => settings.set({ cleanup })}
+                  className="w-full max-sm:flex-wrap max-sm:rounded-[20px] max-sm:[&>button]:px-2"
                   options={CODE_CLEANUPS.map((value) => ({ value, label: t(`codes.cleanup.options.${value}`) }))}
                 />
               )}

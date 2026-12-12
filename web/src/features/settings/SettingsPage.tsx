@@ -130,10 +130,17 @@ export function ChoiceField<T extends string>({
   const value = String(form.value(settingKey) ?? "") as T;
   // The package row brings a hairline and padding; here the column gap spaces the rows.
   return (
-    <SettingRow className="border-b-0 pt-0 pb-0" label={label} description={locked ? <LockedHint /> : hint}>
+    <SettingRow
+      className="border-b-0 pt-0 pb-0"
+      stack={segmented}
+      label={label}
+      description={locked ? <LockedHint /> : hint}
+    >
       {({ id, describedBy }) =>
         segmented && !locked ? (
           <Segmented<T>
+            // Long labels in some languages: whole choices wrap onto a second row on a phone.
+            className="w-full max-sm:flex-wrap max-sm:rounded-[20px] sm:w-auto"
             label={label}
             describedBy={describedBy}
             value={value}
