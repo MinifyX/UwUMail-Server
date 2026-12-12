@@ -60,3 +60,12 @@ export function formatPeriod(period: string, range: StatsRange, language: string
       : { month: long ? "long" : "short", year: long ? "numeric" : "2-digit", timeZone: "UTC" };
   return new Intl.DateTimeFormat(language, options).format(date);
 }
+
+/**
+ * Whether bar `index` of `count` gets an axis label: every `every`-th one, and always the last,
+ * whose label then pushes out the regular one too close before it.
+ */
+export function labelled(index: number, count: number, every: number): boolean {
+  if (index === count - 1) return true;
+  return index % every === 0 && count - 1 - index >= every;
+}

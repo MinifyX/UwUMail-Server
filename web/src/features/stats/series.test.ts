@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StatsView } from "@/lib/api";
-import { formatPeriod, niceBytesMax, niceMax, REFUSED_KEYS, series, total } from "./series";
+import { formatPeriod, labelled, niceBytesMax, niceMax, REFUSED_KEYS, series, total } from "./series";
 
 const view: StatsView = {
   range: "days",
@@ -36,5 +36,17 @@ describe("statistics", () => {
   it("names days and months in the viewer's language", () => {
     expect(formatPeriod("2026-09-27", "days", "en")).toBe("Sep 27");
     expect(formatPeriod("2026-09", "months", "de")).toBe("Sept. 26");
+  });
+});
+
+describe("labelled", () => {
+  const shown = (count: number, every: number) =>
+    Array.from({ length: count }, (_, index) => index).filter((index) => labelled(index, count, every));
+
+  it("keeps a full gap before the last label", () => {
+    // 30 days at 390 px (every 6) and at 1440 px (every 2): the regular label next to the last goes.
+    expect(shown(30, 6)).toEqual([0, 6, 12, 18, 29]);
+    expect(shown(30, 2)).toEqual([0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 29]);
+    expect(shown(31, 6)).toEqual([0, 6, 12, 18, 24, 30]);
   });
 });
