@@ -377,7 +377,12 @@ done
   export UWUMAIL_GATEWAY_STATE="$work/phased-gw" UWUMAIL_GATEWAY_PRIVATE="$work/phased-gwp"
   . "$deploy/gateway/hardening/helper"
   jq -n '{writtenAt: 1, system: {name: "Ubuntu 26.04 LTS", updates: 0, securityUpdates: 0, phasedUpdates: ["gpgv", "gpg"]}}' >"$report_file"
-  held_back_reported() { cmd_report | grep -q '2 more Ubuntu holds back for now (phased update)' && cmd_report | grep -q 'Everything is up to date.'; }
+  # Read once: grep -q leaving early would kill cmd_report by SIGPIPE under pipefail.
+  held_back_reported() {
+    local out
+    out=$(cmd_report)
+    grep -q '2 more Ubuntu holds back for now (phased update)' <<<"$out" && grep -q 'Everything is up to date.' <<<"$out"
+  }
   check "gateway: the report names held-back updates and still says up to date" held_back_reported
   exit "$failed"
 ) || failed=1

@@ -244,7 +244,7 @@ apt_plan() {
 # arrive on their own once the rollout reaches this machine.
 phased_packages() {
   awk '/due to phasing:$/ { on = 1; next } on && /^ / { for (i = 1; i <= NF; i++) print $i; next } { on = 0 }' |
-    grep -E '^[a-z0-9][a-z0-9.+:-]{0,99}$' | head -n 500
+    grep -E '^[a-z0-9][a-z0-9.+:-]{0,99}$' | head -n 100
 }
 
 # How many updates wait and how many of those are security updates, from a plan on stdin. Held-back
@@ -673,7 +673,7 @@ cmd_report() {
   name=$(jq -r '.system.name // "Linux"' "$report_file" 2>/dev/null | shown)
   updates=$(jq -r '.system.updates // 0' "$report_file" 2>/dev/null | count)
   security=$(jq -r '.system.securityUpdates // 0' "$report_file" 2>/dev/null | count)
-  phased=$(jq -r '.system.phasedUpdates // [] | length' "$report_file" 2>/dev/null | count)
+  phased=$(jq -r '.system.phasedUpdates | if type == "array" then length else 0 end' "$report_file" 2>/dev/null | count)
   reboot=$(jq -r '.system.rebootRequired // false' "$report_file" 2>/dev/null)
   automatic=$(jq -r '.system.automaticSecurity // false' "$report_file" 2>/dev/null)
   release=$(jq -r '.system.newRelease // ""' "$report_file" 2>/dev/null | shown)

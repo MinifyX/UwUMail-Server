@@ -104,6 +104,13 @@ impl Connector for ThroughGateway {
     }
 }
 
+/// A Debian package name as the helper writes one (`^[a-z0-9][a-z0-9.+:-]{0,99}$`), arch suffix allowed.
+fn is_package_name(name: &str) -> bool {
+    name.len() <= 100
+        && name.bytes().next().is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".+:-".contains(&b))
+}
+
 /// What the gateway said about its machine, in the portal's own words. The portal has no idea a
 /// tunnel is involved, so the shapes are kept apart and translated here.
 fn machine_view(status: uwumail_tunnel::proto::GatewayStatus) -> uwumail_web::gateway::GatewayMachine {
@@ -114,7 +121,8 @@ fn machine_view(status: uwumail_tunnel::proto::GatewayStatus) -> uwumail_web::ga
             name: system.name,
             updates: system.updates,
             security_updates: system.security_updates,
-            phased_updates: system.phased_updates,
+            // Only names the helper would have written: the gateway is not trusted to filter (PU-1).
+            phased_updates: system.phased_updates.into_iter().filter(|name| is_package_name(name)).take(100).collect(),
             reboot_required: system.reboot_required,
             automatic_security: system.automatic_security,
             new_release: system.new_release,
@@ -488,6 +496,16 @@ async fn save(store: &Store, pairing: &StoredPairing) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_package_names_reach_the_portal() {
+        assert!(super::is_package_name("gnupg-l10n"));
+        assert!(super::is_package_name("libc6:amd64"));
+        assert!(!super::is_package_name(""));
+        assert!(!super::is_package_name("-x"));
+        assert!(!super::is_package_name("gpg\u{1b}[2J"));
+        assert!(!super::is_package_name(&"a".repeat(101)));
+    }
+
     use super::*;
 
     fn code(gateway: &Identity, token: &Token) -> String {

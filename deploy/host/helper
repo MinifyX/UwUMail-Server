@@ -135,7 +135,7 @@ apt_plan() {
 # arrive on their own once the rollout reaches this machine.
 phased_packages() {
   awk '/due to phasing:$/ { on = 1; next } on && /^ / { for (i = 1; i <= NF; i++) print $i; next } { on = 0 }' |
-    grep -E '^[a-z0-9][a-z0-9.+:-]{0,99}$' | head -n 500
+    grep -E '^[a-z0-9][a-z0-9.+:-]{0,99}$' | head -n 100
 }
 
 # How many packages wait and how many of those are security updates, from a plan on stdin. Held-back
