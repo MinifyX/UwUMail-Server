@@ -2,7 +2,7 @@ import { Button, ICONS, Icon as SuiteIcon, cx } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleX, RotateCw } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { NyuMood } from "@uwusuite/design";
+import type { NyuPose } from "@uwusuite/design";
 import { useT } from "@/i18n";
 import { api, type Health, type HealthArea, type HealthFinding, type HealthLevel } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -10,11 +10,11 @@ import { formatBytes, formatDate, formatDuration, formatRelative } from "@/lib/f
 import { Link } from "@/lib/router";
 import { toast } from "@/state/toasts";
 
-export const LEVELS: Record<HealthLevel, { icon: LucideIcon; tint: string; dot: string; mood: NyuMood }> = {
-  ok: { icon: ICONS.success, tint: "bg-success-tint text-success-ink", dot: "bg-success", mood: "happy" },
-  unknown: { icon: ICONS.help, tint: "bg-elevated text-muted", dot: "bg-faint", mood: "puzzled" },
-  warning: { icon: ICONS.warning, tint: "bg-warning-tint text-warning-ink", dot: "bg-warning", mood: "puzzled" },
-  problem: { icon: CircleX, tint: "bg-danger-tint text-danger-ink", dot: "bg-danger", mood: "sad" },
+export const LEVELS: Record<HealthLevel, { icon: LucideIcon; tint: string; dot: string; pose: NyuPose | null }> = {
+  ok: { icon: ICONS.success, tint: "bg-success-tint text-success-ink", dot: "bg-success", pose: "froh" },
+  unknown: { icon: ICONS.help, tint: "bg-elevated text-muted", dot: "bg-faint", pose: "guckt" },
+  warning: { icon: ICONS.warning, tint: "bg-warning-tint text-warning-ink", dot: "bg-warning", pose: "guckt" },
+  problem: { icon: CircleX, tint: "bg-danger-tint text-danger-ink", dot: "bg-danger", pose: null },
 };
 
 export function useFindingText() {

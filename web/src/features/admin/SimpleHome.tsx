@@ -1,8 +1,7 @@
-import { Button, ICONS, Icon as SuiteIcon, cx } from "@uwusuite/design";
+import { Button, ICONS, Icon as SuiteIcon, Nyu, cx } from "@uwusuite/design";
 import { RotateCw } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Nyu } from "@/components/nyu/Nyu";
 import { useT } from "@/i18n";
 import { api, type Health, type HealthLevel } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -124,10 +123,8 @@ export function SimpleHome() {
             {check.isPending ? t("health.checking") : t("health.checkNow")}
           </Button>
         </div>
-        {mascot && (
-          <svg viewBox="60 100 392 330" className="nyu-host nyu-blink hidden h-auto w-36 shrink-0 md:block" aria-hidden>
-            <Nyu mood={LEVELS[level].mood} />
-          </svg>
+        {mascot && LEVELS[level].pose && (
+          <Nyu pose={LEVELS[level].pose} className="hidden h-36 w-auto shrink-0 md:block" />
         )}
       </section>
 

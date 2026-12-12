@@ -1,6 +1,5 @@
 import { ICONS, Icon, cx } from "@uwusuite/design";
-import type { NyuMood } from "@uwusuite/design";
-import { Nyu } from "@/components/nyu/Nyu";
+import { nyuSvg, type NyuMood } from "@uwusuite/design/nyu-svg";
 import { DEFAULT_BRAND, useBrand } from "@/state/brand";
 
 interface LogoSymbolProps {
@@ -14,7 +13,7 @@ interface LogoSymbolProps {
 }
 
 /**
- * The server's symbol: the uploaded logo, or Nyu, the envelope cat, without the app icon's tile.
+ * The server's symbol: the uploaded logo, or the app icon's envelope cat, without its tile.
  * Without logo and mascot it is a plain envelope in the accent colour.
  */
 export function LogoSymbol({ className, title, mood, hop = 0, mascot: override }: LogoSymbolProps) {
@@ -44,17 +43,16 @@ export function LogoSymbol({ className, title, mood, hop = 0, mascot: override }
       />
     );
   }
+  // The app icon's symbol, the envelope cat, from the package's catalogue (a fixed string, no user input).
   return (
-    <svg
+    <span
       key={hop}
-      viewBox="56 40 400 388"
-      className={cx("nyu-host overflow-visible", hop > 0 && "nyu-logo-hop origin-bottom", className)}
+      className={cx("inline-flex [&>svg]:h-full [&>svg]:w-auto", hop > 0 && "nyu-logo-hop origin-bottom", className)}
       role={title ? "img" : undefined}
+      aria-label={title}
       aria-hidden={!title}
-    >
-      {title && <title>{title}</title>}
-      <Nyu mood={mood} tilt={-6} />
-    </svg>
+      dangerouslySetInnerHTML={{ __html: nyuSvg({ shell: "mail", mood, label: "" }) }}
+    />
   );
 }
 
@@ -66,7 +64,7 @@ export function Wordmark({ className, hop }: { className?: string; hop?: number 
       <LogoSymbol className="h-[1.3em] w-auto max-w-[3em] shrink-0" hop={hop} />
       {name === DEFAULT_BRAND.name ? (
         <span>
-          <span className="text-pink-solid">UwU</span>Mail
+          <span className="text-brand-pink-solid">UwU</span>Mail
         </span>
       ) : (
         <span className="truncate">{name}</span>

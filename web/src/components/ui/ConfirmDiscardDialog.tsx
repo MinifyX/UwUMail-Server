@@ -17,7 +17,7 @@ export function ConfirmDiscardDialog({ open, onDiscard, onKeepEditing }: Confirm
     <Dialog open={open} onClose={onKeepEditing} width="sm" labelledBy={titleId}>
       {open && (
         <div className="flex flex-col items-center gap-3 px-6 pt-6 pb-6 text-center">
-          <NyuScene name="search" className="h-auto w-[180px]" />
+          <NyuScene name="search" className="h-36 w-auto" />
           <h2 id={titleId} className="text-section font-bold">
             {t("discardChanges.title")}
           </h2>

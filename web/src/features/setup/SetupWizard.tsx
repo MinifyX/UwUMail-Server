@@ -141,7 +141,7 @@ function Frame({
         <div key={step} className="grid animate-slide-up gap-6 md:grid-cols-[240px_minmax(0,1fr)] md:gap-10">
           {
             <div className="flex justify-center md:block">
-              <NyuScene name={SCENES[step]} className="h-auto w-[180px] md:sticky md:top-32 md:w-full" />
+              <NyuScene name={SCENES[step]} className="h-36 w-auto md:sticky md:top-32" />
             </div>
           }
           <div className="flex min-w-0 flex-col gap-5">

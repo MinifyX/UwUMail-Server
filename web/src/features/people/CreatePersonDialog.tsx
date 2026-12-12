@@ -163,7 +163,7 @@ function CreatePerson({
     <>
       {created?.access ? (
         <div className="flex flex-col items-center gap-3 px-6 pt-6 pb-6 text-center">
-          <NyuScene name="done" className="h-auto w-[180px]" />
+          <NyuScene name="done" className="h-36 w-auto" />
           <h2 id="create-person-title" className="text-lg font-bold">
             {t("people.created.title", { name: personName })}
           </h2>
@@ -180,7 +180,7 @@ function CreatePerson({
         </div>
       ) : created?.link ? (
         <div className="flex flex-col items-center gap-3 px-6 pt-6 pb-6 text-center">
-          <NyuScene name="done" className="h-auto w-[180px]" />
+          <NyuScene name="done" className="h-36 w-auto" />
           <h2 id="create-person-title" className="text-lg font-bold">
             {t("people.invite.title", { name: personName })}
           </h2>

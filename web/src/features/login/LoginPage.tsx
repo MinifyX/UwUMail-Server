@@ -81,7 +81,7 @@ export function LoginPage() {
             />
           ) : (
             <>
-              <NyuScene name="welcome" className="mx-auto h-auto w-[200px]" />
+              <NyuScene name="welcome" className="mx-auto block h-36 w-auto" />
               <h1 className="mt-1 text-center text-[20px] font-bold">{t("login.title")}</h1>
               <p className="mt-1 text-center text-[13px] text-muted">{t("login.subtitle")}</p>
               {providerError && !login.error && (
