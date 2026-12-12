@@ -1,4 +1,4 @@
-# Security audit — calling off a restart from the portal, 0.47.0
+# Security audit — calling off a restart, push previews, 0.47.0
 
 A security pass over the change that lets the portal count down and call off a restart it asked for
 (Server → Updates), on branch `feat/reboot-cancel` (PR #108), scope `git diff v0.46.0...HEAD`:
@@ -19,8 +19,8 @@ the fixes were then tested (`deploy/tests/helpers.sh`, unit and integration test
 
 | Severity | Found | Fixed | Open |
 | --- | --- | --- | --- |
-| Low | 2 (RC-1, RC-2) | 2 | 0 |
-| Informational | 3 (RC-3 to RC-5) | 3 | 0 |
+| Low | 5 (RC-1, RC-2, PP-1 to PP-3) | 2 | 3 (PP-1 to PP-3) |
+| Informational | 5 (RC-3 to RC-5, PP-4, PP-5) | 3 | 2 (PP-4, PP-5) |
 
 Nothing lets the container or the gateway write or delete outside its shared directory: `reboot.json`
 is written with `safe_write` and `mv -fT` like every other file there, and removed with `rm -f --`,
@@ -77,3 +77,22 @@ The portal hides it only while the restart is still ahead, with the same check a
 All five are fixed on the same branch before the release. Not verified live: that logind writes
 `WALL_MESSAGE=` into `/run/systemd/shutdown/scheduled` exactly as passed to `shutdown` (the case RC-1
 relies on); if it does not, calling off fails visibly instead of cancelling something else.
+
+## Push previews (PR #106)
+
+Also in this release: Web Push `EmailPreview` (`crates/uwumail-jmap/src/webpush/mod.rs`,
+`crates/uwumail-store/src/push.rs`, `docs/jmap-push.md`), scope `git diff v0.46.0 258c2409`.
+Nothing High or Medium: previews go out only to subscriptions with keys that named the type (no
+plain-text fallback), read rights of shared folders are checked live per mail, the SQL binds every
+value, logs carry no content, and the worst-case payload (~2 KB) stays under the Web Push limit.
+
+| ID | Severity | Component | Cause | Recommended fix | Status |
+| --- | --- | --- | --- | --- | --- |
+| PP-1 | Low | `flush()` with `previews()` | `EmailDelivery` is dropped for preview subscribers even when no preview came about (a database error is swallowed, or there was no preview), so the device gets nothing. | Drop `EmailDelivery` only for the pairs a preview was actually sent for. | open |
+| PP-2 | Low | `push_preview` | The query has no upper `modseq` bound, so mail arriving between the change scan and the query is previewed now and again next round (count too high). | Pass the round's `modseq` and add `c.modseq <= ?`. | open |
+| PP-3 | Low | `previews()` | Previews bypass `min_interval` and are spawned without a limit: a sender of many mails causes an urgent push every ~2 s per device, many at once in big shared mailboxes. | A semaphore as for codes, and at most one preview per subscription and `min_interval`, the rest summed in `count`. | open |
+| PP-4 | Info | `preview_json` (`clip`) | Control and bidi-override characters in name and subject reach the notification and can make it misleading. | Strip them before cutting, optionally cut on grapheme boundaries. | open |
+| PP-5 | Info | `preview_json` | The address is cut with the subject's limit (120). | Its own constant, or name the limit in the docs. | open |
+
+The open ones are left to the push-preview work; none lets the push service or another account read
+mail.
