@@ -24,7 +24,8 @@ pub const SETTINGS: &str = "urn:uwumail:jmap:settings";
 /// Sieve scripts, the mail rules delivery runs (RFC 9661, docs/sieve.md).
 pub const SIEVE: &str = "urn:ietf:params:jmap:sieve";
 /// Our own extension: what the webmail needs on top of plain JMAP, currently the cleaned HTML
-/// body of a message (`uwuSafeHtml`, `uwuHasRemoteContent`).
+/// body of a message (`uwuSafeHtml`, `uwuHasRemoteContent`) and whether this server wrote it
+/// itself (`uwuSystemNotice`).
 pub const WEBMAIL: &str = "urn:uwumail:jmap:webmail";
 /// Our own extension: a message's remote pictures, fetched by the server so the sender never sees
 /// who reads it (docs/jmap-remote.md).

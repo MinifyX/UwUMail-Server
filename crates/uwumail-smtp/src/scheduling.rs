@@ -215,7 +215,7 @@ impl Smtp {
             keywords: vec![],
             received_at: None,
         };
-        ctx.store.ingest(request).await.map(|_| ()).map_err(|err| err.to_string())
+        ctx.store.ingest_system_notice(request).await.map(|_| ()).map_err(|err| err.to_string())
     }
 
     /// Hands one message to one person: into their calendar when they are on this server and use

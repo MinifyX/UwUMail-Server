@@ -272,7 +272,7 @@ impl Web {
                 keywords: vec![],
                 received_at: None,
             };
-            if let Err(err) = self.store().ingest(request).await {
+            if let Err(err) = self.store().ingest_system_notice(request).await {
                 tracing::warn!(%err, login = %admin.login, "delivering an alert mail failed");
             }
         }

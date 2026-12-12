@@ -137,6 +137,10 @@ async fn second_factors_app_passwords_and_notices() {
         serde_json::from_value(confirmed.body["recoveryCodes"].clone()).expect("recovery codes on the first factor");
     assert_eq!(codes.len(), 10);
     assert!(inbox_subjects(&store, nyu.id).await.iter().any(|s| s == "Authenticator-App eingeschaltet"));
+    // The server's own notice, so the apps show the UwUMail icon for it.
+    let inbox = store.mailboxes(nyu.id).await.unwrap().into_iter().find(|m| m.role == Some(MailboxRole::Inbox));
+    let emails = store.emails_in_mailbox(inbox.unwrap().id, 50).await.unwrap();
+    assert!(emails.iter().all(|email| email.system_notice), "every notice here is the server's own");
 
     // The main password no longer works in mail apps; an app password does.
     let denied = store.authenticate_mail("nyu@example.org", PASSWORD, AppScope::Smtp, "smtp", "192.0.2.1").await;

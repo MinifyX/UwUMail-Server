@@ -75,7 +75,7 @@ async fn notify(ctx: &Context, return_path: &str, original: &[u8], failed: &[Fai
     let result = match local_account {
         Some(account_id) => ctx
             .store
-            .ingest(IngestRequest {
+            .ingest_system_notice(IngestRequest {
                 account_id,
                 raw,
                 mailboxes: vec![MailboxTarget::Role(MailboxRole::Inbox)],

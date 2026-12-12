@@ -593,7 +593,7 @@ async fn deliver_notice(web: &Web, account: &Account, brand: &str, name: &str, s
         keywords: vec![],
         received_at: None,
     };
-    if let Err(err) = web.store().ingest(request).await {
+    if let Err(err) = web.store().ingest_system_notice(request).await {
         tracing::warn!(%err, login = %account.login, "delivering a security notice failed");
     }
 }
