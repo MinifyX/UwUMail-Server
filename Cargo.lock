@@ -4933,6 +4933,7 @@ dependencies = [
  "uwumail-smtp",
  "uwumail-store",
  "uwumail-tnef",
+ "zip 9.5.1",
 ]
 
 [[package]]
