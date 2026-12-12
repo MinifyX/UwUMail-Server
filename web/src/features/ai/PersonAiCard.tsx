@@ -81,7 +81,7 @@ export function PersonAiCard({ person }: { person: Person }) {
                         {t("ai.connections.clientName", { name: connection.clientName })}
                       </span>
                     )}
-                    <span className="block text-[12px] text-faint">
+                    <span className="block text-[12px] text-muted">
                       {t("ai.connections.created", { date: formatDate(connection.createdAt, language) })}
                       {" · "}
                       {connection.lastUsedAt

@@ -971,7 +971,7 @@ function SnapshotsCard({ view }: { view: BackupsView }) {
                     uploaded: formatBytes(snapshot.uploaded, i18n.language),
                   })}
                 </span>
-                <code className="min-w-0 flex-1 font-mono text-[11px] text-faint">{snapshot.name}</code>
+                <code className="min-w-0 flex-1 font-mono text-[11px] text-muted">{snapshot.name}</code>
                 {view.restore.available && (
                   <Button size="sm" icon={ICONS.history} disabled={busy} onClick={() => setAsking(snapshot)}>
                     {t("backups.restore.put")}

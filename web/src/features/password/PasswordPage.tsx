@@ -154,7 +154,7 @@ export function PasswordPage({ token }: { token: string }) {
         >
           {t("password.submit")}
         </Button>
-        <p className="text-center text-[12px] text-faint">
+        <p className="text-center text-[12px] text-muted">
           {t("password.validUntil", { date: formatDateTime(info.expiresAt, i18n.language) })}
         </p>
       </form>

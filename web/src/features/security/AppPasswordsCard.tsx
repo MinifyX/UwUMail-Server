@@ -186,7 +186,7 @@ export function AppPasswordRow({ appPassword, onRevoke }: { appPassword: AppPass
           )}
         </span>
         <span className="block text-[12px] text-muted">{used}</span>
-        <span className="block text-[12px] text-faint">
+        <span className="block text-[12px] text-muted">
           {t("security.appPasswords.created", { date: formatDate(appPassword.createdAt, language) })}
           {appPassword.expiresAt !== null &&
             !expired &&

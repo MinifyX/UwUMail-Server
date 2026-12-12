@@ -92,7 +92,7 @@ export function SentReports({ days }: { days: number }) {
             ))}
           </ul>
         )}
-        {quiet > 0 && <p className="mt-3 text-[12px] text-faint">{t("reports.sent.quiet", { count: quiet })}</p>}
+        {quiet > 0 && <p className="mt-3 text-[12px] text-muted">{t("reports.sent.quiet", { count: quiet })}</p>}
       </Card>
     </>
   );

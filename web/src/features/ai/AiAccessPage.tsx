@@ -172,7 +172,7 @@ function ConnectionRow({
         {shared.length > 0 && (
           <span className="text-[12px] text-muted">{t("ai.connections.sharedList", { list: shared.join(" · ") })}</span>
         )}
-        <span className="text-[12px] text-faint">
+        <span className="text-[12px] text-muted">
           {t("ai.connections.created", { date: formatDate(connection.createdAt, language) })}
           {" · "}
           {connection.lastUsedAt

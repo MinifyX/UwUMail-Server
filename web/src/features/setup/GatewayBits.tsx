@@ -227,7 +227,7 @@ export function ReachabilityChecks({ reach, explain }: { reach: Reachability; ex
         <CheckLines lines={reachabilityLines(reach)} explain={explain} />
       </div>
       {sources.length > 0 && (
-        <p className="text-[12px] text-faint">
+        <p className="text-[12px] text-muted">
           {t("setup.reach.source")}{" "}
           {[...new Map(sources.map((source) => [source.key, source])).values()].map((source, index) => (
             <span key={source.key}>

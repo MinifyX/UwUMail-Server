@@ -75,7 +75,7 @@ function AlertRow({ alert }: { alert: AdminAlert }) {
           {sentence}
         </p>
         {!resolved && hint && <p className="mt-0.5 text-[13px] text-muted">{hint}</p>}
-        <p className="mt-0.5 text-[12px] text-faint">
+        <p className="mt-0.5 text-[12px] text-muted">
           {resolved
             ? t("alerts.resolvedAt", { time: formatRelative(alert.resolvedAt ?? 0, i18n.language) })
             : t("alerts.since", { time: formatRelative(alert.firstSeen, i18n.language) })}

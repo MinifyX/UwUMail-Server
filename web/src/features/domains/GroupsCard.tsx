@@ -156,7 +156,7 @@ export function GroupsCard({ domain }: { domain: DomainDetail }) {
                       ? t("groups.noMembers")
                       : group.members.map((member) => member.name || member.login).join(", ")}
                   </span>
-                  <span className="block text-[12px] text-faint">
+                  <span className="block text-[12px] text-muted">
                     {t(`groups.who.${group.whoMaySend}`, { domain: domain.name })}
                     {group.membersMaySendAs && ` · ${t("groups.sendAsShort")}`}
                   </span>

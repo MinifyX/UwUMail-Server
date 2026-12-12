@@ -82,7 +82,7 @@ function Finding({ finding }: { finding: HealthFinding }) {
         {text(finding)}
         {detail && <span className="text-muted"> {detail}</span>}
       </p>
-      {error && <p className="mt-0.5 font-mono text-[12px] break-all text-faint">{error}</p>}
+      {error && <p className="mt-0.5 font-mono text-[12px] break-all text-muted">{error}</p>}
       {finding.link && finding.level !== "ok" && (
         <Link
           to={finding.link}

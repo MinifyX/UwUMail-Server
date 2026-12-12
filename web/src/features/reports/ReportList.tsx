@@ -9,7 +9,7 @@ import { useReportDetail, useReportList } from "./queries";
 /** A value the report did not carry, so nothing is invented for it. */
 function Said({ value }: { value: string | null }) {
   const { t } = useT();
-  return value ? <>{value}</> : <span className="text-faint">{t("reports.notSaid")}</span>;
+  return value ? <>{value}</> : <span className="text-muted">{t("reports.notSaid")}</span>;
 }
 
 function Line({ label, children }: { label: string; children: React.ReactNode }) {

@@ -34,7 +34,7 @@ export function Tag({ children, tone = "plain" }: { children: ReactNode; tone?: 
         "inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11px] font-semibold",
         tone === "pink" && "bg-pink-tint text-pink-ink",
         tone === "plain" && "border border-line text-muted",
-        tone === "muted" && "bg-canvas text-faint",
+        tone === "muted" && "bg-canvas text-muted",
       )}
     >
       {children}

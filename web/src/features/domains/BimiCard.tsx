@@ -275,7 +275,7 @@ function RecordSection({ domain, view }: { domain: string; view: BimiView }) {
               <style.icon className="size-3.5" aria-hidden />
               {t(`bimi.record.status.${published.status}`)}
             </span>
-            <span className="text-[12px] text-faint">
+            <span className="text-[12px] text-muted">
               {t("bimi.record.checkedAt", { time: formatDateTime(published.checkedAt, i18n.language) })}
             </span>
           </div>

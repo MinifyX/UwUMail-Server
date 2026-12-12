@@ -62,7 +62,7 @@ function News({ view }: { view: UpdatesView }) {
         <ul className="flex flex-col gap-1 text-[13px]">
           {info.commits.map((commit) => (
             <li key={commit.sha} className="flex gap-2">
-              <code className="font-mono text-faint">{commit.sha}</code>
+              <code className="font-mono text-muted">{commit.sha}</code>
               <span className="min-w-0 break-words">{commit.message}</span>
             </li>
           ))}

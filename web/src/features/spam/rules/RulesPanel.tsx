@@ -578,7 +578,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                         )}
                         <td className="truncate border-b border-hairline py-2 pr-3 text-[13px] whitespace-nowrap max-sm:border-0 max-sm:py-0">
                           {rule.hits === 0 ? (
-                            <span className="text-faint">{t("spam.rules.neverHit")}</span>
+                            <span className="text-muted">{t("spam.rules.neverHit")}</span>
                           ) : (
                             <span title={rule.lastHitAt ? formatDate(rule.lastHitAt, language) : undefined}>
                               <span className="font-semibold tabular-nums">{formatNumber(rule.hits, language)}×</span>
@@ -590,7 +590,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                         </td>
                         <td className="border-b border-hairline py-2 pr-3 text-[13px] whitespace-nowrap max-sm:border-0 max-sm:py-0">
                           {rule.expiresAt === null ? (
-                            <span className="text-faint">{t("spam.rules.expiry.foreverShort")}</span>
+                            <span className="text-muted">{t("spam.rules.expiry.foreverShort")}</span>
                           ) : (
                             <span
                               className={cx(

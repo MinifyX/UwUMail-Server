@@ -115,7 +115,7 @@ export function SimpleHome() {
               ? t(`adminView.sentence.${level}`, { count: needing })
               : t(`adminView.sentence.${level}`)}
           </p>
-          <p className="mt-2 text-[12px] text-faint">
+          <p className="mt-2 text-[12px] text-muted">
             {health.data?.checkedAt
               ? t("health.checkedAt", { time: formatRelative(health.data.checkedAt, i18n.language) })
               : t("health.notChecked")}
