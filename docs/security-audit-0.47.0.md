@@ -19,8 +19,8 @@ the fixes were then tested (`deploy/tests/helpers.sh`, unit and integration test
 
 | Severity | Found | Fixed | Open |
 | --- | --- | --- | --- |
-| Low | 5 (RC-1, RC-2, PP-1 to PP-3) | 2 | 3 (PP-1 to PP-3) |
-| Informational | 5 (RC-3 to RC-5, PP-4, PP-5) | 3 | 2 (PP-4, PP-5) |
+| Low | 5 (RC-1, RC-2, PP-1 to PP-3) | 5 | 0 |
+| Informational | 5 (RC-3 to RC-5, PP-4, PP-5) | 5 | 0 |
 
 Nothing lets the container or the gateway write or delete outside its shared directory: `reboot.json`
 is written with `safe_write` and `mv -fT` like every other file there, and removed with `rm -f --`,
@@ -88,11 +88,11 @@ value, logs carry no content, and the worst-case payload (~2 KB) stays under the
 
 | ID | Severity | Component | Cause | Recommended fix | Status |
 | --- | --- | --- | --- | --- | --- |
-| PP-1 | Low | `flush()` with `previews()` | `EmailDelivery` is dropped for preview subscribers even when no preview came about (a database error is swallowed, or there was no preview), so the device gets nothing. | Drop `EmailDelivery` only for the pairs a preview was actually sent for. | open |
-| PP-2 | Low | `push_preview` | The query has no upper `modseq` bound, so mail arriving between the change scan and the query is previewed now and again next round (count too high). | Pass the round's `modseq` and add `c.modseq <= ?`. | open |
-| PP-3 | Low | `previews()` | Previews bypass `min_interval` and are spawned without a limit: a sender of many mails causes an urgent push every ~2 s per device, many at once in big shared mailboxes. | A semaphore as for codes, and at most one preview per subscription and `min_interval`, the rest summed in `count`. | open |
-| PP-4 | Info | `preview_json` (`clip`) | Control and bidi-override characters in name and subject reach the notification and can make it misleading. | Strip them before cutting, optionally cut on grapheme boundaries. | open |
-| PP-5 | Info | `preview_json` | The address is cut with the subject's limit (120). | Its own constant, or name the limit in the docs. | open |
+| PP-1 | Low | `flush()` with `previews()` | `EmailDelivery` is dropped for preview subscribers even when no preview came about (a database error is swallowed, or there was no preview), so the device gets nothing. | Drop `EmailDelivery` only for the pairs a preview was actually sent for. | fixed (fix/push-preview-audit) |
+| PP-2 | Low | `push_preview` | The query has no upper `modseq` bound, so mail arriving between the change scan and the query is previewed now and again next round (count too high). | Pass the round's `modseq` and add `c.modseq <= ?`. | fixed (fix/push-preview-audit) |
+| PP-3 | Low | `previews()` | Previews bypass `min_interval` and are spawned without a limit: a sender of many mails causes an urgent push every ~2 s per device, many at once in big shared mailboxes. | A semaphore as for codes, and at most one preview per subscription and `min_interval`, the rest summed in `count`. | fixed (fix/push-preview-audit) |
+| PP-4 | Info | `preview_json` (`clip`) | Control and bidi-override characters in name and subject reach the notification and can make it misleading. | Strip them before cutting, optionally cut on grapheme boundaries. | fixed (fix/push-preview-audit) |
+| PP-5 | Info | `preview_json` | The address is cut with the subject's limit (120). | Its own constant, or name the limit in the docs. | fixed (fix/push-preview-audit) |
 
-The open ones are left to the push-preview work; none lets the push service or another account read
+All five were fixed after the tag on `fix/push-preview-audit`, for the next release; none let the push service or another account read
 mail.
