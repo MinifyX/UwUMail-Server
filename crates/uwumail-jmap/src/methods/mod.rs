@@ -282,6 +282,10 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
     if capability == SHIPMENTS && !ctx.jmap.store.shipments_enabled(ctx.account.id).await? {
         return Err(MethodError::new("accountNotSupportedByMethod", "shipments are switched off for this account"));
     }
+    // Private notes on contacts live in the address books: off with CardDAV, like ContactCard.
+    if capability == PRM {
+        address_book::check_enabled(ctx)?;
+    }
     // News switched off by the admin: as if the server had none (docs/news.md).
     if capability == NEWS && !crate::session::news_on(&ctx.jmap.store, &ctx.account) {
         return Err(MethodError::new("accountNotSupportedByMethod", "News is switched off on this server"));
