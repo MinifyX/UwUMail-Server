@@ -1,5 +1,6 @@
 //! Server → Setup: the UwUMail Gateway and where this server stands on the internet.
 
+use std::cmp::Ordering;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use axum::Json;
@@ -16,6 +17,7 @@ use crate::cloudflare::{Cloudflare, HostName};
 use crate::error::{ApiError, ApiResult};
 use crate::gateway::GatewayView;
 use crate::session::Admin;
+use crate::updates::compare_versions;
 
 pub async fn show(State(web): State<Web>, _admin: Admin) -> Json<GatewayView> {
     Json(view(&web).await)
@@ -34,9 +36,13 @@ async fn view(web: &Web) -> GatewayView {
 ///
 /// The gateway calls itself `uwumail-gateway 0.2.2`; what comes after the space is its version.
 pub(crate) async fn newer_gateway(web: &Web, software: Option<&str>) -> Option<String> {
-    let newest = web.update_info().await.newest_release?;
-    let running = software?.rsplit(' ').next()?.trim().to_owned();
-    (running != newest).then_some(newest)
+    offer(web.update_info().await.newest_release?, software?)
+}
+
+/// Only an older gateway gets the newest stable release: one on a newer beta is never downgraded.
+fn offer(newest: String, software: &str) -> Option<String> {
+    let running = software.rsplit(' ').next()?.trim();
+    (compare_versions(&newest, running) == Ordering::Greater).then_some(newest)
 }
 
 #[derive(Deserialize)]
@@ -162,4 +168,18 @@ pub async fn cloudflare(
         web.forget_report(&domain.name);
     }
     Ok(Json(json!({ "plan": plan, "results": results })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offer;
+
+    #[test]
+    fn only_an_older_gateway_is_offered_the_newest_release() {
+        let newest = || "0.3.0".to_owned();
+        assert_eq!(offer(newest(), "uwumail-gateway 0.2.2").as_deref(), Some("0.3.0"));
+        assert_eq!(offer(newest(), "uwumail-gateway 0.3.0-beta.1").as_deref(), Some("0.3.0"));
+        assert_eq!(offer(newest(), "uwumail-gateway 0.3.0"), None);
+        assert_eq!(offer(newest(), "uwumail-gateway 0.4.0-beta.1"), None);
+    }
 }
