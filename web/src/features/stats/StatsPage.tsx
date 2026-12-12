@@ -91,7 +91,7 @@ function StatsTable({ view }: { view: StatsView }) {
   return (
     <details className="rounded-card border border-hairline bg-surface p-5">
       <summary className="cursor-pointer text-[15px] font-bold">{t("stats.table.title")}</summary>
-      <div className="mt-3 overflow-x-auto">
+      <div className="relative mt-3 overflow-x-auto">
         <table className="w-full text-[13px]">
           <caption className="sr-only">{t("stats.table.caption")}</caption>
           <thead>

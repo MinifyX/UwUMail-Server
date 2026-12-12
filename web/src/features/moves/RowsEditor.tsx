@@ -141,7 +141,7 @@ export function RowsEditor({
   };
   return (
     <div className="flex flex-col gap-3">
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full border-separate border-spacing-x-1.5 border-spacing-y-1 text-left">
           <thead>
             <tr className="text-[12px] text-muted">

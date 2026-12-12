@@ -442,7 +442,7 @@ export function SumTable<Row extends UsageSum>({
   const max = Math.max(0, ...rows.map((row) => row.requests));
   const thinking = hasThinking(total ? [total, ...rows] : rows);
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full min-w-[440px] text-[13px]">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -495,7 +495,7 @@ export function EntriesTable({
       <summary className="cursor-pointer text-[13px] font-semibold">
         {t("assist.usage.allEntries", { count: rows.length })}
       </summary>
-      <div className="mt-3 overflow-x-auto">
+      <div className="relative mt-3 overflow-x-auto">
         <table className="w-full min-w-[640px] text-[13px]">
           <caption className="sr-only">{t("assist.usage.caption")}</caption>
           <thead>
