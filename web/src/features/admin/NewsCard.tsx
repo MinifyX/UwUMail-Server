@@ -1,5 +1,4 @@
 import { ICONS, Icon, IconButton } from "@uwusuite/design";
-import { Package } from "lucide-react";
 import { seenFeaturesOf, showsNew, useMarkSeen } from "@/features/shell/newBadge";
 import { useSession } from "@/features/session/session";
 import { useT } from "@/i18n";
@@ -35,14 +34,14 @@ export function NewsCard() {
       </div>
       <div className="grid gap-4">
         <div className="flex items-start gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-pink-tint text-pink-ink">
-            <Icon icon={Package} className="size-[18px]" aria-hidden />
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-tint text-accent-ink">
+            <Icon icon={ICONS.parcel} className="size-[18px]" aria-hidden />
           </span>
           <div className="flex min-w-0 flex-col gap-1">
             <p className="text-[13px] text-muted">{t("news.parcels.parcelsText")}</p>
             <Link
               to="/admin/settings/extras"
-              className="inline-flex items-center gap-0.5 text-[13px] font-semibold text-pink-ink hover:underline"
+              className="inline-flex items-center gap-0.5 text-[13px] font-semibold text-accent-ink hover:underline"
             >
               {t("news.parcels.parcelsOpen")}
               <Icon icon={ICONS.next} className="size-3.5" aria-hidden />

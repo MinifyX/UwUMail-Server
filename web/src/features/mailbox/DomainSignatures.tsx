@@ -25,7 +25,7 @@ import {
 export const signaturesKey = ["account", "signatures"] as const;
 
 const textareaClass =
-  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 text-sm focus:border-pink focus:shadow-focus focus:outline-none";
+  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 text-sm focus:border-accent focus:shadow-focus focus:outline-none";
 
 function useSaveSignatures() {
   const { t } = useT();
@@ -86,7 +86,7 @@ function SignatureEditor({
           <button
             key={placeholder}
             type="button"
-            className="rounded-full border border-line px-2 py-0.5 font-mono hover:border-pink"
+            className="rounded-full border border-line px-2 py-0.5 font-mono hover:border-accent"
             onClick={() => insert(placeholder)}
           >
             {placeholder}

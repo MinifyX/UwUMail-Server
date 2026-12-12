@@ -1,5 +1,4 @@
 import { Button, Field, Select, Toggle, Card, ICONS, Icon } from "@uwusuite/design";
-import { ArrowLeftRight } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useT } from "@/i18n";
 import type { DomainDetail, DomainMaskedPolicy, KindBlockers, MaskedMode } from "@/lib/api";
@@ -22,7 +21,7 @@ export function allowedDomains(mode: MaskedMode, own: string | null, maskedDomai
 export function MaskedOnlyPill() {
   const { t } = useT();
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-pink-tint px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap text-pink-ink">
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-tint px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap text-accent-ink">
       <Icon icon={ICONS.hide} className="size-3.5" aria-hidden />
       {t("maskedDomains.pill")}
     </span>
@@ -92,7 +91,7 @@ function ConvertToMasked({ domain }: { domain: DomainDetail }) {
         </div>
       )}
       <Button
-        icon={ArrowLeftRight}
+        icon={ICONS.mailFlow}
         disabled={blockers.length > 0}
         busy={convert.isPending}
         onClick={() => {
@@ -212,7 +211,7 @@ export function MaskedOnlyCard({ domain }: { domain: DomainDetail }) {
         <div className="mt-1 flex w-full flex-col items-start gap-2 border-t border-hairline pt-4">
           <p className="text-[13px] text-muted">{t("maskedDomains.only.backHint")}</p>
           <Button
-            icon={ArrowLeftRight}
+            icon={ICONS.mailFlow}
             busy={back.isPending}
             onClick={() => {
               const text = [

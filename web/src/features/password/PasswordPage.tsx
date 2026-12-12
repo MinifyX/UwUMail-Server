@@ -92,7 +92,7 @@ export function PasswordPage({ token }: { token: string }) {
 
   return wrapper(
     <div className="rounded-[22px] border border-hairline bg-surface px-6 pt-4 pb-7 shadow-float sm:px-8">
-      <NyuScene name={info.purpose === "invite" ? "welcome" : "pick"} className="mx-auto h-auto w-[180px]" />
+      <NyuScene name={info.purpose === "invite" ? "welcome" : "pick"} className="mx-auto block h-36 w-auto" />
       <h1 className="mt-1 text-center text-[20px] font-bold">
         {info.purpose === "invite" ? t("password.inviteTitle", { name }) : t("password.resetTitle")}
       </h1>

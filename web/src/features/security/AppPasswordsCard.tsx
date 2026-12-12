@@ -1,5 +1,4 @@
 import { Button, Field, Select, TextInput, Toggle, Card, ICONS, Icon, Dialog } from "@uwusuite/design";
-import { KeySquare } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { ConfirmCloseSecretDialog } from "@/components/ui/ConfirmCloseSecretDialog";
 import { ConfirmDiscardDialog } from "@/components/ui/ConfirmDiscardDialog";
@@ -167,14 +166,14 @@ export function AppPasswordRow({ appPassword, onRevoke }: { appPassword: AppPass
     : t("security.appPasswords.neverUsed");
   return (
     <li className="flex items-start gap-3 border-b border-hairline py-3 last:border-b-0">
-      <Icon icon={KeySquare} className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
+      <Icon icon={ICONS.secret} className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="truncate text-sm font-semibold">{appPassword.name}</span>
           {appPassword.scopes.map((scope) => (
             <span
               key={scope}
-              className="rounded-full bg-pink-tint px-2 text-[11px] leading-5 font-semibold text-pink-ink"
+              className="rounded-full bg-accent-tint px-2 text-[11px] leading-5 font-semibold text-accent-ink"
             >
               {t(`security.appPasswords.scopeShort.${scope}`)}
             </span>
@@ -251,7 +250,7 @@ export function AppPasswordsCard({
     >
       <div className="flex flex-col gap-4">
         {security.secondFactor ? (
-          <p className="rounded-control bg-pink-tint/60 px-3 py-2.5 text-[13px] text-pink-ink">
+          <p className="rounded-control bg-accent-tint/60 px-3 py-2.5 text-[13px] text-accent-ink">
             {t("security.appPasswords.requiredBySecondFactor")}
           </p>
         ) : (

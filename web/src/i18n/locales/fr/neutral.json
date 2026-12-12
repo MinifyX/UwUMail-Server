@@ -133,6 +133,7 @@
       "light": "Clair",
       "dark": "Sombre"
     },
+    "accent": "Couleur d’accent",
     "contrast": {
       "label": "Contraste élevé",
       "system": "Comme le système",

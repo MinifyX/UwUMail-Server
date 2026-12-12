@@ -27,6 +27,7 @@ pub mod microsoft;
 pub mod moves;
 pub mod moves_csv;
 pub mod moving;
+pub mod nyu;
 pub mod oauth;
 pub mod own;
 pub mod people;

@@ -229,7 +229,7 @@ export function SpamLogCard() {
                 <button
                   type="button"
                   onClick={() => setOpen(entry)}
-                  className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-control border-b border-hairline px-2 py-2 text-left hover:bg-pink-tint/40"
+                  className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-control border-b border-hairline px-2 py-2 text-left hover:bg-accent-tint/40"
                 >
                   <span className="text-[12px] text-muted tabular-nums">{formatDate(entry.at, i18n.language)}</span>
                   <span className={cx("text-[12px] font-semibold", TONE[entry.action])}>

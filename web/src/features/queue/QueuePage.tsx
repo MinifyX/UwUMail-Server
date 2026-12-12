@@ -1,7 +1,6 @@
 import { NyuScene } from "@/components/nyu/scenes";
 import { Button, EmptyState, ICONS, cx } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RotateCw } from "lucide-react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { useT } from "@/i18n";
 import { api, type QueuedMessage, type QueueRecipient } from "@/lib/api";
@@ -58,7 +57,7 @@ function Message({ message }: { message: QueuedMessage }) {
         </div>
         <div className="flex gap-2">
           {pending && (
-            <Button size="sm" icon={RotateCw} busy={retry.isPending} onClick={() => retry.mutate(message.id)}>
+            <Button size="sm" icon={ICONS.refresh} busy={retry.isPending} onClick={() => retry.mutate(message.id)}>
               {t("queue.retry")}
             </Button>
           )}

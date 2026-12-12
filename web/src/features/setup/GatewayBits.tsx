@@ -1,5 +1,4 @@
 import { Button, Field, TextInput, ICONS, Icon as SuiteIcon, cx, Dialog } from "@uwusuite/design";
-import { CirclePlus, Link2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { useT } from "@/i18n";
@@ -28,7 +27,7 @@ function GatewayMachineActions({ view }: { view: GatewayView }) {
   return (
     <div className="flex flex-col gap-2 border-t border-hairline pt-4">
       <SubHeading icon={ICONS.server}>{t("setup.gateway.machine.title")}</SubHeading>
-      <Link to="/admin/updates" className="self-start text-[13px] text-pink-ink hover:underline">
+      <Link to="/admin/updates" className="self-start text-[13px] text-accent-ink hover:underline">
         {t("setup.gateway.machine.toUpdates")}
       </Link>
     </div>
@@ -37,8 +36,8 @@ function GatewayMachineActions({ view }: { view: GatewayView }) {
 
 const CHANGE_ICONS = {
   none: { icon: ICONS.success, className: "text-success-ink" },
-  create: { icon: CirclePlus, className: "text-pink-ink" },
-  update: { icon: CirclePlus, className: "text-pink-ink" },
+  create: { icon: ICONS.add, className: "text-accent-ink" },
+  update: { icon: ICONS.add, className: "text-accent-ink" },
   replace: { icon: ICONS.warning, className: "text-warning-ink" },
   skip: { icon: ICONS.help, className: "text-muted" },
 } as const;
@@ -310,7 +309,7 @@ export function GatewayPanel({ hostname, explain }: { hostname: string; explain:
                 spellCheck={false}
                 autoComplete="off"
                 placeholder="uwugw1…"
-                className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] break-all focus:border-pink focus:shadow-focus focus:outline-none"
+                className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] break-all focus:border-accent focus:shadow-focus focus:outline-none"
                 value={code}
                 onChange={(event) => setCode(event.target.value)}
               />
@@ -321,14 +320,14 @@ export function GatewayPanel({ hostname, explain }: { hostname: string; explain:
               href={GATEWAY_DOCS}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-pink-ink hover:underline"
+              className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-accent-ink hover:underline"
             >
               <SuiteIcon icon={ICONS.guide} className="size-4" aria-hidden />
               {t("setup.reach.docs")}
             </a>
             <div className="flex gap-2">
               {another && <Button onClick={() => setAnother(false)}>{t("common.cancel")}</Button>}
-              <Button type="submit" variant="primary" icon={Link2} busy={pair.isPending} disabled={!code.trim()}>
+              <Button type="submit" variant="primary" icon={ICONS.link} busy={pair.isPending} disabled={!code.trim()}>
                 {t("setup.gateway.pair")}
               </Button>
             </div>
@@ -336,7 +335,7 @@ export function GatewayPanel({ hostname, explain }: { hostname: string; explain:
         </form>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" icon={Link2} onClick={() => setAnother(true)}>
+          <Button size="sm" icon={ICONS.link} onClick={() => setAnother(true)}>
             {t("setup.gateway.pairOther")}
           </Button>
           <Button

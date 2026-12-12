@@ -39,7 +39,7 @@ export function Tabs<T extends string>({ tabs, value, label }: { tabs: Tab<T>[];
             </>
           ),
           extra: tab.count !== undefined && tab.count > 0 && (
-            <span className="rounded-full bg-pink-solid px-1.5 text-[11px] leading-[18px] font-bold text-on-pink">
+            <span className="rounded-full bg-accent-solid px-1.5 text-[11px] leading-[18px] font-bold text-on-accent">
               {tab.count > 999 ? "999+" : tab.count}
             </span>
           ),

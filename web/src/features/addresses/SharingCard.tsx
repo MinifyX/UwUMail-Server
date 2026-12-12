@@ -1,6 +1,5 @@
 import { Button, Field, Select, Card, ICONS, Icon, Dialog } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderInput } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { useT } from "@/i18n";
@@ -145,7 +144,7 @@ export function SharingCard() {
               <ul className="flex flex-col">
                 {data.sharedWithMe.map((entry) => (
                   <li key={`${entry.owner}-${entry.id}`} className="flex min-h-10 items-center gap-2 text-sm">
-                    <Icon icon={FolderInput} className="size-4 shrink-0 text-muted" aria-hidden />
+                    <Icon icon={ICONS.move} className="size-4 shrink-0 text-muted" aria-hidden />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{folderName(entry)}</span>
                       <span className="block truncate text-[12px] text-muted">

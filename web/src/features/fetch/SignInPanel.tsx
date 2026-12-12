@@ -190,7 +190,7 @@ export function SignInPanel({
           href={device.verificationUri}
           target="_blank"
           rel="noreferrer noopener"
-          className="inline-flex items-center justify-center gap-1.5 self-center rounded-full bg-pink-solid px-4 py-2 text-sm font-semibold text-on-pink hover:bg-pink-solid-hover"
+          className="inline-flex items-center justify-center gap-1.5 self-center rounded-full bg-accent-solid px-4 py-2 text-sm font-semibold text-on-accent hover:bg-accent-solid-hover"
         >
           <Icon icon={ICONS.openExternal} className="size-4" aria-hidden />
           {t("fetch.signIn.openPage", { page: device.verificationUri.replace(/^https:\/\//, "") })}

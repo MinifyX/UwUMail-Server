@@ -1,6 +1,5 @@
 import { Button, IconButton, ICONS, Icon, cx } from "@uwusuite/design";
 import { useMutation } from "@tanstack/react-query";
-import { FileUp } from "lucide-react";
 import { useState, type ChangeEvent } from "react";
 import { useT } from "@/i18n";
 import { api, type MoveCsvRead, type MoveRowProblem } from "@/lib/api";
@@ -10,7 +9,7 @@ import { emptyRow, mergeCsv, type EditRow } from "./moves";
 const COLUMNS: (keyof EditRow)[] = ["oldAddress", "login", "password", "name", "target", "quotaMb", "aliases"];
 
 const cellClass =
-  "h-9 w-full min-w-[9rem] rounded-control border border-line bg-surface px-2.5 text-[13px] text-ink placeholder:text-faint focus:border-pink focus:shadow-focus focus:outline-none";
+  "h-9 w-full min-w-[9rem] rounded-control border border-line bg-surface px-2.5 text-[13px] text-ink placeholder:text-faint focus:border-accent focus:shadow-focus focus:outline-none";
 
 /** The words for a row's problem: the field and what is wrong with it. */
 export function useProblemText() {
@@ -58,7 +57,7 @@ function CsvImport({
         <p className="text-[12px] text-muted">{t("moves.csv.explain")}</p>
         <textarea
           aria-label={t("moves.csv.paste")}
-          className="min-h-28 w-full rounded-control border border-line bg-surface p-2.5 font-mono text-[12px] focus:border-pink focus:outline-none"
+          className="min-h-28 w-full rounded-control border border-line bg-surface p-2.5 font-mono text-[12px] focus:border-accent focus:outline-none"
           placeholder={
             "Alte Adresse;Passwort;Name;Neue Adresse;Quota;Aliase\nmini@example.com;…;Mini;;2 GB;info@example.com"
           }
@@ -71,7 +70,7 @@ function CsvImport({
             {t("moves.csv.read")}
           </Button>
           <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line px-3 text-[13px] font-semibold hover:bg-elevated">
-            <Icon icon={FileUp} className="size-4" aria-hidden />
+            <Icon icon={ICONS.import} className="size-4" aria-hidden />
             {t("moves.csv.file")}
             <input type="file" accept=".csv,.txt,text/csv,text/plain" className="sr-only" onChange={readFile} />
           </label>

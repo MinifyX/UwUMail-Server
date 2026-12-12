@@ -1,6 +1,5 @@
 import { Button, IconButton, Field, Select, TextInput, Toggle, Card, ICONS, Icon, cx, Dialog } from "@uwusuite/design";
 import { useQuery } from "@tanstack/react-query";
-import { UserRound } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { KeyValue } from "@/components/ui/Page";
@@ -65,7 +64,7 @@ function Banner({
     <div
       className={cx(
         "flex flex-wrap items-center justify-between gap-3 rounded-card px-4 py-3 text-sm font-medium",
-        tone === "pink" && "bg-pink-tint text-pink-ink",
+        tone === "pink" && "bg-accent-tint text-accent-ink",
         tone === "warning" && "bg-warning-tint text-warning-ink",
         tone === "danger" && "bg-danger-tint text-danger-ink",
       )}
@@ -351,7 +350,7 @@ function Convert({ person }: { person: Person }) {
   return (
     <div className="flex flex-col items-start gap-2 border-t border-hairline pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <p className="min-w-0 flex-1 text-[13px] text-muted">{t(`people.detail.convert${which}Hint`)}</p>
-      <Button icon={service ? UserRound : ICONS.bot} onClick={() => setAsking(true)}>
+      <Button icon={service ? ICONS.account : ICONS.bot} onClick={() => setAsking(true)}>
         {t(`people.detail.convert${which}`)}
       </Button>
       <Dialog
@@ -371,7 +370,7 @@ function Convert({ person }: { person: Person }) {
             <Button onClick={() => setAsking(false)}>{t("common.cancel")}</Button>
             <Button
               variant="primary"
-              icon={service ? UserRound : ICONS.bot}
+              icon={service ? ICONS.account : ICONS.bot}
               busy={update.isPending}
               onClick={() => update.mutate({ service: !service }, { onSuccess: () => setAsking(false) })}
             >
@@ -755,7 +754,7 @@ function SecurityInfo({ person, isMe }: { person: Person; isMe: boolean }) {
           </div>
         )}
         {isMe && (
-          <Link to="/account/security" className="self-start text-[13px] font-semibold text-pink-ink hover:underline">
+          <Link to="/account/security" className="self-start text-[13px] font-semibold text-accent-ink hover:underline">
             {t("people.security.yours")}
           </Link>
         )}

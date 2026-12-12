@@ -91,7 +91,7 @@ export function ChatgptLogin({
             href={state.verificationUri}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-pink-solid px-4 text-sm font-semibold text-on-pink hover:bg-pink-solid-hover"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-accent-solid px-4 text-sm font-semibold text-on-accent hover:bg-accent-solid-hover"
           >
             <Icon icon={ICONS.openExternal} className="size-4" aria-hidden />
             {t("assist.chatgpt.open")}

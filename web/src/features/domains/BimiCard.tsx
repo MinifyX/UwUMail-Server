@@ -1,6 +1,6 @@
 import { Button, Field, Segmented, TextInput, Toggle, Card, ICONS, Icon, cx, motionAllowed } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, FileUp } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { KeyValue } from "@/components/ui/Page";
@@ -369,7 +369,7 @@ function CertificateSection({ domain, view }: { domain: string; view: BimiView }
             rows={4}
             spellCheck={false}
             placeholder="-----BEGIN CERTIFICATE-----"
-            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[12px] focus:border-pink focus:shadow-focus focus:outline-none"
+            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[12px] focus:border-accent focus:shadow-focus focus:outline-none"
             value={pem}
             onChange={(event) => setPem(event.target.value)}
           />
@@ -388,7 +388,7 @@ function CertificateSection({ domain, view }: { domain: string; view: BimiView }
         }}
       />
       <div className="flex flex-wrap gap-2">
-        <Button icon={FileUp} onClick={() => input.current?.click()}>
+        <Button icon={ICONS.import} onClick={() => input.current?.click()}>
           {t("bimi.certificate.file")}
         </Button>
         <Button

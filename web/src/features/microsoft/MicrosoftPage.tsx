@@ -1,6 +1,5 @@
 import { Button, Card, ICONS, Icon as SuiteIcon, cx } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleX, RotateCw } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
@@ -44,7 +43,7 @@ function useChecklist() {
 const STATUS: Record<MsStatus, { icon: LucideIcon; className: string }> = {
   ok: { icon: ICONS.success, className: "bg-success-tint text-success-ink" },
   warning: { icon: ICONS.warning, className: "bg-warning-tint text-warning-ink" },
-  problem: { icon: CircleX, className: "bg-danger-tint text-danger-ink" },
+  problem: { icon: ICONS.error, className: "bg-danger-tint text-danger-ink" },
   unknown: { icon: ICONS.help, className: "bg-elevated text-muted" },
 };
 
@@ -73,7 +72,7 @@ export function ExternalAnchor({ href, children }: { href: string; children: Rea
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 font-semibold text-pink-ink hover:underline"
+      className="inline-flex items-center gap-1 font-semibold text-accent-ink hover:underline"
     >
       {children}
       <SuiteIcon icon={ICONS.openExternal} className="size-3.5 shrink-0" aria-hidden />
@@ -122,7 +121,7 @@ function WhatToDo({ issue, delistUrl }: { issue: MicrosoftIssue; delistUrl: stri
           {domain && (
             <Link
               to={`/admin/domains/${encodeURIComponent(domain)}`}
-              className="inline-flex items-center gap-0.5 self-start font-semibold text-pink-ink hover:underline"
+              className="inline-flex items-center gap-0.5 self-start font-semibold text-accent-ink hover:underline"
             >
               {t("microsoft.authenticate.open", { domain })}
               <SuiteIcon icon={ICONS.next} className="size-3.5" aria-hidden />
@@ -346,7 +345,7 @@ function DomainRow({ domain }: { domain: MicrosoftDomainCheck }) {
       <div className="flex flex-wrap items-center gap-2">
         <Link
           to={`/admin/domains/${encodeURIComponent(domain.domain)}`}
-          className="inline-flex items-center gap-0.5 text-sm font-semibold hover:text-pink-ink hover:underline"
+          className="inline-flex items-center gap-0.5 text-sm font-semibold hover:text-accent-ink hover:underline"
         >
           {domain.domain}
           <SuiteIcon icon={ICONS.next} className="size-3.5" aria-hidden />
@@ -485,12 +484,12 @@ function Checklist() {
     <Card
       title={
         <span className="inline-flex items-center gap-2">
-          <SuiteIcon icon={ICONS.review} className="size-4 text-pink-ink" aria-hidden />
+          <SuiteIcon icon={ICONS.review} className="size-4 text-accent-ink" aria-hidden />
           {t("microsoft.checklist.title")}
         </span>
       }
       aside={
-        <Button size="sm" icon={RotateCw} busy={check.isPending} onClick={() => check.mutate()}>
+        <Button size="sm" icon={ICONS.refresh} busy={check.isPending} onClick={() => check.mutate()}>
           {check.isPending ? t("microsoft.checklist.checking") : t("microsoft.checklist.check")}
         </Button>
       }
@@ -508,7 +507,7 @@ function Guides() {
     <Card
       title={
         <span className="inline-flex items-center gap-2">
-          <SuiteIcon icon={ICONS.guide} className="size-4 text-pink-ink" aria-hidden />
+          <SuiteIcon icon={ICONS.guide} className="size-4 text-accent-ink" aria-hidden />
           {t("microsoft.guides.title")}
         </span>
       }

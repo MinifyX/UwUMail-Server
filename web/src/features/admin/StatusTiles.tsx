@@ -17,7 +17,7 @@ const DOTS: Record<Tone, string> = {
   unknown: LEVELS.unknown.dot,
   warning: LEVELS.warning.dot,
   problem: LEVELS.problem.dot,
-  news: "bg-pink",
+  news: "bg-accent",
 };
 
 const WORST: HealthLevel[] = ["problem", "warning", "unknown", "ok"];
@@ -42,10 +42,10 @@ function Tile({
   return (
     <Link
       to={to}
-      className="group flex flex-col gap-1.5 rounded-card border border-hairline bg-surface p-4 transition-colors hover:border-pink/40 hover:bg-pink-tint/30"
+      className="group flex flex-col gap-1.5 rounded-card border border-hairline bg-surface p-4 transition-colors hover:border-accent/40 hover:bg-accent-tint/30"
     >
       <span className="flex items-center gap-2 text-[13px] font-semibold text-muted">
-        <span className="flex size-7 items-center justify-center rounded-full bg-pink-tint text-pink-ink">
+        <span className="flex size-7 items-center justify-center rounded-full bg-accent-tint text-accent-ink">
           <Icon className="size-3.5" aria-hidden />
         </span>
         <span className="flex-1">{title}</span>

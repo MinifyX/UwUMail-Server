@@ -1,8 +1,6 @@
-import { Button, ICONS, Icon as SuiteIcon, cx } from "@uwusuite/design";
-import { RotateCw } from "lucide-react";
+import { Button, ICONS, Icon as SuiteIcon, Nyu, cx } from "@uwusuite/design";
 import type { LucideIcon } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Nyu } from "@/components/nyu/Nyu";
 import { useT } from "@/i18n";
 import { api, type Health, type HealthLevel } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -54,10 +52,10 @@ function QuickAction({
   onClick?: () => void;
 }) {
   const className =
-    "flex items-center gap-3 rounded-card border border-hairline bg-surface p-4 text-sm font-semibold transition-colors hover:border-pink/40 hover:bg-pink-tint/30";
+    "flex items-center gap-3 rounded-card border border-hairline bg-surface p-4 text-sm font-semibold transition-colors hover:border-accent/40 hover:bg-accent-tint/30";
   const content = (
     <>
-      <span className="flex size-8 items-center justify-center rounded-full bg-pink-tint text-pink-ink">
+      <span className="flex size-8 items-center justify-center rounded-full bg-accent-tint text-accent-ink">
         <Icon className="size-4" aria-hidden />
       </span>
       <span className="flex-1 text-left">{label}</span>
@@ -120,14 +118,12 @@ export function SimpleHome() {
               ? t("health.checkedAt", { time: formatRelative(health.data.checkedAt, i18n.language) })
               : t("health.notChecked")}
           </p>
-          <Button className="mt-3" size="sm" icon={RotateCw} busy={check.isPending} onClick={() => check.mutate()}>
+          <Button className="mt-3" size="sm" icon={ICONS.refresh} busy={check.isPending} onClick={() => check.mutate()}>
             {check.isPending ? t("health.checking") : t("health.checkNow")}
           </Button>
         </div>
-        {mascot && (
-          <svg viewBox="60 100 392 330" className="nyu-host nyu-blink hidden h-auto w-36 shrink-0 md:block" aria-hidden>
-            <Nyu mood={LEVELS[level].mood} />
-          </svg>
+        {mascot && LEVELS[level].pose && (
+          <Nyu pose={LEVELS[level].pose} className="hidden h-36 w-auto shrink-0 md:block" />
         )}
       </section>
 
@@ -157,7 +153,7 @@ export function SimpleHome() {
                     {item.link && (
                       <Link
                         to={item.link}
-                        className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-pink-ink hover:underline"
+                        className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-accent-ink hover:underline"
                       >
                         {t("health.open")}
                         <SuiteIcon icon={ICONS.next} className="size-3.5" aria-hidden />

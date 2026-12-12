@@ -38,7 +38,7 @@ export function SecondFactorStep({
 
   return (
     <div className="flex flex-col">
-      <NyuScene name="pick" className="mx-auto h-auto w-[170px]" />
+      <NyuScene name="pick" className="mx-auto block h-36 w-auto" />
       <h1 className="mt-1 text-center text-[20px] font-bold">{t("secondFactor.title")}</h1>
       <p className="mt-1 text-center text-[13px] text-muted">
         {recovery
@@ -126,7 +126,7 @@ export function SecondFactorStep({
             {challenge.recoveryCodes && (challenge.totp || challenge.passkey) && (
               <button
                 type="button"
-                className="rounded-full font-semibold text-pink-ink hover:underline"
+                className="rounded-full font-semibold text-accent-ink hover:underline"
                 onClick={() => {
                   setRecovery((value) => !value);
                   setCode("");

@@ -133,6 +133,7 @@
       "light": "Licht",
       "dark": "Donker"
     },
+    "accent": "Accentkleur",
     "contrast": {
       "label": "Hoog contrast",
       "system": "Zelfde als het systeem",

@@ -163,7 +163,7 @@ export function SharedMailboxesSection({ people }: { people: Person[] }) {
               <li key={person.login}>
                 <Link
                   to={personUrl(person.login)}
-                  className="flex h-full flex-col gap-3 rounded-card border border-hairline bg-surface p-4 transition-colors hover:border-pink-tint-strong hover:bg-pink-tint/30"
+                  className="flex h-full flex-col gap-3 rounded-card border border-hairline bg-surface p-4 transition-colors hover:border-accent-tint-strong hover:bg-accent-tint/30"
                 >
                   <span className="flex items-center gap-3">
                     <PersonAvatar person={person} />

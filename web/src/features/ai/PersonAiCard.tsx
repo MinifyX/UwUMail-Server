@@ -108,7 +108,7 @@ export function PersonAiCard({ person }: { person: Person }) {
                   <span className="w-24 shrink-0 whitespace-nowrap text-muted tabular-nums">
                     {formatDate(day.day * DAY, language, { day: "numeric", month: "short" })}
                   </span>
-                  <span className="h-2 rounded-full bg-pink" style={{ width: `${(day.calls / most) * 60}%` }} />
+                  <span className="h-2 rounded-full bg-accent" style={{ width: `${(day.calls / most) * 60}%` }} />
                   <span className="tabular-nums">{formatNumber(day.calls, language)}</span>
                 </li>
               ))}

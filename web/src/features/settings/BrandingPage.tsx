@@ -1,6 +1,5 @@
 import { Button, Field, TextInput, Card, ICONS, Icon, cx } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ImageUp } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { LogoSymbol } from "@/components/ui/Logo";
@@ -157,15 +156,15 @@ function Preview({ color, name, mascot }: { color: string | null; name: string; 
           <LogoSymbol className="h-6 w-auto max-w-12" mascot={mascot} />
           <span className="truncate">{brandName}</span>
         </span>
-        <span className="flex h-9 items-center gap-2 rounded-full bg-pink-tint px-3 text-[13px] font-semibold text-pink-ink">
+        <span className="flex h-9 items-center gap-2 rounded-full bg-accent-tint px-3 text-[13px] font-semibold text-accent-ink">
           <Icon icon={ICONS.inbox} className="size-4" aria-hidden />
           {t("branding.preview.inbox")}
         </span>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex h-9 items-center rounded-full bg-pink-solid px-4 text-[13px] font-bold text-on-pink">
+          <span className="inline-flex h-9 items-center rounded-full bg-accent-solid px-4 text-[13px] font-bold text-on-accent">
             {t("branding.preview.button")}
           </span>
-          <span className="text-[13px] font-semibold text-pink-ink underline">{t("branding.preview.link")}</span>
+          <span className="text-[13px] font-semibold text-accent-ink underline">{t("branding.preview.link")}</span>
         </div>
         <span className="text-[12px] text-muted">{t(`branding.preview.${theme}`)}</span>
       </div>
@@ -182,11 +181,11 @@ function Preview({ color, name, mascot }: { color: string | null; name: string; 
 
 /** The built-in dark accent, for the dark pane while the pink is chosen. */
 const DARK_PINK = {
-  "--uwu-pink": "#ff7fac",
-  "--uwu-pink-solid": "#ff7fac",
-  "--uwu-on-pink": "#1c1420",
-  "--uwu-pink-ink": "#ffa3c4",
-  "--uwu-pink-tint": "#3a1a2a",
+  "--uwu-accent": "#ff7fac",
+  "--uwu-accent-solid": "#ff7fac",
+  "--uwu-on-accent": "#1c1420",
+  "--uwu-accent-ink": "#ffa3c4",
+  "--uwu-accent-tint": "#3a1a2a",
 };
 
 function LogoCard() {
@@ -237,7 +236,7 @@ function LogoCard() {
                 if (file) upload.mutate(file);
               }}
             />
-            <Button icon={ImageUp} busy={upload.isPending} onClick={() => input.current?.click()}>
+            <Button icon={ICONS.addImage} busy={upload.isPending} onClick={() => input.current?.click()}>
               {t(logo ? "branding.logo.replace" : "branding.logo.upload")}
             </Button>
             {logo && (

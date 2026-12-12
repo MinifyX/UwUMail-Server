@@ -120,13 +120,13 @@ function Frame({
                 <span
                   className={cx(
                     "block h-1.5 rounded-full transition-colors duration-300",
-                    position <= index ? "bg-pink" : "bg-line",
+                    position <= index ? "bg-accent" : "bg-line",
                   )}
                 />
                 <span
                   className={cx(
                     "mt-1.5 hidden truncate text-[11px] font-semibold md:block",
-                    position === index ? "text-pink-ink" : "text-muted",
+                    position === index ? "text-accent-ink" : "text-muted",
                   )}
                 >
                   {t(`setup.steps.${entry}`)}
@@ -141,7 +141,7 @@ function Frame({
         <div key={step} className="grid animate-slide-up gap-6 md:grid-cols-[240px_minmax(0,1fr)] md:gap-10">
           {
             <div className="flex justify-center md:block">
-              <NyuScene name={SCENES[step]} className="h-auto w-[180px] md:sticky md:top-32 md:w-full" />
+              <NyuScene name={SCENES[step]} className="h-36 w-auto md:sticky md:top-32" />
             </div>
           }
           <div className="flex min-w-0 flex-col gap-5">
@@ -298,7 +298,7 @@ function RestoreStep({ code, onBack }: { code: string; onBack: () => void }) {
     return (
       <Frame step="admin" title={t("setup.restore.running.title")} body={t("setup.restore.running.body")}>
         <div className="flex flex-col gap-3">
-          <p className="rounded-control bg-pink-tint px-3 py-2 text-[13px] text-pink-ink">
+          <p className="rounded-control bg-accent-tint px-3 py-2 text-[13px] text-accent-ink">
             {t("setup.restore.running.wait")}
           </p>
           <p className="text-[13px] text-muted">{t("setup.restore.running.then")}</p>
@@ -361,7 +361,7 @@ function RestoreStep({ code, onBack }: { code: string; onBack: () => void }) {
                 spellCheck={false}
                 autoComplete="off"
                 placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-                className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[12px] break-all focus:border-pink focus:shadow-focus focus:outline-none"
+                className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[12px] break-all focus:border-accent focus:shadow-focus focus:outline-none"
                 value={privateKey}
                 onChange={(event) => setPrivateKey(event.target.value)}
               />
@@ -573,7 +573,7 @@ function AdminStep({
         {/* The other thing you can do here: this machine may be standing in for one that died. */}
         <p className="border-t border-hairline pt-4 text-[13px] text-muted">
           {t("setup.restore.offer")}{" "}
-          <button type="button" className="font-semibold text-pink-ink hover:underline" onClick={onRestore}>
+          <button type="button" className="font-semibold text-accent-ink hover:underline" onClick={onRestore}>
             {t("setup.restore.offerLink")}
           </button>
         </p>

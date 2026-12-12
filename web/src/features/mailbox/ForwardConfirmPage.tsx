@@ -67,7 +67,7 @@ export function ForwardConfirmPage({ token }: { token: string }) {
   const info = link.data;
   return wrapper(
     <div className="rounded-[22px] border border-hairline bg-surface px-6 pt-4 pb-7 shadow-float sm:px-8">
-      <NyuScene name="inbox" className="mx-auto h-auto w-[180px]" />
+      <NyuScene name="inbox" className="mx-auto block h-36 w-auto" />
       <h1 className="mt-1 text-center text-[20px] font-bold">{t("forwardConfirm.title")}</h1>
       <p className="mt-2 text-center text-sm text-muted">
         {t("forwardConfirm.body", { from: info.from, address: info.address })}

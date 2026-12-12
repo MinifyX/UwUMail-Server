@@ -470,6 +470,8 @@ impl Web {
             // The look of the portal and the webmail, for everyone, logged in or not.
             .route("/branding.css", get(routes::branding::stylesheet))
             .route("/branding/logo", get(routes::branding::logo))
+            // Nyu's painted poses, only in the officially built image (routes/nyu.rs).
+            .route("/nyu/{name}", get(routes::nyu::file))
             // For Prometheus, off unless switched on (docs/metrics.md).
             .route("/metrics", get(metrics::handler))
             .route("/api/session", get(routes::auth::session))

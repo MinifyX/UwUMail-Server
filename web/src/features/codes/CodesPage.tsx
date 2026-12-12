@@ -22,7 +22,7 @@ function CodeChipPreview() {
         aria-hidden
         className="inline-flex max-w-full items-center gap-2.5 self-start rounded-full border border-line bg-surface py-1 pr-1 pl-3"
       >
-        <Icon icon={ICONS.securityCheck} className="size-4 shrink-0 text-pink-ink" />
+        <Icon icon={ICONS.securityCheck} className="size-4 shrink-0 text-accent-ink" />
         <span className="font-mono text-[15px] font-bold tabular-nums">482&#8194;913</span>
         <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
           <span className="truncate">login.bank.example</span>
@@ -107,7 +107,7 @@ export function CodesPage() {
               )}
             </SettingRow>
             <Hint className="flex gap-2.5">
-              <Icon icon={ICONS.securityCheck} className="mt-0.5 size-4 shrink-0 text-pink-ink" aria-hidden />
+              <Icon icon={ICONS.securityCheck} className="mt-0.5 size-4 shrink-0 text-accent-ink" aria-hidden />
               <span>{t("codes.signed", { header: "Verification-Info" })}</span>
             </Hint>
             <CodeChipPreview />

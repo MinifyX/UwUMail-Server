@@ -1,6 +1,5 @@
 import { Button, IconButton, Field, Select, Card, Pill, ICONS, Icon as SuiteIcon, cx, Dialog } from "@uwusuite/design";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownUp, Clock, FolderInput } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { LoadError } from "@/components/StatusViews";
 import { useT } from "@/i18n";
@@ -288,7 +287,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
         {/* Filters */}
         <div className="flex flex-col gap-3 rounded-[14px] bg-canvas p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex h-10 min-w-0 flex-1 basis-60 items-center gap-2 rounded-control border border-line bg-surface px-3 focus-within:border-pink focus-within:shadow-focus">
+            <label className="flex h-10 min-w-0 flex-1 basis-60 items-center gap-2 rounded-control border border-line bg-surface px-3 focus-within:border-accent focus-within:shadow-focus">
               <SuiteIcon icon={ICONS.search} className="size-4 text-muted" aria-hidden />
               <input
                 value={searchText}
@@ -388,7 +387,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                         ))}
                       </Select>
                       <IconButton
-                        icon={ArrowDownUp}
+                        icon={ICONS.sort}
                         label={filters.desc ? t("spam.rules.sort.descending") : t("spam.rules.sort.ascending")}
                         active={filters.desc}
                         onClick={() => update({ desc: !filters.desc }, true)}
@@ -409,7 +408,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
               </span>
               <button
                 type="button"
-                className="font-semibold text-pink-ink hover:underline"
+                className="font-semibold text-accent-ink hover:underline"
                 onClick={() => {
                   setSearchText("");
                   navigate(path, { replace: true, scroll: false });
@@ -423,7 +422,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
 
         {/* Selection */}
         {selected.size > 0 && (
-          <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-[14px] border border-pink/40 bg-surface px-3 py-2 shadow-float">
+          <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-[14px] border border-accent/40 bg-surface px-3 py-2 shadow-float">
             <span className="mr-auto text-[13px] font-semibold">
               {t("spam.rules.bulk.selected", { count: selected.size })}
             </span>
@@ -448,11 +447,11 @@ export function RulesPanel({ admin }: { admin: boolean }) {
               </>
             )}
             {admin && (
-              <Button size="sm" icon={FolderInput} onClick={() => setBulk("scope")}>
+              <Button size="sm" icon={ICONS.move} onClick={() => setBulk("scope")}>
                 {t("spam.rules.bulk.move")}
               </Button>
             )}
-            <Button size="sm" icon={Clock} onClick={() => setBulk("expiry")}>
+            <Button size="sm" icon={ICONS.pending} onClick={() => setBulk("expiry")}>
               {t("spam.rules.bulk.expiry")}
             </Button>
             <Button size="sm" variant="danger" icon={ICONS.delete} onClick={() => setBulk("delete")}>
@@ -530,7 +529,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                         key={itemKey(rule)}
                         className={cx(
                           "group align-middle max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2 max-sm:border-b max-sm:border-hairline max-sm:py-2",
-                          checked && "bg-pink-tint/40",
+                          checked && "bg-accent-tint/40",
                         )}
                       >
                         <td className="border-b border-hairline py-2 pl-1 max-sm:border-0 max-sm:py-0">
@@ -548,7 +547,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                             onClick={() => setEditing(rule)}
                             className="block w-full min-w-0 text-left"
                           >
-                            <code className="block truncate text-[13px] font-semibold text-ink group-hover:text-pink-ink">
+                            <code className="block truncate text-[13px] font-semibold text-ink group-hover:text-accent-ink">
                               {rule.value}
                             </code>
                             <span className="block truncate text-[12px] text-muted">
@@ -599,7 +598,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                               )}
                               title={formatDate(rule.expiresAt, language)}
                             >
-                              <SuiteIcon icon={Clock} className="size-3" aria-hidden />
+                              <SuiteIcon icon={ICONS.pending} className="size-3" aria-hidden />
                               {formatRelative(rule.expiresAt, language)}
                             </span>
                           )}
@@ -633,7 +632,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                   key={itemKey(rule)}
                   className={cx(
                     "flex gap-3 border-b border-hairline py-3 last:border-b-0",
-                    selected.has(itemKey(rule)) && "bg-pink-tint/40",
+                    selected.has(itemKey(rule)) && "bg-accent-tint/40",
                   )}
                 >
                   <input
@@ -665,7 +664,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                       </span>
                       {rule.expiresAt !== null && (
                         <span className="inline-flex items-center gap-1">
-                          <SuiteIcon icon={Clock} className="size-3" aria-hidden />
+                          <SuiteIcon icon={ICONS.pending} className="size-3" aria-hidden />
                           {formatRelative(rule.expiresAt, language)}
                         </span>
                       )}

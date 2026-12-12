@@ -32,7 +32,7 @@ export function Tag({ children, tone = "plain" }: { children: ReactNode; tone?: 
     <span
       className={cx(
         "inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11px] font-semibold",
-        tone === "pink" && "bg-pink-tint text-pink-ink",
+        tone === "pink" && "bg-accent-tint text-accent-ink",
         tone === "plain" && "border border-line text-muted",
         tone === "muted" && "bg-canvas text-muted",
       )}
@@ -194,12 +194,12 @@ export function ChipInput({
           {values.map((value) => (
             <li
               key={value}
-              className="inline-flex h-7 items-center gap-1 rounded-full bg-pink-tint pr-1 pl-3 text-[13px] font-medium text-pink-ink"
+              className="inline-flex h-7 items-center gap-1 rounded-full bg-accent-tint pr-1 pl-3 text-[13px] font-medium text-accent-ink"
             >
               {value}
               <button
                 type="button"
-                className="inline-flex size-5 items-center justify-center rounded-full hover:bg-pink-tint-strong"
+                className="inline-flex size-5 items-center justify-center rounded-full hover:bg-accent-tint-strong"
                 aria-label={t("assist.chips.remove", { value })}
                 title={t("assist.chips.remove", { value })}
                 onClick={() => onChange(values.filter((other) => other !== value))}
@@ -310,7 +310,7 @@ export function UsageMeter({ used, limit, label }: { used: number; limit: number
       {part !== null && (
         <div className="h-2 overflow-hidden rounded-full bg-canvas" aria-hidden>
           <div
-            className={cx("h-full rounded-full", part >= 1 ? "bg-danger" : part > 0.8 ? "bg-warning" : "bg-pink")}
+            className={cx("h-full rounded-full", part >= 1 ? "bg-danger" : part > 0.8 ? "bg-warning" : "bg-accent")}
             style={{ width: `${Math.max(part * 100, used > 0 ? 2 : 0)}%` }}
           />
         </div>
@@ -348,7 +348,7 @@ export function SumCells({
           {max !== undefined && max > 0 && (
             <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-canvas sm:block" aria-hidden>
               <span
-                className="block h-full rounded-full bg-pink"
+                className="block h-full rounded-full bg-accent"
                 style={{ width: `${Math.max(2, (sum.requests / max) * 100)}%` }}
               />
             </span>

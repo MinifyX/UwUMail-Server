@@ -152,7 +152,7 @@ function LokiFields({ form }: { form: Form }) {
             rows={2}
             disabled={locked}
             placeholder="env=production"
-            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-pink focus:shadow-focus focus:outline-none disabled:opacity-60"
+            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
             value={labels.join("\n")}
             onChange={(event) =>
               form.set(

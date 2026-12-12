@@ -38,6 +38,8 @@ FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f
 COPY --from=prep /usr/local/bin/uwumail-server /usr/local/bin/uwumail-server
 COPY --from=prep --chown=10001:10001 /data /data
 COPY --from=ocr /ocr/ /
+# Nyu's poses, filled by CI from the private Nyu repo (empty without it: then no Nyu, routes/nyu.rs).
+COPY dist/nyu/ /usr/share/uwumail/nyu/
 USER 10001:10001
 # The data directory is the one writable place, also for HOME, so nothing needs to write to the
 # read-only root file system.

@@ -1,5 +1,5 @@
 import { ICONS } from "@uwusuite/design";
-import { ChartNoAxesColumn, MailWarning, MailX } from "lucide-react";
+import { MailWarning, MailX } from "lucide-react";
 import { TabbedPage } from "@/components/ui/TabbedPage";
 import { SendingPage } from "@/features/logs/SendingPage";
 import { MicrosoftPage } from "@/features/microsoft/MicrosoftPage";
@@ -23,7 +23,7 @@ const KIND_ICONS = {
   log: MailX,
   dns: ICONS.mailFlow,
   microsoft: MailWarning,
-  reports: ChartNoAxesColumn,
+  reports: ICONS.stats,
 };
 const INTROS: Record<DeliveryTab, string> = {
   queue: "queue.intro",

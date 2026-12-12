@@ -180,7 +180,8 @@ export function App() {
   const theme = usePrefs((s) => s.theme);
   const contrast = usePrefs((s) => s.contrast);
   const motion = usePrefs((s) => s.motion);
-  useAppearance({ theme, contrast, motion });
+  const accent = usePrefs((s) => s.accent);
+  useAppearance({ theme, contrast, motion, accent });
   useApplyLanguage();
   useApplyBrand();
   const { t, i18n } = useT();

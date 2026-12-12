@@ -1,6 +1,5 @@
 import { Button, Field, TextInput, Toggle, Card, ICONS, Icon, Dialog } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton } from "@/components/ui/Page";
@@ -27,7 +26,7 @@ export function UwuauthPage() {
         <div className="flex flex-col gap-3">
           <Address label={t("uwuauth.scimUrl")} value={view.data.scimUrl} />
           <Address label={t("externalLogin.oidc.redirectUri")} value={view.data.redirectUri} />
-          <a href={DOCS} target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-pink-ink">
+          <a href={DOCS} target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-accent-ink">
             {t("uwuauth.docs")}
           </a>
         </div>
@@ -118,7 +117,7 @@ function PairForm() {
           description={t("externalLogin.oidc.privateNetworkHint")}
         />
         <div>
-          <Button type="submit" variant="primary" icon={Link2} busy={pair.isPending}>
+          <Button type="submit" variant="primary" icon={ICONS.link} busy={pair.isPending}>
             {t("uwuauth.pair")}
           </Button>
         </div>
@@ -174,7 +173,7 @@ function Paired({ view }: { view: UwuauthView }) {
             href={pairing.manageUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 text-[13px] font-semibold text-pink-ink"
+            className="inline-flex items-center gap-1 text-[13px] font-semibold text-accent-ink"
           >
             <Icon icon={ICONS.openExternal} className="size-3.5" aria-hidden />
             {t("uwuauth.manage")}

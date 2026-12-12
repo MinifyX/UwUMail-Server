@@ -1,6 +1,5 @@
 import { Button, IconButton, Field, TextInput, Card, ICONS, Icon, Dialog, ProgressBar } from "@uwusuite/design";
 import { useMutation } from "@tanstack/react-query";
-import { FileUp } from "lucide-react";
 import { useState, type ChangeEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { PageHeader } from "@/components/ui/Page";
@@ -206,7 +205,7 @@ function FinishCard({ detail }: { detail: MoveDetail }) {
         )}
         {move.state === "finishing" ? (
           <div className="flex flex-col gap-2">
-            <p className="text-[13px] text-pink-ink">{t("moves.finish.running")}</p>
+            <p className="text-[13px] text-accent-ink">{t("moves.finish.running")}</p>
             <Button size="sm" variant="danger" className="self-start" onClick={() => setConfirm("skip")}>
               {t("moves.finish.skip")}
             </Button>
@@ -308,7 +307,7 @@ function MailboxRow({ detail, mailbox }: { detail: MoveDetail; mailbox: MoveMail
         </span>
         <span className="flex items-center gap-1.5">
           {mailbox.finalRound && mailbox.state !== "done" && (
-            <span className="text-[12px] font-semibold text-pink-ink">{t("moves.mailbox.lastRound")}</span>
+            <span className="text-[12px] font-semibold text-accent-ink">{t("moves.mailbox.lastRound")}</span>
           )}
           <MailboxStatePill state={mailbox.state} />
         </span>
@@ -422,9 +421,9 @@ function MailboxRow({ detail, mailbox }: { detail: MoveDetail; mailbox: MoveMail
           {(["addressbook", "calendar"] as const).map((kind) => (
             <label
               key={kind}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold hover:bg-pink-tint/60"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold hover:bg-accent-tint/60"
             >
-              <Icon icon={FileUp} className="size-4" aria-hidden />
+              <Icon icon={ICONS.import} className="size-4" aria-hidden />
               {t(`moves.actions.upload.${kind}`)}
               <input
                 type="file"
@@ -517,7 +516,7 @@ export function MovePage({ id }: { id: number }) {
     <div className="flex flex-col gap-5">
       <Link
         to={movesPath}
-        className="inline-flex items-center gap-1.5 self-start text-[13px] font-semibold text-pink-ink"
+        className="inline-flex items-center gap-1.5 self-start text-[13px] font-semibold text-accent-ink"
       >
         <Icon icon={ICONS.back} className="size-4" aria-hidden />
         {t("moves.wizard.back")}

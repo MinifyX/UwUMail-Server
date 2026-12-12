@@ -122,12 +122,12 @@ async fn a_brand_reaches_the_login_page_the_session_and_the_stylesheet() {
     assert_eq!(session["server"]["brand"]["name"], "Post & Co");
 
     let css = send(&app, "GET", "/branding.css", vec![], None).await.text();
-    assert!(css.contains("--uwu-pink: #0ea5e9;"), "{css}");
+    assert!(css.contains("--uwu-accent: #0ea5e9;"), "{css}");
     assert!(css.contains("html:root[data-theme=\"dark\"]"));
 
     let preview = send(&app, "GET", "/api/admin/branding/palette?color=%2310b981", vec![], Some(&auth)).await;
     assert_eq!(preview.status, StatusCode::OK);
-    assert_eq!(preview.json()["light"]["--uwu-pink"], "#10b981");
+    assert_eq!(preview.json()["light"]["--uwu-accent"], "#10b981");
     let bad = send(&app, "GET", "/api/admin/branding/palette?color=pink", vec![], Some(&auth)).await;
     assert_eq!(bad.status, StatusCode::CONFLICT);
 }

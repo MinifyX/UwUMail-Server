@@ -35,10 +35,10 @@ export function MailFlowPage({ session }: { session: Session }) {
     <div className="flex flex-col gap-5">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-control bg-canvas px-3 py-2 text-[13px] text-muted">
         {t("setup.page.settingsHint")}
-        <Link to="/admin/settings/mail" className="font-semibold text-pink-ink hover:underline">
+        <Link to="/admin/settings/mail" className="font-semibold text-accent-ink hover:underline">
           {t("setup.page.settingsLink")}
         </Link>
-        <Link to="/admin/queue" className="font-semibold text-pink-ink hover:underline">
+        <Link to="/admin/queue" className="font-semibold text-accent-ink hover:underline">
           {t("setup.page.queueLink")}
         </Link>
       </p>
@@ -108,7 +108,7 @@ export function MailFlowPage({ session }: { session: Session }) {
               <li key={domain.name} className="border-b border-hairline last:border-b-0">
                 <Link
                   to={`/admin/domains/${encodeURIComponent(domain.name)}`}
-                  className="flex min-h-12 items-center gap-3 rounded-control px-1 py-1.5 hover:bg-pink-tint/40"
+                  className="flex min-h-12 items-center gap-3 rounded-control px-1 py-1.5 hover:bg-accent-tint/40"
                 >
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold">{domain.name}</span>
                   <DnsStatusPill status={domain.dns?.status ?? null} />

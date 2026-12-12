@@ -1,6 +1,5 @@
 import { Button, EmptyState, ICONS } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { NyuScene } from "@/components/nyu/scenes";
@@ -19,7 +18,7 @@ const SCOPE_ICONS: Record<KnownScope, LucideIcon> = {
   dav: ICONS.calendar,
   maskedemail: ICONS.hide,
   "app-password": ICONS.secret,
-  openid: UserRound,
+  openid: ICONS.account,
   profile: ICONS.identity,
   email: ICONS.alias,
   offline_access: ICONS.refresh,
@@ -161,7 +160,7 @@ export function OAuthConsentPage({ session }: { session: Session }) {
   return (
     <Frame>
       <div className="rounded-[22px] border border-hairline bg-surface px-6 pt-4 pb-7 shadow-float sm:px-8">
-        <NyuScene name="addons" className="mx-auto h-auto w-[180px]" />
+        <NyuScene name="addons" className="mx-auto block h-36 w-auto" />
         <h1 className="mt-1 text-center text-[20px] font-bold break-words">{t(title, { name: client.name })}</h1>
         <p className="mt-1 text-center text-sm text-muted">
           {t("oauth.account")} <span className="font-semibold break-all text-ink">{session.account.login}</span>
@@ -185,7 +184,7 @@ export function OAuthConsentPage({ session }: { session: Session }) {
                 const Icon = SCOPE_ICONS[scope];
                 return (
                   <li key={scope} className="flex items-start gap-3 border-b border-hairline py-2.5 last:border-b-0">
-                    <Icon className="mt-0.5 size-4 shrink-0 text-pink-ink" aria-hidden />
+                    <Icon className="mt-0.5 size-4 shrink-0 text-accent-ink" aria-hidden />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-semibold">{t(`oauth.scopes.${scope}.title`)}</span>
                       <span className="block text-[12px] text-muted">{t(`oauth.scopes.${scope}.hint`)}</span>
@@ -227,7 +226,7 @@ export function OAuthConsentPage({ session }: { session: Session }) {
         <p className="mt-4 text-center text-[13px] text-muted">
           <button
             type="button"
-            className="rounded-full font-semibold text-pink-ink hover:underline disabled:opacity-60"
+            className="rounded-full font-semibold text-accent-ink hover:underline disabled:opacity-60"
             disabled={switchAccount.isPending || decide.isPending}
             onClick={() => switchAccount.mutate()}
           >

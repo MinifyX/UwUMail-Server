@@ -11,7 +11,6 @@ import {
   UploadButton,
 } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CloudDownload, FileUp } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { DialogFooter, useDialogFooter } from "@/components/ui/DialogFooter";
 import { useT } from "@/i18n";
@@ -209,7 +208,7 @@ function FileImportDialog({ view, onClose, footerSlot }: Props & { view: Calenda
             variant="primary"
             type="submit"
             form={formId}
-            icon={FileUp}
+            icon={ICONS.import}
             busy={run.isPending}
             disabled={!file || tooBig}
           >
@@ -460,7 +459,7 @@ function RemoteDialog({ view, onClose, footerSlot }: Props & { view: CalendarsVi
           ) : (
             <button
               type="button"
-              className="self-start text-[13px] font-semibold text-pink-ink hover:underline"
+              className="self-start text-[13px] font-semibold text-accent-ink hover:underline"
               onClick={() => setShowServer(true)}
             >
               {t("calendars.remote.showServer")}
@@ -503,7 +502,7 @@ function RemoteDialog({ view, onClose, footerSlot }: Props & { view: CalendarsVi
             variant="primary"
             type="submit"
             form={formId}
-            icon={CloudDownload}
+            icon={ICONS.feed}
             busy={move.isPending}
             disabled={!address.trim() || !password || !(calendars || contacts)}
           >
@@ -528,7 +527,7 @@ export function ImportCard({ view }: { view: CalendarsView }) {
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted">{t("calendars.import.intro")}</p>
         <div className="flex flex-wrap gap-2">
-          <Button icon={FileUp} onClick={() => setOpen("file")}>
+          <Button icon={ICONS.import} onClick={() => setOpen("file")}>
             {t("calendars.import.fileButton")}
           </Button>
           {view.calendars && (
@@ -536,7 +535,7 @@ export function ImportCard({ view }: { view: CalendarsView }) {
               {t("calendars.subscribe.button")}
             </Button>
           )}
-          <Button icon={CloudDownload} onClick={() => setOpen("remote")}>
+          <Button icon={ICONS.feed} onClick={() => setOpen("remote")}>
             {t("calendars.remote.button")}
           </Button>
         </div>

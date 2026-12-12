@@ -13,7 +13,7 @@ import {
 } from "@/features/mailbox/signatures";
 
 const textareaClass =
-  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 text-sm focus:border-pink focus:shadow-focus focus:outline-none";
+  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 text-sm focus:border-accent focus:shadow-focus focus:outline-none";
 
 const MODES: CompanySignatureMode[] = ["off", "template", "footer"];
 

@@ -1,6 +1,5 @@
 import { Button, IconButton, Field, Select, TextInput, Toggle, Card, ICONS } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { useT } from "@/i18n";
@@ -123,7 +122,7 @@ export function SubscribedListsCard({ admin }: { admin: boolean }) {
             />
           }
           <div>
-            <Button type="submit" icon={Link2} busy={subscribe.isPending} disabled={!url.trim()}>
+            <Button type="submit" icon={ICONS.link} busy={subscribe.isPending} disabled={!url.trim()}>
               {t("spam.words.subscribe")}
             </Button>
           </div>
