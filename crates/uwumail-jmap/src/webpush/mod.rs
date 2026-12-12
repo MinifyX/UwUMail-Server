@@ -3,9 +3,10 @@
 //! so an app hears of new mail while it is closed. See docs/jmap-push.md.
 //!
 //! Only the state strings leave the server, never content: encrypted for the device when it gave
-//! keys (RFC 8291), and signed with the server's VAPID key (RFC 8292, RFC 9749). The one exception
-//! is a verification code, and only to a subscription that asked for `VerificationCode` and gave
-//! keys, so the push service never sees it (docs/jmap-verification.md). Changes are
+//! keys (RFC 8291), and signed with the server's VAPID key (RFC 8292, RFC 9749). The exception
+//! is content a subscription named and gave keys for: a verification code (`VerificationCode`) or
+//! sender and subject of new mail (`EmailPreview`), so the push service never sees it
+//! (docs/jmap-verification.md, docs/jmap-push.md). Changes are
 //! collected for a moment and a subscription gets at most one push every few seconds; a push
 //! service that answers 404 or 410 ends the subscription, and one that fails is asked again later.
 
@@ -64,6 +65,10 @@ const CODE_PUSHES_PER_HOUR: usize = 60;
 const CODE_PUSHES_IN_FLIGHT: usize = 32;
 /// A later StateChange replaces an earlier one still waiting at the push service (RFC 8030, 5.4).
 const TOPIC: &str = "jmap-state";
+/// How much of a sender's name and of a subject an `EmailPreview` carries: enough for a
+/// notification, and small enough for Apple's 4 KB through a relay (docs/jmap-push.md).
+const PREVIEW_NAME_CHARS: usize = 60;
+const PREVIEW_SUBJECT_CHARS: usize = 120;
 /// Expired subscriptions and those whose login ended are dropped this often.
 const PURGE_INTERVAL: Duration = Duration::from_secs(3600);
 /// New subscriptions per account and hour: each sends one request to an address of the client's
@@ -471,6 +476,8 @@ impl WebPush {
         let known = all_types();
         // Per account that follows: its StateChange, by the account id it names.
         let mut by_follower: HashMap<i64, Map<String, Value>> = HashMap::new();
+        // Per account that follows: the accounts it got new mail in, and since when.
+        let mut new_mail: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
         for (account_id, (since, modseq)) in accounts {
             let Ok(kinds) = store.changed_kinds(account_id, since, modseq).await else { continue };
             if kinds.is_empty() {
@@ -486,6 +493,9 @@ impl WebPush {
             };
             let Ok(audience) = store.push_audience(account_id).await else { continue };
             for follower in audience {
+                if delivered.contains(&follower) {
+                    new_mail.entry(follower).or_default().push((account_id, since));
+                }
                 let wanted = |kind: &str| {
                     (kind != "EmailDelivery" || delivered.contains(&follower)) && known.iter().any(|k| k == kind)
                 };
@@ -509,12 +519,22 @@ impl WebPush {
                 return;
             }
         };
+        self.previews(store, &targets, &new_mail).await;
         let now = Instant::now();
         let mut sends = Vec::new();
         for target in targets {
-            let Some(changed) = by_follower.get(&target.account_id).map(|changed| wanted_by(&target, changed)) else {
+            let Some(mut changed) = by_follower.get(&target.account_id).map(|changed| wanted_by(&target, changed))
+            else {
                 continue;
             };
+            // Who gets the preview needs no EmailDelivery as well: an app shows a notification for
+            // each. A server without previews sends EmailDelivery, so an app can name both.
+            if wants_named(&target, "EmailPreview") {
+                changed.retain(|_, states| {
+                    states.as_object_mut().map(|states| states.remove("EmailDelivery"));
+                    states.as_object().is_some_and(|states| !states.is_empty())
+                });
+            }
             if changed.is_empty() {
                 continue;
             }
@@ -542,6 +562,25 @@ impl WebPush {
             }
         }
         self.send_all(sends);
+    }
+
+    /// Pushes sender and subject of the newest new mail to the subscriptions that asked for
+    /// `EmailPreview` by name and gave keys, like a code: it is content. One push per account the
+    /// mail came into, with how many came; urgent, replacing nothing.
+    async fn previews(&self, store: &Store, targets: &[PushTarget], new_mail: &HashMap<i64, Vec<(i64, i64)>>) {
+        let mut bodies: HashMap<(i64, i64), Option<Value>> = HashMap::new();
+        for target in targets.iter().filter(|t| wants_named(t, "EmailPreview")) {
+            for &(account_id, since) in new_mail.get(&target.account_id).into_iter().flatten() {
+                let key = (target.account_id, account_id);
+                if let std::collections::hash_map::Entry::Vacant(slot) = bodies.entry(key) {
+                    let preview = store.push_preview(account_id, since, target.account_id).await.ok().flatten();
+                    slot.insert(preview.map(|p| preview_json(account_id, &p)));
+                }
+                let Some(Some(body)) = bodies.get(&key).cloned() else { continue };
+                let (push, target) = (self.clone(), target.clone());
+                tokio::spawn(async move { push.deliver_alert(&target, &body).await });
+            }
+        }
     }
 
     /// Pushes a calendar alert to the account's subscriptions that asked for `CalendarAlert` (or
@@ -688,7 +727,31 @@ fn wanted_by(target: &PushTarget, changed: &Map<String, Value>) -> Map<String, V
 /// Whether a subscription gets verification codes: only when it named the type, never through
 /// "all types", and only encrypted.
 fn wants_codes(target: &PushTarget) -> bool {
-    target.keys.is_some() && target.types.as_ref().is_some_and(|types| types.iter().any(|t| t == "VerificationCode"))
+    wants_named(target, "VerificationCode")
+}
+
+/// Whether a subscription gets a push that carries content: only when it named the type, and
+/// only encrypted.
+fn wants_named(target: &PushTarget, kind: &str) -> bool {
+    target.keys.is_some() && target.types.as_ref().is_some_and(|types| types.iter().any(|t| t == kind))
+}
+
+/// The push for new mail with what a notification shows: sender and subject of the newest, cut
+/// short so the push stays small, and how many came.
+fn preview_json(account_id: i64, preview: &uwumail_store::PushPreview) -> Value {
+    let clip = |text: &str, max: usize| text.chars().take(max).collect::<String>();
+    json!({
+        "@type": "EmailPreview",
+        "accountId": ids::account(account_id),
+        "emailId": ids::email(preview.email_id),
+        "threadId": ids::thread(preview.thread_id),
+        "count": preview.count,
+        "from": preview.from.as_ref().map(|from| json!({
+            "name": from.name.as_deref().map(|name| clip(name, PREVIEW_NAME_CHARS)),
+            "email": clip(&from.email, PREVIEW_SUBJECT_CHARS),
+        })),
+        "subject": clip(&preview.subject, PREVIEW_SUBJECT_CHARS),
+    })
 }
 
 /// The push for a new code: which email, and the same object as its `verification` property.

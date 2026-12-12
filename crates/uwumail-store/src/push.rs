@@ -86,6 +86,16 @@ pub struct PushTarget {
     pub may_use_dav: bool,
 }
 
+/// The newest new mail for an `EmailPreview` push, and how many arrived with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushPreview {
+    pub email_id: i64,
+    pub thread_id: i64,
+    pub subject: String,
+    pub from: Option<crate::EmailAddress>,
+    pub count: i64,
+}
+
 /// How a verification code that came back was taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Verify {
@@ -426,6 +436,44 @@ impl Store {
             ))?;
             let rows = stmt.query_map(params![account_id, since], |row| row.get::<_, i64>(0))?;
             Ok(rows.collect::<Result<_, _>>()?)
+        })
+        .await
+    }
+
+    /// The newest new mail in `account_id` since state `since` that `reader` may read, and how many
+    /// there are (JMAP `EmailPreview`, docs/jmap-push.md): new as in [`Store::push_deliveries`],
+    /// and for someone else only in a folder shared with them.
+    pub async fn push_preview(&self, account_id: i64, since: i64, reader: i64) -> Result<Option<PushPreview>> {
+        self.read(move |conn| {
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT e.id, e.thread_id, e.subject, e.from_addr, COUNT(*) OVER () FROM changes c
+                 JOIN emails e ON e.id = c.object_id AND e.account_id = c.account_id
+                 WHERE c.account_id = ?1 AND c.modseq > ?2 AND c.kind = 'Email' AND c.change = 'created'
+                   AND NOT EXISTS (SELECT 1 FROM email_keywords k
+                                   WHERE k.email_id = e.id AND lower(k.keyword) IN ('$seen', '$draft'))
+                   AND EXISTS (SELECT 1 FROM email_mailboxes em JOIN mailboxes m ON m.id = em.mailbox_id
+                               WHERE em.email_id = e.id
+                                 AND (m.role IS NULL OR m.role NOT IN ('drafts', 'sent', 'junk', 'trash', 'newsletter'))
+                                 AND (?3 = ?1 OR em.mailbox_id IN (
+                                     SELECT acl.mailbox_id FROM {GRANTS} acl
+                                     WHERE acl.owner_id = ?1 AND acl.grantee_id = ?3 AND instr(acl.rights, 'r') > 0)))
+                 ORDER BY e.received_at DESC, e.id DESC LIMIT 1"
+            ))?;
+            let preview = stmt
+                .query_row(params![account_id, since, reader], |row| {
+                    let from: Option<String> = row.get(3)?;
+                    Ok(PushPreview {
+                        email_id: row.get(0)?,
+                        thread_id: row.get(1)?,
+                        subject: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                        from: from
+                            .and_then(|json| serde_json::from_str::<Vec<crate::EmailAddress>>(&json).ok())
+                            .and_then(|list| list.into_iter().next()),
+                        count: row.get(4)?,
+                    })
+                })
+                .optional()?;
+            Ok(preview)
         })
         .await
     }
@@ -852,6 +900,28 @@ mod tests {
         assert_eq!(store.push_deliveries(mini, since).await.unwrap(), vec![mini, nyu]);
         // Nothing new after that.
         assert!(store.push_deliveries(mini, store.account_modseq(mini).await.unwrap()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_preview_names_the_newest_new_mail_the_reader_may_read() {
+        let (store, _dir) = store().await;
+        let mini = account(&store, "mini").await;
+        let nyu = account(&store, "nyu").await;
+
+        let since = ingest(&store, mini, MailboxRole::Inbox, &["$seen"]).await;
+        assert_eq!(store.push_preview(mini, since, mini).await.unwrap(), None);
+        ingest(&store, mini, MailboxRole::Inbox, &[]).await;
+        ingest(&store, mini, MailboxRole::Inbox, &[]).await;
+        let preview = store.push_preview(mini, since, mini).await.unwrap().unwrap();
+        assert_eq!((preview.subject.as_str(), preview.count), ("Hi", 2));
+        assert_eq!(preview.from.unwrap().email, "nyu@example.net");
+
+        // Nyu only once the inbox is shared with them.
+        assert_eq!(store.push_preview(mini, since, nyu).await.unwrap(), None);
+        let inbox =
+            store.mailboxes(mini).await.unwrap().into_iter().find(|m| m.role == Some(MailboxRole::Inbox)).unwrap();
+        store.set_mailbox_acl_for(mini, inbox.id, nyu, "lr").await.unwrap();
+        assert_eq!(store.push_preview(mini, since, nyu).await.unwrap().unwrap().count, 2);
     }
 
     #[tokio::test]
