@@ -464,12 +464,13 @@ mod tests {
 
         let fresh = serde_json::json!({
             "writtenAt": unix_now(),
-            "system": { "name": "Ubuntu 26.04.1 LTS", "updates": 12, "securityUpdates": 3 },
+            "system": { "name": "Ubuntu 26.04.1 LTS", "updates": 12, "securityUpdates": 3, "phasedUpdates": ["gpgv"] },
         });
         std::fs::write(dir.path().join(REPORT), fresh.to_string()).unwrap();
         let system = machine.status(String::new()).system.expect("the report is fresh");
         assert_eq!(system.name, "Ubuntu 26.04.1 LTS");
         assert_eq!(system.security_updates, 3);
+        assert_eq!(system.phased_updates, ["gpgv"], "held-back updates reach the portal apart from the waiting ones");
         assert!(!system.reboot_required, "fields the helper left out take their defaults");
 
         let stale = serde_json::json!({ "writtenAt": unix_now() - REPORT_STALE_SECS - 60, "system": { "updates": 1 } });

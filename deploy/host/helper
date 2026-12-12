@@ -123,15 +123,34 @@ os_name() {
   [ -r /etc/os-release ] && (. /etc/os-release && printf '%s' "${PRETTY_NAME:-${NAME:-}}")
 }
 
-# How many packages wait, and how many of those are security updates.
+# What `apt-get dist-upgrade` would do right now, in apt's own (English) words: the same command the
+# os-update job runs, so what the portal counts is exactly what a job installs.
+apt_plan() {
+  LC_ALL=C apt-get -s -o Debug::NoLocking=true dist-upgrade 2>/dev/null
+}
+
+# The packages Ubuntu still holds back from this machine (phased updates), one per line, from a plan
+# on stdin. apt-get says "The following upgrades have been deferred due to phasing:", apt says "Not
+# upgrading yet due to phasing:", and both list the names indented below. Never worked around: they
+# arrive on their own once the rollout reaches this machine.
+phased_packages() {
+  awk '/due to phasing:$/ { on = 1; next } on && /^ / { for (i = 1; i <= NF; i++) print $i; next } { on = 0 }' |
+    grep -E '^[a-z0-9][a-z0-9.+:-]{0,99}$' | head -n 100
+}
+
+# How many packages wait and how many of those are security updates, from a plan on stdin. Held-back
+# phased updates are not among them. apt-check only tells the security updates apart; the total is
+# what the plan installs, and the security count never exceeds it.
 count_updates() {
+  local all security=0
+  all=$(grep -c '^Inst ')
   if [ -x /usr/lib/update-notifier/apt-check ]; then
-    /usr/lib/update-notifier/apt-check 2>&1 | tr ';' ' '
-    return
+    security=$(/usr/lib/update-notifier/apt-check 2>&1 | sed -n 's/^[0-9]*;\([0-9]*\)$/\1/p')
   fi
-  local all
-  all=$(apt-get -s -o Debug::NoLocking=true dist-upgrade 2>/dev/null | grep -c '^Inst ')
-  printf '%s 0' "$all"
+  [[ "$all" =~ ^[0-9]+$ ]] || all=0
+  [[ "$security" =~ ^[0-9]+$ ]] || security=0
+  [ "$security" -le "$all" ] || security=$all
+  printf '%s %s' "$all" "$security"
 }
 
 # Everything here that is not us. A machine that only runs UwUMail can be updated without thinking
@@ -203,16 +222,18 @@ cmd_machine() {
   # Only when it is not there. The installer decides who this belongs to, and re-creating it here
   # with a mode of our own would quietly undo that on the next tick.
   [ -d "$bridge" ] || install -d -m 0770 "$bridge"
-  local kind name updates security reboot packages alone others image digest counts release
+  local kind name updates security reboot packages alone others image digest counts release plan phased=""
   kind=$(os_kind)
   name=$(os_name)
   updates=0
   security=0
   if [ "$kind" = "debian" ]; then
     apt-get update -qq >/dev/null 2>&1
-    counts=$(count_updates)
+    plan=$(apt_plan)
+    counts=$(count_updates <<<"$plan")
     updates=${counts%% *}
     security=${counts##* }
+    phased=$(phased_packages <<<"$plan" | tr '\n' ' ')
   fi
   [[ "$updates" =~ ^[0-9]+$ ]] || updates=0
   [[ "$security" =~ ^[0-9]+$ ]] || security=0
@@ -235,11 +256,12 @@ cmd_machine() {
   jq -n \
     --argjson vpn "$vpn" --arg verbs "$verbs" \
     --arg kind "$kind" --arg name "$name" --argjson updates "$updates" --argjson security "$security" \
-    --argjson reboot "$reboot" --arg packages "$packages" --arg release "$release" --argjson alone "$alone" --arg others "$others" \
+    --argjson reboot "$reboot" --arg packages "$packages" --arg phased "$phased" --arg release "$release" --argjson alone "$alone" --arg others "$others" \
     --arg image "$image" --arg digest "$digest" --arg dir "$COMPOSE_DIR" \
     --argjson at "$(date +%s)" --arg helper "$(helper_version)" \
     '{kind: $kind, name: $name, updates: $updates, securityUpdates: $security,
       rebootRequired: $reboot, newRelease: (if $release == "" then null else $release end), rebootPackages: ($packages | split(" ") | map(select(. != ""))),
+      phasedUpdates: ($phased | split(" ") | map(select(. != ""))),
       alone: $alone, others: ($others | split(" ") | map(select(. != ""))),
       image: $image, digest: $digest, composeDir: $dir, checkedAt: $at, helper: $helper,
       verbs: ($verbs | split(" ")), vpn: $vpn}' 2>/dev/null |
@@ -247,7 +269,7 @@ cmd_machine() {
 }
 
 helper_version() {
-  printf '%s' "${UWUMAIL_HOST_HELPER_VERSION:-7}"
+  printf '%s' "${UWUMAIL_HOST_HELPER_VERSION:-8}"
 }
 
 # ── the VPN for the pictures ──────────────────────────────────────────────────────────────────

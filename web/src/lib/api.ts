@@ -582,6 +582,8 @@ export interface HostMachine {
   name: string;
   updates: number;
   securityUpdates: number;
+  /** Updates Ubuntu still holds back (phased updates), by package; not among `updates`. */
+  phasedUpdates?: string[];
   rebootRequired: boolean;
   rebootPackages: string[];
   /** A newer version of the system itself. Shown, never installed from here. */
@@ -2218,6 +2220,8 @@ export interface GatewaySystem {
   name: string;
   updates: number;
   securityUpdates: number;
+  /** Updates Ubuntu still holds back (phased updates), by package; not among `updates`. */
+  phasedUpdates?: string[];
   rebootRequired: boolean;
   /** Whether security updates install themselves. */
   automaticSecurity: boolean;

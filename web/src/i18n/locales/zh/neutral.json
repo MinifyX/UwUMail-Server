@@ -1497,6 +1497,7 @@
     "notApt": "这台机器不使用 apt。UwUMail 无法判断它需要什么——这部分仍由你负责。",
     "upToDate": "无需操作：系统已是最新。",
     "waiting_other": "有 {{count}} 个软件包等待更新，其中 {{security}} 个是安全更新。",
+    "phased": "Ubuntu 仍在暂缓（分阶段更新），会自动到来：{{packages}}",
     "rebootNeeded": "需要重启才能使更新生效。",
     "notAlone": "这台机器上还运行着其他内容：{{others}}。更新也会重启它们，重启机器也会让它们一起重启。",
     "cannotTell": "我无法判断这里还运行着什么。按下按钮之前，最好自己先看一下。",

@@ -12,7 +12,7 @@ use std::pin::Pin;
 use serde::{Deserialize, Serialize};
 
 /// The helper this server was released with. An older one is offered an update in the portal.
-pub const HELPER_VERSION: u32 = 7;
+pub const HELPER_VERSION: u32 = 8;
 
 /// What the helper wrote down about the machine.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -24,6 +24,9 @@ pub struct HostMachine {
     pub name: String,
     pub updates: u32,
     pub security_updates: u32,
+    /// Updates Ubuntu still holds back from this machine (helper 8) (phased updates), by package. Not among
+    /// `updates`: they arrive on their own and nothing here installs them early.
+    pub phased_updates: Vec<String>,
     pub reboot_required: bool,
     /// What asked for the restart.
     pub reboot_packages: Vec<String>,

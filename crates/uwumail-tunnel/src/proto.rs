@@ -259,6 +259,9 @@ pub struct System {
     pub name: String,
     pub updates: u32,
     pub security_updates: u32,
+    /// Updates Ubuntu still holds back from this machine (phased updates), by package. Not among
+    /// `updates`: they arrive on their own and nothing here installs them early.
+    pub phased_updates: Vec<String>,
     pub reboot_required: bool,
     /// Whether security updates install themselves.
     pub automatic_security: bool,

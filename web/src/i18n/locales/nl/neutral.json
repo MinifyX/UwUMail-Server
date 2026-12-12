@@ -1534,6 +1534,7 @@
     "upToDate": "Niets te doen: het systeem is up-to-date.",
     "waiting_one": "{{count}} pakket staat klaar, waarvan {{security}} beveiligingsupdates.",
     "waiting_other": "{{count}} pakketten staan klaar, waarvan {{security}} beveiligingsupdates.",
+    "phased": "Nog tegengehouden door Ubuntu (gefaseerde update), komt vanzelf: {{packages}}",
     "rebootNeeded": "Een herstart is nodig om de updates te laten werken.",
     "notAlone": "Er draait meer op deze machine: {{others}}. Een update herstart die ook, en een herstart neemt ze mee.",
     "cannotTell": "Ik kan niet zien wat hier verder draait. Kijk liever zelf voordat je op de knop drukt.",

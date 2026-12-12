@@ -1534,6 +1534,7 @@
     "upToDate": "Nichts zu tun: das System ist aktuell.",
     "waiting_one": "{{count}} Paket wartet, davon {{security}} Sicherheitsupdates.",
     "waiting_other": "{{count}} Pakete warten, davon {{security}} Sicherheitsupdates.",
+    "phased": "Von Ubuntu noch zurückgehalten (Phased Update), kommt automatisch: {{packages}}",
     "rebootNeeded": "Ein Neustart steht aus, damit die Updates greifen.",
     "notAlone": "Auf dieser Maschine läuft noch mehr: {{others}}. Ein Update startet die mit neu, ein Neustart nimmt sie mit.",
     "cannotTell": "Ich kann nicht feststellen, was hier sonst noch läuft. Sieh besser selbst nach, bevor du den Knopf drückst.",

@@ -1564,6 +1564,7 @@
     "waiting_one": "{{count}} paquet est en attente, dont {{security}} mises à jour de sécurité.",
     "waiting_many": "{{count}} paquets sont en attente, dont {{security}} mises à jour de sécurité.",
     "waiting_other": "{{count}} paquets sont en attente, dont {{security}} mises à jour de sécurité.",
+    "phased": "Encore retenu par Ubuntu (mise à jour progressive), arrivera tout seul : {{packages}}",
     "rebootNeeded": "Un redémarrage est nécessaire pour que les mises à jour prennent effet.",
     "notAlone": "D'autres choses tournent sur cette machine : {{others}}. Une mise à jour les redémarre aussi, et un redémarrage les emporte avec lui.",
     "cannotTell": "Je ne peux pas dire ce qui tourne d'autre ici. Mieux vaut vérifier vous-même avant d'appuyer sur le bouton.",
