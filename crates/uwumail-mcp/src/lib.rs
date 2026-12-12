@@ -102,6 +102,11 @@ impl Mcp {
         self.inner.sessions.lock().expect("sessions").retain(|_, s| s.connection_id != connection_id);
     }
 
+    /// Ends every session (the admin switched MCP off for the server).
+    pub fn end_all_sessions(&self) {
+        self.inner.sessions.lock().expect("sessions").clear();
+    }
+
     /// Undoes one action of the activity log, for the portal. Answers `undone`, or why it was
     /// left alone (`changed`, `gone`, `not_undoable`, `expired`, `already_undone`).
     pub async fn undo_activity(&self, account: &Account, activity_id: i64) -> Result<String, String> {
