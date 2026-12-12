@@ -138,8 +138,8 @@ pub(crate) async fn resolve(
 /// Which company logos mail `id` (a JMAP email id) of the account lets `email` have
 /// (docs/sender-logos.md). Nothing for a mail the account doesn't have, or for an address that is
 /// neither the mail's From nor one of its Reply-To. A shop's address in Reply-To of a mail a sending
-/// service sent (the webmail's `pictureAddress`) gets its logo only when the service's own DKIM
-/// signature held: nothing else speaks for the mail.
+/// service sent (the webmail's `pictureAddress`) gets its website icon (never BIMI) only when the
+/// service's own DKIM signature held: nothing else speaks for the mail.
 pub(crate) async fn message_gate(inner: &Inner, account_id: i64, id: &str, email: &str) -> LogoGate {
     let Some(id) = id.strip_prefix('e').and_then(|number| number.parse::<i64>().ok()) else {
         return LogoGate::default();
@@ -157,7 +157,10 @@ pub(crate) async fn message_gate(inner: &Inner, account_id: i64, id: &str, email
     let hostname = inner.smtp.hostname().to_owned();
     // The headers are the sender's text, read off the async runtime (security review SPAM-4).
     let gate = tokio::task::spawn_blocking(move || logo_gate(&record, &raw, &hostname)).await.unwrap_or_default();
-    if brand { LogoGate { bimi: gate.website, website: gate.website } } else { gate }
+    // The brand's BIMI logo stands for a verified trademark; the sending service's signature
+    // doesn't vouch for the brand, so a Reply-To brand gets the website icon at most
+    // (security-audit-0.51.0 SL-1).
+    if brand { LogoGate { bimi: false, website: gate.website } } else { gate }
 }
 
 /// The ETag of a person's picture: it changes with the picture.

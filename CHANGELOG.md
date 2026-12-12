@@ -3,7 +3,7 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.51.0
 
 - Sender logos: a company's logo shows only as far as the mail itself authenticated. Asked for one
   mail (`pictureUrl` with `message=<emailId>`), a BIMI logo needs DMARC to have passed, a website
@@ -12,7 +12,16 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   (`p=quarantine`/`reject`, `pct=100`) and are cleaned to SVG Tiny PS like our own; SVG website icons
   likewise. A start page or `/favicon.ico` that redirects to another domain gives no icon.
   "No logo" is now kept a day instead of a week; the answer carries `X-Picture-Source`
-  (`bimi`/`website`). See docs/sender-logos.md.
+  (`bimi`/`website`). A shop's address in Reply-To of a sending service's mail gets the website
+  icon at most, never the BIMI logo (security-audit-0.51.0 SL-1). See docs/sender-logos.md.
+- The server's own notices no longer carry the mark when the text inside comes from outside: a
+  bounce for a forwarded mail (SRS) and a reminder for someone else's invitation are delivered as
+  plain mail, and the remote server's reply in a bounce is cut at 300 characters
+  (security-audit-0.50.0 DS-1).
+- Portal on design 2.2.0.
+- Webmail 0.46.0 (from 0.45.0): Nyu's cameos with painted event poses, sender logos only for mail
+  that authenticated (`message=` on the picture request).
+- Security review of the new code: docs/security-audit-0.51.0.md.
 
 ## 0.50.0
 
