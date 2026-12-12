@@ -30,9 +30,9 @@ nothing was built or run.
 | Severity | Found | Fixed | Open |
 | --- | --- | --- | --- |
 | High | 0 | 0 | 0 |
-| Medium | 1 (SL-1) | 1 (in part) | 1 (in part: the website icon of a Reply-To brand) |
-| Low | 2 (SL-2, SL-3) | 0 | 2 |
-| Informational | 2 (SL-4, SL-5) | 0 | 2 |
+| Medium | 1 (SL-1) | 1 (after 0.51.0) | 0 |
+| Low | 2 (SL-2, SL-3) | 2 (after 0.51.0) | 0 |
+| Informational | 2 (SL-4, SL-5) | 1 (SL-4, in the clients) | 1 (SL-5) |
 
 DS-1 from [security-audit-0.50.0.md](security-audit-0.50.0.md): **fixed in 0.51.0 (PR #124)**
 for the paths it named (SRS bounces, invitations of outside organisers, length of the quoted
@@ -98,7 +98,7 @@ Checked and fine:
 
 ## Findings
 
-### SL-1 — Reply-To brand logo granted on the sending service's signature alone, BIMI included *(Medium, fixed in part)*
+### SL-1 — Reply-To brand logo granted on the sending service's signature alone, BIMI included *(Medium, fixed)*
 
 | Field | Content |
 | --- | --- |
@@ -109,9 +109,9 @@ Checked and fine:
 | Cause | When the requested address is not at the From domain (`brand`), the gate only checks that the address is in Reply-To and that a DKIM signature aligned with the **From** domain held, then returns `LogoGate { bimi: gate.website, website: gate.website }`. Nothing authenticates the brand's domain. The "From is a sending service" and "display name carries the brand" rules exist only in the clients (`brand.ts` `brandAddress`); the server applies the brand path to any From, including a freemail From (`picture_domain` is `None`, which also makes `brand` true). And a BIMI logo is handed out although the mail never passed DMARC for the brand's domain, contrary to `docs/sender-logos.md` ("BIMI: the mail must have DMARC pass"). |
 | Impact | A mail the attacker sends through their own account at a sending service shows the brand's real logo — its BIMI mark, the strongest-looking one — in list and reading view. This is the forgery PR #122 is meant to stop, now with the server's stamp on it. Other clients or future ones that pick `pictureAddress` less strictly get it for any DKIM-signed mail. |
 | Recommended fix | In `message_gate` line 160 return `LogoGate { bimi: false, website: … }` for the brand path. Grant `website` only when the brand's own domain signed too: `auth.dkim_pass_domains` contains a domain whose `registrable_domain` equals `picture_domain(email)` (shops with a configured sending domain have this second signature); otherwise nothing. If the looser rule is kept on purpose, at least move the client rule to the server (sending-service list + name check as in `brandAddress`, `From` picture domain must be `Some`) so the server, not the client, decides. Test: a mail from a listed service with a Reply-To of another brand and only the service's DKIM gets no BIMI logo. |
-| Status | fixed in part in 0.51.0: the Reply-To brand path never grants BIMI (`pictures.rs` `message_gate`). The website icon on the sending service's signature alone stays for now (shop mail through Shopify and the like is rarely signed by the shop itself); moving the service list and the name match to the server is open. |
+| Status | fixed in part in 0.51.0: the Reply-To brand path never grants BIMI (`pictures.rs` `message_gate`). The website icon on the sending service's signature alone stays for now (shop mail through Shopify and the like is rarely signed by the shop itself); moving the service list and the name match to the server is open. **Rest fixed after 0.51.0 (branch `fix/sender-logo-audit`):** the server picks the Reply-To brand by the clients' rule itself (`pictures.rs` `brand_address`: From at a listed sending service, `crates/uwumail-jmap/src/sending-services.txt`; the sender's name carries the brand's domain name; no mail provider, no other service); any other address that is not the From domain gets no company logo. The website icon on the service's own aligned signature stays, as decided. Test: `pictures::brand_tests`. |
 
-### SL-2 — Reminders of subscribed or shared calendar events still count as the server's own notice *(Low, open)*
+### SL-2 — Reminders of subscribed or shared calendar events still count as the server's own notice *(Low, fixed)*
 
 | Field | Content |
 | --- | --- |
@@ -122,9 +122,9 @@ Checked and fine:
 | Cause | `own` is `true` whenever the event has no `ORGANIZER`. Feed events normally have none, and neither do events in a calendar another account shares (`record.owner_id != due.account_id`). Their title and location are then put under the UwUMail icon via `ingest_system_notice`. |
 | Impact | Same as DS-1: chosen text under the server's icon, appearance only; links stay plain text. Needs a subscription with kept alarms or e-mail alerts, which is why it is Low. |
 | Recommended fix | `own = organizer is own` or (`organizer.is_none()` and `record.owner_id == due.account_id` and the calendar is not a subscription, e.g. no row in `calendar_subscriptions` for `record.calendar_id`). Test: an `ACTION:EMAIL` alarm in a subscribed feed arrives without `uwuSystemNotice`. |
-| Status | open. |
+| Status | fixed after 0.51.0 (branch `fix/sender-logo-audit`): a reminder counts as the server's notice only for an event without organizer in a calendar of the account's own that no feed, address book or built-in calendar fills (`Store::calendar_is_subscribed`, `calendar_alerts.rs` `fire_alert`). Test: `calendar_features::the_server_fires_alerts_as_pushes_and_mails` (a mail alert on a calendar shared by someone else arrives without `uwuSystemNotice`). |
 
-### SL-3 — Every picture request with `message=` reads the whole mail *(Low, open)*
+### SL-3 — Every picture request with `message=` reads the whole mail *(Low, fixed)*
 
 | Field | Content |
 | --- | --- |
@@ -135,9 +135,9 @@ Checked and fine:
 | Cause | Only the first 64 KiB are parsed, but the full blob is loaded (and decrypted, where blobs are sealed) first. The webmail now requests a picture per thread row and per opened mail, instead of once per address, and the gate is not cached. |
 | Impact | A list of threads with large attachments loads many MB per page view; scripted requests over all own mail ids make the server read the whole mailbox repeatedly. Own data only, no cross-account effect. |
 | Recommended fix | Add a store read of the first 64 KiB of a blob (or keep the gate per `(account, email id)` in a small in-memory cache, it never changes after delivery) and use it in `message_gate`. Skip the blob read entirely when `record.smtp_delivered` is false, since `logo_gate` then allows nothing anyway. |
-| Status | open. |
+| Status | fixed after 0.51.0 (branch `fix/sender-logo-audit`): `message_gate` reads only the first 64 KiB (`Store::blob_prefix`, `uwumail_assist::LOGO_GATE_BYTES`) and none at all for mail this server did not deliver. Test: `blobs::tests::a_prefix_is_read_without_the_rest`. |
 
-### SL-4 — Gating depends on the client sending `message=` *(Informational, open)*
+### SL-4 — Gating depends on the client sending `message=` *(Informational, fixed in the clients)*
 
 | Field | Content |
 | --- | --- |
@@ -146,7 +146,7 @@ Checked and fine:
 | Component | `crates/uwumail-jmap/src/remote.rs` `picture` (`gate = None` without `message`) |
 | Cause | By design, a request without `message=` answers as before (composer, contacts). Clients that do not yet send it — the UwUMail app until it adopts this — still show a company logo for a forged From. Mail in a shared mailbox and fetched mail (not `smtp_delivered`) gets no company logo at all (fail-closed). |
 | Recommended fix | Send `message=` from the app wherever a mail's sender is shown; then consider answering company logos without `message=` only for addresses in the reader's own contacts or sent mail. |
-| Status | open. |
+| Status | fixed in the clients: the webmail sends `message=` from list and reading view since 0.51.0 (Webmail #61); the app does from UwUMail-Client `feat/sender-logos` (#88, after v0.13.0-beta.9): through the server the mail is on, by its id there, and `message=none` for a mail no UwUMail server can check (IMAP, other providers), which gets no company logo from the server. Open: answering company logos without `message=` only for known addresses, and the app's own lookups for accounts without any UwUMail server, which can't check a mail at all. |
 
 ### SL-5 — Person pictures are not gated by the mail's authentication *(Informational, open)*
 

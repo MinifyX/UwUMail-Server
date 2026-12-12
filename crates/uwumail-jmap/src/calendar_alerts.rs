@@ -502,10 +502,15 @@ impl crate::Jmap {
                 Some(rid) => rid.replacen('T', " ", 1).get(..16).unwrap_or(rid).to_owned(),
                 None => summary.when.clone(),
             };
-            // Someone else's invitation: its title and place are text from outside.
+            // Someone else's invitation: its title and place are text from outside. So is an event
+            // without organizer in a calendar shared by someone else or filled by a feed
+            // (security-audit-0.51.0 SL-2).
             let organizer = calendar.as_ref().and_then(uwumail_store::itip::organizer);
             let own = match organizer {
-                None => true,
+                None => {
+                    record.owner_id == due.account_id
+                        && !store.calendar_is_subscribed(record.calendar_id).await.unwrap_or(true)
+                }
                 Some(organizer) => store.own_addresses(due.account_id).await.is_ok_and(|own| {
                     own.addresses.iter().any(|address| address.address.eq_ignore_ascii_case(&organizer))
                 }),

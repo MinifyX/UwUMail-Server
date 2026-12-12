@@ -1,0 +1,33 @@
+# Services shops and newsletters send through: their address says nothing about whose mail it is.
+# One registrable domain per line; subdomains count too. Marketplaces (Amazon, eBay, Etsy, Zalando)
+# don't belong here: there the platform itself is the sender and keeps its own logo.
+# The same list is in UwUMail-Client (crates/uwumail-core/src/sending-services.txt),
+# UwUMail-Webmail (src/backend/jmap/sending-services.txt) and UwUMail-Server
+# (crates/uwumail-jmap/src/sending-services.txt, which decides for logos): change all three.
+# General mail services (SendGrid, Mailgun, Amazon SES, Brevo, Mailchimp ...) stay out: anyone can
+# send through them with any name and Reply-To, and the webmail can't see whether that brand signed
+# the mail (DKIM), so a phisher would get the real brand's logo.
+
+# Shop systems
+bigcommerce.com
+ecwid.com
+jtl-software.com
+lightspeedhq.com
+mybigcommerce.com
+plentymarkets-cloud-de.com
+plentymarkets.com
+shopifyemail.com
+squarespace.info
+store-emails.com
+webshopapp.com
+wix.com
+
+# Shipping and tracking
+aftership.com
+parcellab.com
+returnscentermail.com
+sendcloud.com
+sendcloud.sc
+sevensenders.com
+shipcloud.io
+

@@ -68,10 +68,13 @@ pub struct LogoGate {
     pub website: bool,
 }
 
+/// How much of a mail [`logo_gate`] reads: its header block has to end within it.
+pub const LOGO_GATE_BYTES: usize = 64 * 1024;
+
 /// The [`LogoGate`] of a stored mail. Only its header block is read; one that does not end within
 /// the first 64 KiB allows nothing.
 pub fn logo_gate(record: &EmailRecord, raw: &[u8], hostname: &str) -> LogoGate {
-    let head = &raw[..raw.len().min(64 * 1024)];
+    let head = &raw[..raw.len().min(LOGO_GATE_BYTES)];
     let lf = head.windows(2).position(|pair| pair == b"\n\n");
     let crlf = head.windows(4).position(|four| four == b"\r\n\r\n").map(|at| at + 2);
     let Some(end) = lf.into_iter().chain(crlf).min() else { return LogoGate::default() };
