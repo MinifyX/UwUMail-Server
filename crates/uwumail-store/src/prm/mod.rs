@@ -355,6 +355,30 @@ mod tests {
         assert!(store.read(cards::backfill_accounts).await.unwrap().is_empty(), "done once");
     }
 
+    /// A From naming thousands of addresses is taken in, and PRM counts its first hundred only.
+    #[tokio::test]
+    async fn one_mail_counts_for_a_hundred_addresses_at_most() {
+        let (store, _dir) = crate::test_support::store().await;
+        let mini = account(&store, "mini@example.org").await;
+        let from = (0..2000).map(|n| format!("p{n}@example.net")).collect::<Vec<_>>().join(", ");
+        let request = crate::IngestRequest {
+            account_id: mini,
+            raw: format!("From: {from}\r\nTo: mini@example.org\r\nSubject: Viele\r\n\r\nHallo\r\n").into_bytes(),
+            mailboxes: vec![crate::MailboxTarget::Role(crate::MailboxRole::Inbox)],
+            keywords: vec![],
+            received_at: None,
+        };
+        store.ingest(request).await.unwrap();
+        let seen: i64 = store
+            .read(move |conn| {
+                Ok(conn
+                    .query_row("SELECT count(*) FROM prm_mail_seen WHERE account_id = ?1", [mini], |row| row.get(0))?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(seen, 100);
+    }
+
     /// Private per account, read-only sharees included; activities set the last contact; a
     /// deleted card takes its entries along.
     #[tokio::test]
