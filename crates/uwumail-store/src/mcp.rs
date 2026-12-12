@@ -961,6 +961,20 @@ impl Store {
     }
 
     async fn expire_mcp_approvals_of(&self, account_id: i64) -> Result<()> {
+        // Every read of approvals lands here: only take the single writer when something lapsed.
+        let lapsed: bool = self
+            .read(move |conn| {
+                Ok(conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM mcp_approval
+                     WHERE account_id = ?1 AND status = 'pending' AND expires_at <= ?2)",
+                    params![account_id, now()],
+                    |r| r.get(0),
+                )?)
+            })
+            .await?;
+        if !lapsed {
+            return Ok(());
+        }
         let modseq = self
             .write(move |tx| {
                 let now = now();

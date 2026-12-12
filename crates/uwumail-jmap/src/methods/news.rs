@@ -2,7 +2,9 @@
 //! /query and /queryChanges for items; NewsSource/discover, NewsItem/markAllRead, NewsOpml/import and
 //! /export. Only in the person's own account, only while the admin has News on (mod.rs).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use uwumail_news::{Allowlist, Fetcher, discover::Found};
@@ -66,10 +68,31 @@ fn number(object: &Map<String, Value>, key: &'static str) -> Result<Option<i64>,
     }
 }
 
-/// A fetcher with the admin's allowlist, leaving the way remote pictures do.
+/// Feed lookups across requests: the fetcher, kept while the allowlist stays, and each account's
+/// recent lookups. In memory: a restart forgets them.
+#[derive(Default)]
+pub struct NewsLookups {
+    fetcher: Mutex<Option<(Vec<String>, Fetcher)>>,
+    recent: Mutex<HashMap<i64, VecDeque<Instant>>>,
+}
+
+/// Feed lookups (each up to 16 outbound requests) one account may start per window.
+const LOOKUPS_PER_WINDOW: usize = 30;
+const LOOKUP_WINDOW: Duration = Duration::from_secs(600);
+
+/// A fetcher with the admin's allowlist, leaving the way remote pictures do. Built again only
+/// when the admin changed the allowlist, as the scheduler does.
 fn fetcher(ctx: &Ctx<'_>) -> Fetcher {
-    let allow = Allowlist::parse(&ctx.jmap.store.news_config().allowlist).unwrap_or_default();
-    Fetcher::new(ctx.jmap.egress.clone(), allow)
+    let allowlist = ctx.jmap.store.news_config().allowlist;
+    let mut cached = ctx.jmap.news.fetcher.lock().expect("news fetcher");
+    match cached.as_ref() {
+        Some((list, fetcher)) if *list == allowlist => fetcher.clone(),
+        _ => {
+            let fetcher = Fetcher::new(ctx.jmap.egress.clone(), Allowlist::parse(&allowlist).unwrap_or_default());
+            *cached = Some((allowlist, fetcher.clone()));
+            fetcher
+        }
+    }
 }
 
 fn found_json(found: &Found) -> Value {
@@ -79,14 +102,29 @@ fn found_json(found: &Found) -> Value {
 /// Creates with an address one NewsSource/set looks up at most: each can cost 16 outbound requests.
 const MAX_DISCOVER_PER_SET: usize = 5;
 /// How far into a request discovery may still start, across all its method calls.
-const DISCOVER_BUDGET: std::time::Duration = std::time::Duration::from_secs(60);
+const DISCOVER_BUDGET: Duration = Duration::from_secs(60);
 
+/// Whether one more lookup may start: within the request's time and the account's window, which
+/// it then counts against.
 fn discovery_left(ctx: &Ctx<'_>) -> bool {
-    ctx.started.elapsed() < DISCOVER_BUDGET
+    if ctx.started.elapsed() >= DISCOVER_BUDGET {
+        return false;
+    }
+    let mut recent = ctx.jmap.news.recent.lock().expect("news lookups");
+    recent.retain(|_, list| list.back().is_some_and(|at| at.elapsed() < LOOKUP_WINDOW));
+    let list = recent.entry(ctx.account.id).or_default();
+    while list.front().is_some_and(|at| at.elapsed() >= LOOKUP_WINDOW) {
+        list.pop_front();
+    }
+    if list.len() >= LOOKUPS_PER_WINDOW {
+        return false;
+    }
+    list.push_back(Instant::now());
+    true
 }
 
 fn rate_limited() -> SetError {
-    SetError::new("rateLimit", "too many feeds looked up in this request; send the rest in another")
+    SetError::new("rateLimit", "too many feeds looked up lately; try the rest later")
 }
 
 /// Refuses one more source when the person has as many as the admin allows, before anything is
@@ -346,7 +384,7 @@ pub async fn discover(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     let url =
         args.get("url").and_then(Value::as_str).ok_or_else(|| MethodError::invalid_arguments("url is required"))?;
     if !discovery_left(ctx) {
-        return Err(MethodError::new("rateLimit", "too many feeds looked up in this request; send another"));
+        return Err(MethodError::new("rateLimit", "too many feeds looked up lately; try again later"));
     }
     let found = uwumail_news::discover::discover_all(&fetcher(ctx), url)
         .await
@@ -598,11 +636,22 @@ fn item_json(ctx: &Ctx<'_>, item: &NewsItem, properties: &[String]) -> Value {
     Value::Object(map)
 }
 
+/// Items NewsItem/get returns with their bodies in one call.
+const MAX_ITEMS_WITH_CONTENT: usize = 20;
+
 pub async fn item_get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     let state = ctx.state().await?;
     let properties = properties(args, "properties", ITEM_DEFAULTS)?;
     // All of someone's items may be tens of thousands: ids come from NewsItem/query.
     let requested = get_ids(args)?.ok_or_else(|| MethodError::kind("requestTooLarge"))?;
+    // Each body may be 256 KiB twice over: the reader asks for one item at a time.
+    if requested.len() > MAX_ITEMS_WITH_CONTENT && properties.iter().any(|p| p == "contentHtml" || p == "fullTextHtml")
+    {
+        return Err(MethodError::new(
+            "requestTooLarge",
+            format!("contentHtml and fullTextHtml for at most {MAX_ITEMS_WITH_CONTENT} items per call"),
+        ));
+    }
     let wanted = requested.iter().filter_map(|id| parse(ctx, 'i', id)).collect();
     let found = ctx.jmap.store.news_items(ctx.account.id, wanted).await?;
     let mut list = Vec::new();

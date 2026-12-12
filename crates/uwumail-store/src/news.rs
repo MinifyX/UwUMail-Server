@@ -466,11 +466,17 @@ fn query_items(conn: &Connection, account_id: i64, filter: &NewsItemFilter) -> R
         )
         .optional()?
         .unwrap_or(NEWS_RETENTION_DEFAULT_DAYS);
-    let mut conditions = vec![format!(
+    let mut conditions = vec![
+        // Starts from the person's own sources: `MINE`'s OR join alone walks every item on the server.
+        "(i.feed_id IN (SELECT feed_id FROM news_source WHERE account_id = ?1 AND feed_id IS NOT NULL)
+          OR i.source_id IN (SELECT id FROM news_source WHERE account_id = ?1))"
+            .to_owned(),
+    ];
+    conditions.push(format!(
         "(i.feed_id IS NULL OR st.starred_at IS NOT NULL
           OR CASE WHEN i.published_at IS NOT NULL THEN i.published_at ELSE i.seen_at END >= {})",
         bind((now() - days * 86_400).into())
-    )];
+    ));
     if let Some(id) = filter.source_id {
         conditions.push(format!("s.id = {}", bind(id.into())));
     }

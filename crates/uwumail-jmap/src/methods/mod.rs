@@ -16,7 +16,7 @@ pub(crate) mod image_text;
 mod mailbox;
 mod masked;
 pub(crate) mod mcp_approval;
-mod news;
+pub(crate) mod news;
 mod principal;
 pub mod profile;
 mod push_subscription;
