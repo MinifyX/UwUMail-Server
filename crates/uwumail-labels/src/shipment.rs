@@ -467,21 +467,36 @@ const PROGRESS_BARS: &[&[&str]] = &[
 
 /// `folded` without such progress bars.
 fn without_progress_bar(folded: &str) -> std::borrow::Cow<'_, str> {
-    for bar in PROGRESS_BARS {
-        for (at, _) in folded.match_indices(bar[0]) {
-            let mut end = at;
-            let whole = bar.iter().all(|step| {
-                let rest = folded[end..].trim_start();
-                let fits = rest.starts_with(step);
-                end = folded.len() - rest.len() + if fits { step.len() } else { 0 };
-                fits
-            });
-            if whole {
-                return format!("{} {}", &folded[..at], without_progress_bar(&folded[end..])).into();
-            }
+    // The first bar in `rest`, as (start, end).
+    let first_bar = |rest: &str| {
+        PROGRESS_BARS.iter().find_map(|bar| {
+            rest.match_indices(bar[0]).find_map(|(at, _)| {
+                let mut end = at;
+                let whole = bar.iter().all(|step| {
+                    let after = rest[end..].trim_start();
+                    let fits = after.starts_with(step);
+                    end = rest.len() - after.len() + if fits { step.len() } else { 0 };
+                    fits
+                });
+                whole.then_some((at, end))
+            })
+        })
+    };
+    let Some(mut bar) = first_bar(folded) else { return folded.into() };
+    let mut out = String::with_capacity(folded.len());
+    let mut rest = folded;
+    loop {
+        let (at, end) = bar;
+        out.push_str(&rest[..at]);
+        out.push(' ');
+        rest = &rest[end..];
+        match first_bar(rest) {
+            Some(next) => bar = next,
+            None => break,
         }
     }
-    folded.into()
+    out.push_str(rest);
+    out.into()
 }
 
 /// The shop in a carrier's announcement: "Ihre <Shop> Sendung ist unterwegs".
@@ -1262,4 +1277,21 @@ fn percent_decode(value: &str) -> Option<String> {
         }
     }
     String::from_utf8(out).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_progress_bar;
+
+    #[test]
+    fn progress_bars_are_cut_out_one_after_another() {
+        let bar = "bestellt versendet  in zustellung zugestellt";
+        assert_eq!(without_progress_bar("nichts"), "nichts");
+        assert_eq!(
+            without_progress_bar(&format!("a {bar} b ordered shipped out for delivery delivered c")),
+            "a   b   c"
+        );
+        let many = format!("{bar} ").repeat(5_000);
+        assert_eq!(without_progress_bar(&many).trim(), "");
+    }
 }
