@@ -144,7 +144,8 @@ impl Assist {
         Ok(())
     }
 
-    /// Reads one mail; whether it told of a parcel the account did not know of yet.
+    /// Reads one mail for a parcel and a receipt (docs/jmap-receipts.md); whether it told of
+    /// either that the account did not know of yet.
     async fn shipment_one(&self, account_id: i64, record: EmailRecord) -> bool {
         let Ok(raw) = self.store().blob(&record.blob).await else { return false };
         // A mail the sender wrote is parsed off the async runtime (security review SPAM-4).
@@ -156,23 +157,29 @@ impl Assist {
             let auth = authentication(delivered_headers(&record, &headers), Some(&hostname), &record.from);
             mail.from_trusted = crate::spam::authentic(&auth);
             let authenticated = mail.from_trusted;
-            uwumail_labels::shipment(&mail)
-                .filter(|facts| facts.confidence >= 0.8)
-                .map(|facts| (facts, mail.subject, authenticated, record))
+            let shipment = uwumail_labels::shipment(&mail).filter(|facts| facts.confidence >= 0.8);
+            let receipt = uwumail_labels::receipt(&mail);
+            (shipment, receipt, mail.subject, authenticated, record)
         })
-        .await
-        .ok()
-        .flatten();
-        let Some((facts, subject, authenticated, record)) = found else { return false };
+        .await;
+        let Ok((shipment, receipt, subject, authenticated, record)) = found else { return false };
+        let mut changed = false;
+        if let Some(facts) = receipt {
+            match self.store().record_receipt_mail(account_id, record.id, record.received_at, facts).await {
+                Ok(found) => changed |= found,
+                Err(err) => tracing::warn!(account = account_id, email = record.id, %err, "noting a receipt failed"),
+            }
+        }
+        let Some(facts) = shipment else { return changed };
         match self
             .store()
             .record_shipment_mail(account_id, record.id, record.received_at, subject, facts, authenticated)
             .await
         {
-            Ok(changed) => changed,
+            Ok(found) => changed || found,
             Err(err) => {
                 tracing::warn!(account = account_id, email = record.id, %err, "noting a parcel failed");
-                false
+                changed
             }
         }
     }

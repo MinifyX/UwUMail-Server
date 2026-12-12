@@ -2363,6 +2363,7 @@ pub(crate) async fn receive(
                     queue_for_labels(&ctx, account_id, &email_ids).await;
                     let allowed = matches!(decision, Decision::Allow(_));
                     let doubted = parcel_doubted && !allowed;
+                    labels::receipt(&ctx, account_id, &email_ids, &message, &label_mail, &label_sender, doubted).await;
                     // An allowed sender's or an authenticated contact's mail is never moved by the
                     // check (security audit 0.38.0 S-5).
                     if let Some((carrier, numbers)) =
