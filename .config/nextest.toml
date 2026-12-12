@@ -1,0 +1,8 @@
+# cargo nextest runs every test in a process of its own and the test binaries side by side, so the
+# slow integration suites (store, jmap, smtp, web) no longer wait for each other.
+# Doc tests are not run by nextest: CI runs `cargo test --workspace --doc` next to it.
+
+[profile.ci]
+# Every failure shows up in one run, and none is retried: a flaky test stays visible.
+fail-fast = false
+retries = 0

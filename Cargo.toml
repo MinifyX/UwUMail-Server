@@ -182,6 +182,11 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
+# Every test opens its own database and runs all migrations on it; SQLite compiled without
+# optimisation makes that most of a store test's time.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
 # Scaling and re-encoding profile pictures is all arithmetic over pixels; unoptimised, a test that
 # uploads one picture waits seconds for it.
 [profile.dev.package.image]
