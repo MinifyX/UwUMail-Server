@@ -1,6 +1,5 @@
 import { Button, IconButton, Field, Segmented, TextInput, EmptyState, ICONS, Icon, cx } from "@uwusuite/design";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowRight } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { NyuScene, type SceneName } from "@/components/nyu/scenes";
 import { LoadError, Loading } from "@/components/StatusViews";
@@ -176,7 +175,7 @@ function Nav({ onBack, onNext, nextLabel }: { onBack?: () => void; onNext: () =>
       )}
       <Button variant="primary" size="lg" onClick={onNext}>
         {nextLabel ?? t("setup.next")}
-        <Icon icon={ArrowRight} className="size-4" aria-hidden />
+        <Icon icon={ICONS.continue} className="size-4" aria-hidden />
       </Button>
     </>
   );
@@ -227,7 +226,7 @@ function WelcomeStep({ hostname, onCode }: { hostname: string; onCode: (code: st
           <span className="text-[12px] text-muted">{t("setup.welcome.hostname", { hostname })}</span>
           <Button type="submit" variant="primary" size="lg" busy={verify.isPending} disabled={!code.trim()}>
             {t("setup.welcome.submit")}
-            <Icon icon={ArrowRight} className="size-4" aria-hidden />
+            <Icon icon={ICONS.continue} className="size-4" aria-hidden />
           </Button>
         </div>
       </form>
@@ -567,7 +566,7 @@ function AdminStep({
           </Button>
           <Button type="submit" variant="primary" size="lg" busy={complete.isPending} disabled={missing > 0}>
             {t("setup.admin.submit")}
-            <Icon icon={ArrowRight} className="size-4" aria-hidden />
+            <Icon icon={ICONS.continue} className="size-4" aria-hidden />
           </Button>
         </div>
         {/* The other thing you can do here: this machine may be standing in for one that died. */}

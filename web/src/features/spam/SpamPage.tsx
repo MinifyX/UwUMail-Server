@@ -1,6 +1,6 @@
 import { Button, Field, TextInput, Card, ICONS, Icon as SuiteIcon, cx, ProgressBar } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Settings2, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { PageHeader } from "@/components/ui/Page";
@@ -59,7 +59,7 @@ export const SPAM_TABS = Object.keys(PATHS) as SpamTab[];
 const KIND_ICONS = {
   overview: ICONS.overview,
   rules: ICONS.rules,
-  settings: Settings2,
+  settings: ICONS.options,
   lists: ICONS.feed,
   learning: ICONS.learn,
   antivirus: ICONS.spam,

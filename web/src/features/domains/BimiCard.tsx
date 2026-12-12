@@ -1,6 +1,5 @@
 import { Button, Field, Segmented, TextInput, Toggle, Card, ICONS, Icon, cx, motionAllowed } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { KeyValue } from "@/components/ui/Page";
@@ -329,7 +328,7 @@ function DmarcSection({ view }: { view: BimiView }) {
         <Button
           size="sm"
           variant="ghost"
-          icon={ArrowUp}
+          icon={ICONS.moveUp}
           className="self-start"
           onClick={() =>
             document.getElementById(DNS_CARD_ID)?.scrollIntoView({ behavior: motionAllowed() ? "smooth" : "auto" })

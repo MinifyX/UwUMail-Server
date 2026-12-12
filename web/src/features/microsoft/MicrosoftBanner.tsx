@@ -1,5 +1,4 @@
 import { ICONS, Icon, cx } from "@uwusuite/design";
-import { MailWarning } from "lucide-react";
 import { useT } from "@/i18n";
 import { Link } from "@/lib/router";
 import { bannerFacts, worstKind } from "./microsoft";
@@ -28,7 +27,7 @@ export function MicrosoftBanner() {
           throttled ? "text-warning-ink" : "text-danger-ink",
         )}
       >
-        <Icon icon={MailWarning} className="size-[18px]" aria-hidden />
+        <Icon icon={ICONS.mailProblem} className="size-[18px]" aria-hidden />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="text-sm font-bold text-ink">{t(`microsoft.banner.${kind}`)}</p>
