@@ -1,5 +1,4 @@
 import { Button, Field, Select, Toggle, Card, ICONS, Icon } from "@uwusuite/design";
-import { ArrowLeftRight } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useT } from "@/i18n";
 import type { DomainDetail, DomainMaskedPolicy, KindBlockers, MaskedMode } from "@/lib/api";
@@ -92,7 +91,7 @@ function ConvertToMasked({ domain }: { domain: DomainDetail }) {
         </div>
       )}
       <Button
-        icon={ArrowLeftRight}
+        icon={ICONS.mailFlow}
         disabled={blockers.length > 0}
         busy={convert.isPending}
         onClick={() => {
@@ -212,7 +211,7 @@ export function MaskedOnlyCard({ domain }: { domain: DomainDetail }) {
         <div className="mt-1 flex w-full flex-col items-start gap-2 border-t border-hairline pt-4">
           <p className="text-[13px] text-muted">{t("maskedDomains.only.backHint")}</p>
           <Button
-            icon={ArrowLeftRight}
+            icon={ICONS.mailFlow}
             busy={back.isPending}
             onClick={() => {
               const text = [

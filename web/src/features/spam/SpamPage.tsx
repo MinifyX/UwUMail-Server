@@ -1,6 +1,6 @@
 import { Button, Field, TextInput, Card, ICONS, Icon as SuiteIcon, cx, ProgressBar } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Clock, Settings2, type LucideIcon } from "lucide-react";
+import { Settings2, type LucideIcon } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { PageHeader } from "@/components/ui/Page";
@@ -285,7 +285,7 @@ function Overview({ view, settings }: { view: AdminSpamView; settings: SettingsV
         />
         <Tile
           to={rulesLink(rulesPath, { state: "temporary", sort: "expires" })}
-          icon={Clock}
+          icon={ICONS.pending}
           label={t("spam.overview.tiles.temporary")}
           value={temporary.data?.total}
           tone="warning"

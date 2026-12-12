@@ -1,6 +1,5 @@
 import { Button, Field, TextInput, Card, ICONS, Icon, cx } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ImageUp } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { LogoSymbol } from "@/components/ui/Logo";
@@ -237,7 +236,7 @@ function LogoCard() {
                 if (file) upload.mutate(file);
               }}
             />
-            <Button icon={ImageUp} busy={upload.isPending} onClick={() => input.current?.click()}>
+            <Button icon={ICONS.addImage} busy={upload.isPending} onClick={() => input.current?.click()}>
               {t(logo ? "branding.logo.replace" : "branding.logo.upload")}
             </Button>
             {logo && (

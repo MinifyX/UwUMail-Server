@@ -1,5 +1,4 @@
 import { Button, Field, TextInput, ICONS, Icon as SuiteIcon, cx, Dialog } from "@uwusuite/design";
-import { CirclePlus, Link2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { useT } from "@/i18n";
@@ -37,8 +36,8 @@ function GatewayMachineActions({ view }: { view: GatewayView }) {
 
 const CHANGE_ICONS = {
   none: { icon: ICONS.success, className: "text-success-ink" },
-  create: { icon: CirclePlus, className: "text-accent-ink" },
-  update: { icon: CirclePlus, className: "text-accent-ink" },
+  create: { icon: ICONS.add, className: "text-accent-ink" },
+  update: { icon: ICONS.add, className: "text-accent-ink" },
   replace: { icon: ICONS.warning, className: "text-warning-ink" },
   skip: { icon: ICONS.help, className: "text-muted" },
 } as const;
@@ -328,7 +327,7 @@ export function GatewayPanel({ hostname, explain }: { hostname: string; explain:
             </a>
             <div className="flex gap-2">
               {another && <Button onClick={() => setAnother(false)}>{t("common.cancel")}</Button>}
-              <Button type="submit" variant="primary" icon={Link2} busy={pair.isPending} disabled={!code.trim()}>
+              <Button type="submit" variant="primary" icon={ICONS.link} busy={pair.isPending} disabled={!code.trim()}>
                 {t("setup.gateway.pair")}
               </Button>
             </div>
@@ -336,7 +335,7 @@ export function GatewayPanel({ hostname, explain }: { hostname: string; explain:
         </form>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" icon={Link2} onClick={() => setAnother(true)}>
+          <Button size="sm" icon={ICONS.link} onClick={() => setAnother(true)}>
             {t("setup.gateway.pairOther")}
           </Button>
           <Button

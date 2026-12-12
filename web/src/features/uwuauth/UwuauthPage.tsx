@@ -1,6 +1,5 @@
 import { Button, Field, TextInput, Toggle, Card, ICONS, Icon, Dialog } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton } from "@/components/ui/Page";
@@ -118,7 +117,7 @@ function PairForm() {
           description={t("externalLogin.oidc.privateNetworkHint")}
         />
         <div>
-          <Button type="submit" variant="primary" icon={Link2} busy={pair.isPending}>
+          <Button type="submit" variant="primary" icon={ICONS.link} busy={pair.isPending}>
             {t("uwuauth.pair")}
           </Button>
         </div>

@@ -1,7 +1,6 @@
 import { Button, Field, Segmented, Toggle, Card, ICONS, Icon, Dialog, cx } from "@uwusuite/design";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { RotateCw } from "lucide-react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton } from "@/components/ui/Page";
 import { helperCan, helperOutdated, updateCommand } from "@/features/admin/host";
@@ -211,7 +210,7 @@ function RunCard({ run, control, away }: { run: UpdateRun; control: RunControl; 
         )}
         {serverDone && (
           <div className="flex flex-wrap items-center gap-3">
-            <Button variant="primary" icon={RotateCw} onClick={() => window.location.reload()}>
+            <Button variant="primary" icon={ICONS.refresh} onClick={() => window.location.reload()}>
               {t("updates.reload")}
             </Button>
             <p className="text-[13px] text-muted">{t("updates.run.reloadHint")}</p>

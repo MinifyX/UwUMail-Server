@@ -1,6 +1,5 @@
 import { Button, EmptyState, ICONS } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { NyuScene } from "@/components/nyu/scenes";
@@ -19,7 +18,7 @@ const SCOPE_ICONS: Record<KnownScope, LucideIcon> = {
   dav: ICONS.calendar,
   maskedemail: ICONS.hide,
   "app-password": ICONS.secret,
-  openid: UserRound,
+  openid: ICONS.account,
   profile: ICONS.identity,
   email: ICONS.alias,
   offline_access: ICONS.refresh,

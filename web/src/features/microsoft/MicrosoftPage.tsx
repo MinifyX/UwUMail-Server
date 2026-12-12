@@ -1,6 +1,5 @@
 import { Button, Card, ICONS, Icon as SuiteIcon, cx } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleX, RotateCw } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
@@ -44,7 +43,7 @@ function useChecklist() {
 const STATUS: Record<MsStatus, { icon: LucideIcon; className: string }> = {
   ok: { icon: ICONS.success, className: "bg-success-tint text-success-ink" },
   warning: { icon: ICONS.warning, className: "bg-warning-tint text-warning-ink" },
-  problem: { icon: CircleX, className: "bg-danger-tint text-danger-ink" },
+  problem: { icon: ICONS.error, className: "bg-danger-tint text-danger-ink" },
   unknown: { icon: ICONS.help, className: "bg-elevated text-muted" },
 };
 
@@ -490,7 +489,7 @@ function Checklist() {
         </span>
       }
       aside={
-        <Button size="sm" icon={RotateCw} busy={check.isPending} onClick={() => check.mutate()}>
+        <Button size="sm" icon={ICONS.refresh} busy={check.isPending} onClick={() => check.mutate()}>
           {check.isPending ? t("microsoft.checklist.checking") : t("microsoft.checklist.check")}
         </Button>
       }

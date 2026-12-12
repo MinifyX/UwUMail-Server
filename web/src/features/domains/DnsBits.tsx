@@ -1,5 +1,4 @@
 import { ICONS, cx } from "@uwusuite/design";
-import { CircleDashed, CircleX } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { CopyButton } from "@/components/ui/Page";
 import { useT } from "@/i18n";
@@ -9,12 +8,12 @@ export const CHECK_STYLES: Record<CheckStatus, { icon: LucideIcon; className: st
   ok: { icon: ICONS.success, className: "bg-success-tint text-success-ink" },
   warning: { icon: ICONS.warning, className: "bg-warning-tint text-warning-ink" },
   missing: { icon: ICONS.error, className: "bg-danger-tint text-danger-ink" },
-  wrong: { icon: CircleX, className: "bg-danger-tint text-danger-ink" },
+  wrong: { icon: ICONS.error, className: "bg-danger-tint text-danger-ink" },
   error: { icon: ICONS.help, className: "bg-warning-tint text-warning-ink" },
 };
 
 /** A recommended record that is not there yet is a suggestion, not an alarm. */
-const RECOMMENDED = { icon: CircleDashed, className: "bg-elevated text-muted" };
+const RECOMMENDED = { icon: ICONS.maybe, className: "bg-elevated text-muted" };
 
 /** "DNS is fine" and friends, for lists and headers. */
 export function DnsStatusPill({ status }: { status: CheckStatus | null }) {

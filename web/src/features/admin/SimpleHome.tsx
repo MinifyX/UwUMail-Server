@@ -1,5 +1,4 @@
 import { Button, ICONS, Icon as SuiteIcon, Nyu, cx } from "@uwusuite/design";
-import { RotateCw } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/i18n";
@@ -119,7 +118,7 @@ export function SimpleHome() {
               ? t("health.checkedAt", { time: formatRelative(health.data.checkedAt, i18n.language) })
               : t("health.notChecked")}
           </p>
-          <Button className="mt-3" size="sm" icon={RotateCw} busy={check.isPending} onClick={() => check.mutate()}>
+          <Button className="mt-3" size="sm" icon={ICONS.refresh} busy={check.isPending} onClick={() => check.mutate()}>
             {check.isPending ? t("health.checking") : t("health.checkNow")}
           </Button>
         </div>

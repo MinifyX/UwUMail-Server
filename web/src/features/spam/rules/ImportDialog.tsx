@@ -1,6 +1,5 @@
-import { Button, Field, Segmented, TextInput, Dialog } from "@uwusuite/design";
+import { Button, Field, Segmented, TextInput, Dialog, ICONS } from "@uwusuite/design";
 import { useMutation } from "@tanstack/react-query";
-import { FileUp } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useT } from "@/i18n";
 import { api, type RulesImport } from "@/lib/api";
@@ -185,7 +184,7 @@ export function ImportDialog({
             className="hidden"
             onChange={(event) => void readFile(event.target.files?.[0])}
           />
-          <Button size="sm" icon={FileUp} onClick={() => file.current?.click()}>
+          <Button size="sm" icon={ICONS.import} onClick={() => file.current?.click()}>
             {t("spam.rules.import.file")}
           </Button>
         </div>

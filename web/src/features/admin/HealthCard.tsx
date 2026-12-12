@@ -1,6 +1,5 @@
 import { Button, ICONS, Icon as SuiteIcon, cx } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleX, RotateCw } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { NyuPose } from "@uwusuite/design";
 import { useT } from "@/i18n";
@@ -14,7 +13,7 @@ export const LEVELS: Record<HealthLevel, { icon: LucideIcon; tint: string; dot: 
   ok: { icon: ICONS.success, tint: "bg-success-tint text-success-ink", dot: "bg-success", pose: "froh" },
   unknown: { icon: ICONS.help, tint: "bg-elevated text-muted", dot: "bg-faint", pose: "guckt" },
   warning: { icon: ICONS.warning, tint: "bg-warning-tint text-warning-ink", dot: "bg-warning", pose: "guckt" },
-  problem: { icon: CircleX, tint: "bg-danger-tint text-danger-ink", dot: "bg-danger", pose: null },
+  problem: { icon: ICONS.error, tint: "bg-danger-tint text-danger-ink", dot: "bg-danger", pose: null },
 };
 
 export function useFindingText() {
@@ -167,7 +166,7 @@ export function HealthCard() {
               : t("health.notChecked")}
           </p>
         </div>
-        <Button size="sm" icon={RotateCw} busy={check.isPending} onClick={() => check.mutate()}>
+        <Button size="sm" icon={ICONS.refresh} busy={check.isPending} onClick={() => check.mutate()}>
           {check.isPending ? t("health.checking") : t("health.checkNow")}
         </Button>
       </header>

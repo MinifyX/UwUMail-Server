@@ -1,6 +1,5 @@
 import { Button, IconButton, Field, Select, TextInput, Toggle, Card, ICONS, Icon, cx, Dialog } from "@uwusuite/design";
 import { useQuery } from "@tanstack/react-query";
-import { UserRound } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { KeyValue } from "@/components/ui/Page";
@@ -351,7 +350,7 @@ function Convert({ person }: { person: Person }) {
   return (
     <div className="flex flex-col items-start gap-2 border-t border-hairline pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <p className="min-w-0 flex-1 text-[13px] text-muted">{t(`people.detail.convert${which}Hint`)}</p>
-      <Button icon={service ? UserRound : ICONS.bot} onClick={() => setAsking(true)}>
+      <Button icon={service ? ICONS.account : ICONS.bot} onClick={() => setAsking(true)}>
         {t(`people.detail.convert${which}`)}
       </Button>
       <Dialog
@@ -371,7 +370,7 @@ function Convert({ person }: { person: Person }) {
             <Button onClick={() => setAsking(false)}>{t("common.cancel")}</Button>
             <Button
               variant="primary"
-              icon={service ? UserRound : ICONS.bot}
+              icon={service ? ICONS.account : ICONS.bot}
               busy={update.isPending}
               onClick={() => update.mutate({ service: !service }, { onSuccess: () => setAsking(false) })}
             >

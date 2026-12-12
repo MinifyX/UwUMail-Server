@@ -1,6 +1,5 @@
 import { Button, IconButton, Field, TextInput, Card, ICONS, Icon, Dialog, ProgressBar } from "@uwusuite/design";
 import { useMutation } from "@tanstack/react-query";
-import { FileUp } from "lucide-react";
 import { useState, type ChangeEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { PageHeader } from "@/components/ui/Page";
@@ -424,7 +423,7 @@ function MailboxRow({ detail, mailbox }: { detail: MoveDetail; mailbox: MoveMail
               key={kind}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold hover:bg-accent-tint/60"
             >
-              <Icon icon={FileUp} className="size-4" aria-hidden />
+              <Icon icon={ICONS.import} className="size-4" aria-hidden />
               {t(`moves.actions.upload.${kind}`)}
               <input
                 type="file"

@@ -1,6 +1,5 @@
 import { Button, IconButton, Field, Select, Card, Pill, ICONS, Icon as SuiteIcon, cx, Dialog } from "@uwusuite/design";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownUp, Clock, FolderInput } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { LoadError } from "@/components/StatusViews";
 import { useT } from "@/i18n";
@@ -388,7 +387,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                         ))}
                       </Select>
                       <IconButton
-                        icon={ArrowDownUp}
+                        icon={ICONS.sort}
                         label={filters.desc ? t("spam.rules.sort.descending") : t("spam.rules.sort.ascending")}
                         active={filters.desc}
                         onClick={() => update({ desc: !filters.desc }, true)}
@@ -448,11 +447,11 @@ export function RulesPanel({ admin }: { admin: boolean }) {
               </>
             )}
             {admin && (
-              <Button size="sm" icon={FolderInput} onClick={() => setBulk("scope")}>
+              <Button size="sm" icon={ICONS.move} onClick={() => setBulk("scope")}>
                 {t("spam.rules.bulk.move")}
               </Button>
             )}
-            <Button size="sm" icon={Clock} onClick={() => setBulk("expiry")}>
+            <Button size="sm" icon={ICONS.pending} onClick={() => setBulk("expiry")}>
               {t("spam.rules.bulk.expiry")}
             </Button>
             <Button size="sm" variant="danger" icon={ICONS.delete} onClick={() => setBulk("delete")}>
@@ -599,7 +598,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                               )}
                               title={formatDate(rule.expiresAt, language)}
                             >
-                              <SuiteIcon icon={Clock} className="size-3" aria-hidden />
+                              <SuiteIcon icon={ICONS.pending} className="size-3" aria-hidden />
                               {formatRelative(rule.expiresAt, language)}
                             </span>
                           )}
@@ -665,7 +664,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                       </span>
                       {rule.expiresAt !== null && (
                         <span className="inline-flex items-center gap-1">
-                          <SuiteIcon icon={Clock} className="size-3" aria-hidden />
+                          <SuiteIcon icon={ICONS.pending} className="size-3" aria-hidden />
                           {formatRelative(rule.expiresAt, language)}
                         </span>
                       )}

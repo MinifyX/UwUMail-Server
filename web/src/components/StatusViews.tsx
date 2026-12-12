@@ -1,6 +1,5 @@
 import { NyuScene } from "@/components/nyu/scenes";
-import { Button, EmptyState } from "@uwusuite/design";
-import { RotateCw } from "lucide-react";
+import { Button, EmptyState, ICONS } from "@uwusuite/design";
 import { LogoSymbol } from "@/components/ui/Logo";
 import { useT } from "@/i18n";
 import { ApiError } from "@/lib/api";
@@ -32,7 +31,7 @@ export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => v
       title={t(`${key}.title`)}
       body={t(`${key}.body`)}
       action={
-        <Button icon={RotateCw} onClick={onRetry}>
+        <Button icon={ICONS.refresh} onClick={onRetry}>
           {t("common.retry")}
         </Button>
       }

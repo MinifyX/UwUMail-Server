@@ -1,6 +1,5 @@
 import { Button, Card, ICONS, cx } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleX } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { useT } from "@/i18n";
@@ -16,7 +15,7 @@ type Tone = "ok" | "warning" | "problem" | "off";
 const TONES: Record<Tone, { icon: LucideIcon; className: string }> = {
   ok: { icon: ICONS.success, className: "bg-success-tint text-success-ink" },
   warning: { icon: ICONS.warning, className: "bg-warning-tint text-warning-ink" },
-  problem: { icon: CircleX, className: "bg-danger-tint text-danger-ink" },
+  problem: { icon: ICONS.error, className: "bg-danger-tint text-danger-ink" },
   off: { icon: ICONS.help, className: "bg-elevated text-muted" },
 };
 

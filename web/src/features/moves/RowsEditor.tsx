@@ -1,6 +1,5 @@
 import { Button, IconButton, ICONS, Icon, cx } from "@uwusuite/design";
 import { useMutation } from "@tanstack/react-query";
-import { FileUp } from "lucide-react";
 import { useState, type ChangeEvent } from "react";
 import { useT } from "@/i18n";
 import { api, type MoveCsvRead, type MoveRowProblem } from "@/lib/api";
@@ -71,7 +70,7 @@ function CsvImport({
             {t("moves.csv.read")}
           </Button>
           <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line px-3 text-[13px] font-semibold hover:bg-elevated">
-            <Icon icon={FileUp} className="size-4" aria-hidden />
+            <Icon icon={ICONS.import} className="size-4" aria-hidden />
             {t("moves.csv.file")}
             <input type="file" accept=".csv,.txt,text/csv,text/plain" className="sr-only" onChange={readFile} />
           </label>

@@ -1,6 +1,5 @@
 import { Button, Field, Select, Toggle, Card, ICONS, Icon, cx, Dialog } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ImageUp, UserRound } from "lucide-react";
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { useT } from "@/i18n";
@@ -185,7 +184,7 @@ function Current({ picture, round, label }: { picture: PictureFile | null; round
       {picture ? (
         <img src={picture.url} alt={label} className="size-full object-cover" />
       ) : round ? (
-        <Icon icon={UserRound} className="size-9" aria-hidden />
+        <Icon icon={ICONS.account} className="size-9" aria-hidden />
       ) : (
         <Icon icon={ICONS.image} className="size-9" aria-hidden />
       )}
@@ -245,7 +244,7 @@ function PictureButtons({
           if (file) setChosen(URL.createObjectURL(file));
         }}
       />
-      <Button icon={ImageUp} onClick={() => input.current?.click()}>
+      <Button icon={ICONS.addImage} onClick={() => input.current?.click()}>
         {t(picture ? "pictures.replace" : "pictures.upload")}
       </Button>
       {picture && (

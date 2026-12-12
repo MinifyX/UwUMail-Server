@@ -1,5 +1,4 @@
 import { Button, Field, Select, TextInput, Toggle, Card, ICONS, Icon, Dialog } from "@uwusuite/design";
-import { KeySquare } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { ConfirmCloseSecretDialog } from "@/components/ui/ConfirmCloseSecretDialog";
 import { ConfirmDiscardDialog } from "@/components/ui/ConfirmDiscardDialog";
@@ -167,7 +166,7 @@ export function AppPasswordRow({ appPassword, onRevoke }: { appPassword: AppPass
     : t("security.appPasswords.neverUsed");
   return (
     <li className="flex items-start gap-3 border-b border-hairline py-3 last:border-b-0">
-      <Icon icon={KeySquare} className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
+      <Icon icon={ICONS.secret} className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="truncate text-sm font-semibold">{appPassword.name}</span>

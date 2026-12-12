@@ -11,7 +11,7 @@ import {
   Dialog,
 } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileUp, ScrollText } from "lucide-react";
+import { ScrollText } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
@@ -464,7 +464,7 @@ function VpnCard({ view }: { view: VpnView }) {
                 className="hidden"
                 onChange={(event) => void readConf(event.target.files?.[0])}
               />
-              <Button size="sm" icon={FileUp} onClick={() => confFile.current?.click()}>
+              <Button size="sm" icon={ICONS.import} onClick={() => confFile.current?.click()}>
                 {t("vpn.form.readConf")}
               </Button>
               <span className="text-[12px] text-muted">{t("vpn.form.readConfHint")}</span>
@@ -573,7 +573,7 @@ function VpnCard({ view }: { view: VpnView }) {
                   onChange={(event) => void readOvpn(event.target.files?.[0])}
                 />
                 <div>
-                  <Button size="sm" icon={FileUp} onClick={() => ovpnFile.current?.click()}>
+                  <Button size="sm" icon={ICONS.import} onClick={() => ovpnFile.current?.click()}>
                     {t("vpn.form.readOvpn")}
                   </Button>
                 </div>

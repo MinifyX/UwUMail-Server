@@ -1,6 +1,5 @@
 import { Button, Field, TextInput, ICONS, Icon as SuiteIcon, cx } from "@uwusuite/design";
 import { useQuery } from "@tanstack/react-query";
-import { CircleX } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
@@ -16,7 +15,7 @@ const LEVELS: Record<LineLevel, { icon: LucideIcon; className: string }> = {
   ok: { icon: ICONS.success, className: "text-success-ink" },
   unknown: { icon: ICONS.help, className: "text-muted" },
   warning: { icon: ICONS.warning, className: "text-warning-ink" },
-  problem: { icon: CircleX, className: "text-danger-ink" },
+  problem: { icon: ICONS.error, className: "text-danger-ink" },
 };
 
 /** A small heading inside a card. */

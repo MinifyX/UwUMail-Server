@@ -1,6 +1,5 @@
 import { Button, Field, Segmented, Select, TextInput, ICONS, Icon, Dialog } from "@uwusuite/design";
 import { useMutation } from "@tanstack/react-query";
-import { UserRound } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { useT } from "@/i18n";
 import { api, type NewRule, type Rule, type RuleChange, type SenderKind } from "@/lib/api";
@@ -257,7 +256,7 @@ export function RuleDialog({
             </span>
             {rule.createdBy && (
               <span className="inline-flex items-center gap-1">
-                <Icon icon={UserRound} className="size-3" aria-hidden />
+                <Icon icon={ICONS.account} className="size-3" aria-hidden />
                 {t("spam.rules.createdBy", { name: rule.createdBy })}
               </span>
             )}
