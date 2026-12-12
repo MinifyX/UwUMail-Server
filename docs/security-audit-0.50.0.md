@@ -34,7 +34,7 @@ shows Nyu) and ship in the public image is taken as given; see DS-4.
 | --- | --- | --- | --- |
 | High | 0 | 0 | 0 |
 | Medium | 0 | 0 | 0 |
-| Low | 3 (DS-1 … DS-3) | 0 | 3 |
+| Low | 3 (DS-1 … DS-3) | 2 (DS-2, DS-3) | 1 (DS-1) |
 | Informational | 1 (DS-4) | 0 | 1 (accepted) |
 
 Checked and fine:
@@ -105,7 +105,7 @@ Checked and fine:
 | Recommended fix | In `dsn.rs` `notify`, use plain `ingest` when the return path came from `srs::reverse` (`unwrapped.is_some()`), since then no local user caused the bounce. Cap the quoted reply (e.g. 300 characters in `single_line`) and label it as the receiving server's answer. Use `ingest` for reminders of events whose organiser is not the account itself (`itip` organiser ≠ own addresses), or leave `title`/`place` out of the subject. Test: an SRS bounce for a forwarded mail is not marked. |
 | Status | open. |
 
-### DS-2 — The CI step keeps the token on the command line and in the clone *(Low, open)*
+### DS-2 — The CI step keeps the token on the command line and in the clone *(Low, fixed)*
 
 | Field | Content |
 | --- | --- |
@@ -116,9 +116,9 @@ Checked and fine:
 | Cause | The token is part of the clone URL, so it is in the process arguments and in `$RUNNER_TEMP/nyu/.git/config`. The clone is removed only by the last line. The step runs with `bash -e`, so any failure in between (for example `assets/*.webp` no longer matching after a change in the Nyu repo, which makes `cp` fail) skips the `rm -rf` and leaves the token on disk. The scope of `NYU_TOKEN` is not recorded. |
 | Impact | Small: the runner is ephemeral and the job stops on the failure. A token with more than read access to one repository would be worth more than the pictures it guards. |
 | Recommended fix | Replace the clone with `actions/checkout` (pinned) using `repository: MinifyX/Nyu`, `token: ${{ secrets.NYU_TOKEN }}`, `path: nyu-src`, `persist-credentials: false` and `sparse-checkout: assets`, then copy (see DS-3) and remove the folder. Alternatively keep `git clone` with `trap 'rm -rf "$RUNNER_TEMP/nyu"' EXIT` and pass the token through `git -c http.extraHeader=…` instead of the URL. Make `NYU_TOKEN` a fine-grained token with Contents: read on MinifyX/Nyu only, with an expiry, and write that down in docs/branding.md. |
-| Status | open. |
+| Status | fixed in 0.50.0: `actions/checkout` with `persist-credentials: false` and `sparse-checkout: assets` into `nyu-src`, removed after the copy; the step only runs when the secret exists. `NYU_TOKEN` is fine-grained, Contents read-only on MinifyX/Nyu (comment in ci.yml). |
 
-### DS-3 — Symlinks or stray files from the Nyu repo end up in the public image *(Low, open)*
+### DS-3 — Symlinks or stray files from the Nyu repo end up in the public image *(Low, fixed)*
 
 | Field | Content |
 | --- | --- |
@@ -129,7 +129,7 @@ Checked and fine:
 | Cause | `cp` dereferences symlinks given as arguments, so `assets/x.webp` pointing at a file on the runner (for example under `$HOME` or `$RUNNER_TEMP`) copies that file's content into `dist/nyu`, and from there into the image, which is public and served by `/nyu/x.webp` on every installation. |
 | Impact | Content of files on the CI runner published in the image and on every server. The image job holds `packages: write` and `id-token: write`, but no long-lived files with secrets at that point; the risk is small but the image is public. |
 | Recommended fix | Copy only regular files: `find "$SRC/assets" -maxdepth 1 -type f \( -name '*.webp' -o -name uwu.json \) -exec cp -- {} dist/nyu/ \;`, or `cp -P` plus a `find dist/nyu ! -type f` check that fails the step. Optionally cap the total size (`du`) to catch an unexpected large file. |
-| Status | open. |
+| Status | fixed in 0.50.0: only regular files (`find -maxdepth 1 -type f`, `*.webp` and `uwu.json`) are copied, and the step fails without `uwu.json`. |
 
 ### DS-4 — The "private" poses are public on every server and in the image *(Informational, accepted)*
 

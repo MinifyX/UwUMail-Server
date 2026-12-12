@@ -261,6 +261,8 @@ jobs:
       # Provenance for the pushed image: a signed statement of which workflow run built it.
       id-token: write
       attestations: write
+    env:
+      HAS_NYU_TOKEN: ${{ secrets.NYU_TOKEN != '' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -292,19 +294,28 @@ jobs:
         # Artifacts do not keep file modes.
         run: chmod +x dist/amd64/uwumail-server dist/arm64/uwumail-server
       # Nyu's painted poses are private (MinifyX/Nyu) and never in this repository; the official
-      # image gets them from there. Without the secret the image simply has no Nyu.
+      # image gets them from there. NYU_TOKEN: fine-grained, Contents read-only on MinifyX/Nyu only.
+      # Without the secret the image simply has no Nyu.
+      - name: Nyu's poses (checkout)
+        if: ${{ env.HAS_NYU_TOKEN == 'true' }}
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: MinifyX/Nyu
+          token: ${{ secrets.NYU_TOKEN }}
+          path: nyu-src
+          persist-credentials: false
+          sparse-checkout: assets
       - name: Nyu's poses
-        env:
-          NYU_TOKEN: ${{ secrets.NYU_TOKEN }}
         run: |
           mkdir -p dist/nyu
-          if [ -z "$NYU_TOKEN" ]; then
+          if [ ! -d nyu-src/assets ]; then
             echo "No NYU_TOKEN secret: the image has no Nyu."
             exit 0
           fi
-          git clone --quiet --depth 1 "https://x-access-token:${NYU_TOKEN}@github.com/MinifyX/Nyu.git" "$RUNNER_TEMP/nyu"
-          cp "$RUNNER_TEMP"/nyu/assets/uwu.json "$RUNNER_TEMP"/nyu/assets/*.webp dist/nyu/
-          rm -rf "$RUNNER_TEMP/nyu"
+          # Regular files only: a symlink in the Nyu repo must not pull a runner file into the image.
+          find nyu-src/assets -maxdepth 1 -type f \( -name '*.webp' -o -name uwu.json \) -exec cp -- {} dist/nyu/ \;
+          test -f dist/nyu/uwu.json
+          rm -rf nyu-src
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
