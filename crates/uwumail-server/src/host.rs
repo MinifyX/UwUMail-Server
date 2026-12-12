@@ -122,12 +122,13 @@ impl HostBackend for HostBridge {
             })
             .unwrap_or_default();
         // Written by the helper when it scheduled a restart, gone when it called it off. One from
-        // the past is a restart that happened (or never did): nothing to count down to.
+        // the past is a restart that happened (or never did): nothing to count down to. Nothing
+        // further than a day either: the portal would have no sensible time to show.
         let reboot_at = self
             .read("reboot.json")
             .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
             .and_then(|due| due["at"].as_i64())
-            .filter(|at| *at > unix_now());
+            .filter(|at| (unix_now() + 1..=unix_now() + 86_400).contains(at));
         HostView { available: true, machine, job, log, command: String::new(), reboot_at }
     }
 
@@ -230,6 +231,8 @@ mod tests {
         assert_eq!(bridge.view().reboot_at, Some(due));
         std::fs::write(dir.path().join("reboot.json"), "{\"at\":1}").unwrap();
         assert_eq!(bridge.view().reboot_at, None, "a restart from the past is over");
+        std::fs::write(dir.path().join("reboot.json"), format!("{{\"at\":{}}}", i64::MAX)).unwrap();
+        assert_eq!(bridge.view().reboot_at, None, "no time the portal could not show");
         bridge.ask("uwumail-update", &[("channel", "beta"), ("compose", "keep")]).await.unwrap();
         let asked = std::fs::read_to_string(dir.path().join("jobs.jsonl")).unwrap();
         let line: serde_json::Value = serde_json::from_str(asked.lines().last().unwrap()).unwrap();

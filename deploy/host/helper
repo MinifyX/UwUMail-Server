@@ -689,7 +689,8 @@ do_reboot() {
   # In the foreground and with what it says kept: a restart that did not get scheduled used to
   # look done in the portal. Where logind did not take it, systemd itself gets a timer for it.
   if { said=$(shutdown -r +1 "UwUMail: update" 2>&1) && [ -e /run/systemd/shutdown/scheduled ]; } ||
-    said="$said"$'\n'$(systemd-run --quiet --unit=uwumail-reboot --on-active=1min systemctl start reboot.target 2>&1); then
+    said="$said"$'\n'$(systemctl reset-failed uwumail-reboot.timer uwumail-reboot.service >/dev/null 2>&1
+      systemd-run --quiet --unit=uwumail-reboot --on-active=1min systemctl start reboot.target 2>&1); then
     note_reboot
     printf 'the machine restarts in a minute\n%s\n' "$said" | job_log "$id"
     job_state "$id" "done"
@@ -705,15 +706,26 @@ do_reboot() {
 note_reboot() {
   local usec due
   usec=$(sed -n 's/^USEC=\([0-9]\{1,18\}\)$/\1/p' /run/systemd/shutdown/scheduled 2>/dev/null | head -1)
-  if [ -n "$usec" ]; then due=$((usec / 1000000)); else due=$(($(date +%s) + 60)); fi
+  if [ -n "$usec" ]; then due=$((10#$usec / 1000000)); else due=$(($(date +%s) + 60)); fi
   jq -n --argjson at "$due" '{at: $at}' 2>/dev/null | safe_write "$bridge/reboot.json.tmp" &&
     mv -fT "$bridge/reboot.json.tmp" "$bridge/reboot.json"
 }
 
 # Calls off a restart asked for from the portal: logind's, and the timer that stands in for it.
 do_reboot_cancel() {
-  local id="$1" said
-  said=$(shutdown -c 2>&1)
+  local id="$1" said=""
+  # Only the restart this helper scheduled: logind's file belongs to root and names its message,
+  # so a restart an admin or unattended-upgrades planned is never called off from the portal.
+  local planned=/run/systemd/shutdown/scheduled
+  if [ -e "$planned" ]; then
+    if grep -qx 'MODE=reboot' "$planned" && grep -qxF 'WALL_MESSAGE=UwUMail: update' "$planned"; then
+      said=$(shutdown -c 2>&1)
+    else
+      printf 'the planned shutdown was not asked for from the portal\n' | job_log "$id"
+      job_state "$id" failed "this restart was not asked for here"
+      return 1
+    fi
+  fi
   systemctl stop uwumail-reboot.timer >/dev/null 2>&1
   if [ -e /run/systemd/shutdown/scheduled ] || systemctl is-active --quiet uwumail-reboot.timer; then
     printf '%s\n' "$said" | job_log "$id"

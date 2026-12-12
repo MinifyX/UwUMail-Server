@@ -241,6 +241,11 @@ function Warning({ children }: { children: ReactNode }) {
   return <p className="rounded-control bg-warning-tint px-3 py-2 text-[13px] text-warning-ink">{children}</p>;
 }
 
+/** Whether a restart is still to come, within a day: anything else is no time worth showing. */
+function rebootAhead(at: number | null | undefined, now = Date.now() / 1000): at is number {
+  return typeof at === "number" && at > now && at <= now + 86_400;
+}
+
 /**
  * A restart asked for from here, counted down, with the button that calls it off. Screen readers
  * hear the time once, not every second; the failure of the last try stays next to the button.
@@ -258,7 +263,7 @@ function RebootCountdown({
 }) {
   const { t, i18n } = useT();
   const [now, setNow] = useState(() => Date.now() / 1000);
-  const ahead = typeof at === "number" && at > now;
+  const ahead = rebootAhead(at, now);
   useEffect(() => {
     if (!ahead) return;
     const timer = window.setInterval(() => setNow(Date.now() / 1000), 1000);
@@ -452,7 +457,7 @@ function ComponentsCard({ view, control }: { view: UpdatesView; control: RunCont
               <RebootCountdown at={host.rebootAt} kind="hostRebootCancel" view={view} control={control} />
               <div className="flex flex-wrap gap-2">
                 {machine.updates > 0 && act("hostSystem", t("updates.one"))}
-                {machine.rebootRequired && !host.rebootAt && act("hostReboot", t("updates.restart"), true)}
+                {machine.rebootRequired && !rebootAhead(host.rebootAt) && act("hostReboot", t("updates.restart"), true)}
               </div>
               <p className="text-[12px] text-muted">{t("host.liability")}</p>
             </Row>
@@ -500,7 +505,7 @@ function ComponentsCard({ view, control }: { view: UpdatesView; control: RunCont
                 <div className="flex flex-wrap gap-2">
                   {system.updates > 0 && act("gatewaySystem", t("updates.one"))}
                   {system.rebootRequired &&
-                    !gateway.machine?.rebootAt &&
+                    !rebootAhead(gateway.machine?.rebootAt) &&
                     act("gatewayReboot", t("updates.restart"), true)}
                 </div>
               </Row>
