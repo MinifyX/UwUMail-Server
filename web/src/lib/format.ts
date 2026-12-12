@@ -33,8 +33,12 @@ export function formatNumber(value: number, language: string, options?: Intl.Num
   return new Intl.NumberFormat(language, options).format(value);
 }
 
-export function formatDate(unixSeconds: number, language: string): string {
-  return new Intl.DateTimeFormat(language, { dateStyle: "long" }).format(new Date(unixSeconds * 1000));
+export function formatDate(
+  unixSeconds: number,
+  language: string,
+  options: Intl.DateTimeFormatOptions = { dateStyle: "long" },
+): string {
+  return new Intl.DateTimeFormat(language, options).format(new Date(unixSeconds * 1000));
 }
 
 export function formatDateTime(unixSeconds: number, language: string): string {
