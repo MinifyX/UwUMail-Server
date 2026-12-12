@@ -42,10 +42,17 @@ pub(crate) fn authenticity(record: &EmailRecord, raw: &[u8], hostname: &str) -> 
         // The header's own signature is not in the results; a Verification-Info header is read as a guess.
         header_signed: false,
         dmarc_passed: auth.dmarc.as_deref() == Some("pass"),
-        // With a record, DMARC must have passed and an aligned signature be among the passes (autofill
-        // needs DKIM, not a DMARC pass on SPF).
-        dkim_aligned: (no_dmarc_record || auth.dmarc.as_deref() == Some("pass"))
-            && auth.dkim_pass_domains.iter().any(|domain| aligned(domain)),
+        // With a record, DMARC must have passed and the From domain itself have signed: the results do
+        // not say whether DMARC passed on DKIM or on SPF, nor whether it asked for strict alignment
+        // (security-audit-0.48.0 AF-1). Without one, an aligned signature as at delivery.
+        dkim_aligned: if no_dmarc_record {
+            auth.dkim_pass_domains.iter().any(|domain| aligned(domain))
+        } else {
+            auth.dmarc.as_deref() == Some("pass")
+                && auth.from_domain.as_deref().is_some_and(|from| {
+                    auth.dkim_pass_domains.iter().any(|domain| domain.trim_end_matches('.').eq_ignore_ascii_case(from))
+                })
+        },
         spf_aligned: no_dmarc_record && auth.spf_pass_domain.as_deref().is_some_and(aligned),
         from_domain: auth.from_domain.clone(),
     }

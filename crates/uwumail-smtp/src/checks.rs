@@ -196,11 +196,15 @@ pub async fn verify(ctx: &Context, ip: IpAddr, helo: &str, mail_from: &str, raw:
     let verification_signed = verification_signed(&message, &dkim, from_address.as_deref());
     // With a DMARC record its verdict decides; alignment alone only speaks for domains without one
     // (security-audit-0.30.0 R30-02: a record that asks for strict alignment is not bypassed).
-    let no_dmarc_record = dmarc.dmarc_record().is_none();
+    // A lookup that failed is not a domain without a record: then neither alignment counts
+    // (security-audit-0.48.0 AF-3).
+    let no_dmarc_record = dmarc.dmarc_record().is_none()
+        && !matches!(dmarc.dkim_result(), DmarcResult::TempError(_) | DmarcResult::PermError(_));
     let dkim_aligned = if no_dmarc_record {
         dkim_aligned(&dkim, from_domain.as_deref())
     } else {
-        matches!(dmarc.dkim_result(), DmarcResult::Pass)
+        // And aligned by the Public Suffix List, which binds the code's origin (security-audit-0.48.0 AF-2).
+        matches!(dmarc.dkim_result(), DmarcResult::Pass) && dkim_aligned(&dkim, from_domain.as_deref())
     };
     let spf_aligned = no_dmarc_record
         && spf.result() == SpfResult::Pass

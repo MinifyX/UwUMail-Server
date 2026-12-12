@@ -102,7 +102,7 @@ async fn signed_codes_skip_the_greylist_within_the_limit() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_header_without_a_signature_over_it_is_only_a_guess() {
     let a = greylisting_server().await;
-    // SPF passes aligned, so DMARC passes; but SPF vouches for no header.
+    // SPF passes aligned, so DMARC passes; but SPF vouches for no header, nor for the text.
     a.smtp.dns_cache().pin_txt("other.test", "v=spf1 ip4:203.0.113.7 -all").unwrap();
     a.smtp.dns_cache().pin_no_txt("mail.other.test");
     a.smtp.dns_cache().pin_txt("_dmarc.other.test", "v=DMARC1; p=none").unwrap();
@@ -117,7 +117,8 @@ async fn a_header_without_a_signature_over_it_is_only_a_guess() {
     let found = found[0].as_ref().expect("the code in the text");
     assert_eq!(
         (found.source, found.code.as_deref(), found.origin.as_str(), found.autofill),
-        (Source::Heuristic, Some("482911"), "other.test", true)
+        (Source::Heuristic, Some("482911"), "other.test", false),
+        "DMARC on SPF alone shows the guess, but never offers it for autofill"
     );
 }
 
