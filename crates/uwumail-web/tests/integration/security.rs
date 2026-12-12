@@ -140,7 +140,9 @@ async fn second_factors_app_passwords_and_notices() {
     // The server's own notice, so the apps show the UwUMail icon for it.
     let inbox = store.mailboxes(nyu.id).await.unwrap().into_iter().find(|m| m.role == Some(MailboxRole::Inbox));
     let emails = store.emails_in_mailbox(inbox.unwrap().id, 50).await.unwrap();
-    assert!(emails.iter().all(|email| email.system_notice), "every notice here is the server's own");
+    let ids = emails.iter().map(|email| email.id).collect();
+    let records = store.emails_by_ids(nyu.id, ids).await.unwrap();
+    assert!(!records.is_empty() && records.iter().all(|email| email.system_notice), "the server's own notices");
 
     // The main password no longer works in mail apps; an app password does.
     let denied = store.authenticate_mail("nyu@example.org", PASSWORD, AppScope::Smtp, "smtp", "192.0.2.1").await;
