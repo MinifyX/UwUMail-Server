@@ -97,9 +97,14 @@ holds:
 
 - exactly one link sits behind a button such as "Sign in", "Log in",
   "Anmelden", "Verify", "E-Mail bestätigen" or "Passwort zurücksetzen";
-- it is an `https` link to the registrable From domain or a host below it,
-  without user name or password, and its query carries no other address (a
-  click tracker on another domain or a redirect is no such link);
+- it is an `https` link without user name or password, its query carries no
+  other address and it is no click tracker (`/ls/click`, `/wf/click`,
+  `/track/click`, a redirect); it leads to the registrable From domain or a
+  host below it, or, when the From domain's own DKIM signature vouches for the
+  mail (`autofill`), to any other domain: services often send from a mail
+  domain and sign in on their product's. Such a link is marked `foreign`, its
+  `origin` is the link's registrable domain, and clients name the target host
+  on the button and say that it differs from the sender;
 - the text says the link was asked for or expires ("If you didn't request
   this", "nicht angefordert", "This link expires in 10 minutes");
 - the mail is no list, bulk or reply mail (`List-Id`, `Precedence: list`,

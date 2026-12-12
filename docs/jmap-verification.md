@@ -35,16 +35,18 @@ entirely, as any server that does not know it would, and
   "purpose": "login",
   "expiresAt": "2026-11-01T17:05:00Z",
   "source": "header",
-  "autofill": true
+  "autofill": true,
+  "foreign": false
 }
 ```
 
 | Property | Meaning |
 | --- | --- |
 | `kind` | `"otp"`: a code to type; `"link"`: a link to open |
-| `origin` | the host the code belongs to. For a guess, the registrable From domain |
+| `origin` | the host the code belongs to. For a guess, the registrable From domain; for a `foreign` link the link's registrable domain |
 | `code` | the code (`null` for a link without one): digits without the spaces or hyphens a guess found between them, a code with letters with its hyphens (`K7P-2QX`) |
 | `url` | only for a link: an `https` URL on `origin` or a host below it |
+| `foreign` | `true` for a guessed link outside the registrable From domain, only taken on the From domain's own DKIM signature; clients show the target host and that it is not the sender's |
 | `purpose` | `"login"`, `"signup"`, `"confirm-email"`, `"reset-password"`, `"confirm-action"` or `"other"` |
 | `expiresAt` | UTCDate; never more than 24 hours after the mail |
 | `source` | `"header"`: the sender said so in a signed `Verification-Info`; `"heuristic"`: a guess from the text |

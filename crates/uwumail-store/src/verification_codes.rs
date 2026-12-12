@@ -109,22 +109,25 @@ fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, Option<Detected>)
     let kind: String = row.get(1)?;
     let purpose: String = row.get(5)?;
     let source: String = row.get(7)?;
+    let origin: String = row.get(2)?;
     let detected = (|| {
         Some(Detected {
             kind: Kind::parse(&kind)?,
-            origin: row.get(2).ok()?,
+            origin: origin.clone(),
             code: row.get(3).ok()?,
             url: row.get(4).ok()?,
             purpose: Purpose::parse(&purpose)?,
             expires_at: row.get(6).ok()?,
             source: Source::parse(&source)?,
             autofill: row.get(8).ok()?,
+            // The link's domain is not the sender's: the only way they differ (verification.rs).
+            foreign: kind == "link" && row.get::<_, Option<String>>(9).ok()?.is_some_and(|author| author != origin),
         })
     })();
     Ok((email_id, detected))
 }
 
-const COLUMNS: &str = "email_id, kind, origin, code, url, purpose, expires_at, source, autofill";
+const COLUMNS: &str = "email_id, kind, origin, code, url, purpose, expires_at, source, autofill, author_domain";
 
 impl Store {
     /// Receives every code kept from now on.
@@ -629,6 +632,19 @@ mod tests {
         let spf_only = Detected { autofill: false, ..detected.clone() };
         assert_eq!(store.record_verification(account, vec![email], &spf_only, "bank.example").await.unwrap(), [email]);
         assert!(!store.verifications(account, vec![email]).await.unwrap()[&email].autofill);
+
+        // A sign-in link on another domain than the sender's reads back as foreign.
+        let email = deliver(&store, account).await;
+        let link = Detected {
+            kind: Kind::Link,
+            code: None,
+            url: Some("https://platform.target.example/magic-link".into()),
+            origin: "target.example".into(),
+            foreign: true,
+            ..detected.clone()
+        };
+        assert_eq!(store.record_verification(account, vec![email], &link, "sender.example").await.unwrap(), [email]);
+        assert!(store.verifications(account, vec![email]).await.unwrap()[&email].foreign);
 
         // Guessing switched off: only signed headers count.
         prefer(&store, account, "mailVerificationHeuristics", "off").await;

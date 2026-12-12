@@ -3,6 +3,14 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- Codes: sign-in links ("magic links") are also found when the button leads to another domain than
+  the sender's, as long as the From domain's own DKIM signature vouches for the mail; they are
+  marked `foreign` and clients name the target host. Click trackers (`/ls/click`, `/wf/click`) are no
+  sign-in links. Signed link mails go into the automatic cleanup like code mails. The look for codes
+  in the mail of the last day runs once more (detector 3).
+
 ## 0.48.0
 
 - Codes: autofill only when the From domain's own DKIM signature vouches for the mail (and DMARC

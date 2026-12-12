@@ -25,6 +25,7 @@ fn code(code: &str, expires_at: i64) -> Detected {
         expires_at,
         source: Source::Header,
         autofill: true,
+        foreign: false,
     }
 }
 

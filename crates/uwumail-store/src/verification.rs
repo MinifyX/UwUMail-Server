@@ -36,7 +36,7 @@ const MAX_TEXT: usize = 16 * 1024;
 pub const MAX_MESSAGE: usize = 1024 * 1024;
 /// Raise it whenever [`detect`] finds something it did not before: the one-time re-scan after an
 /// update runs once per value, not once per release (security-audit-0.30.0 R30-05).
-pub const DETECTOR_VERSION: u32 = 2;
+pub const DETECTOR_VERSION: u32 = 3;
 /// A code is never valid for longer, whatever the sender writes.
 pub const MAX_VALIDITY: i64 = 24 * 3600;
 /// How long a guessed code counts as valid when the text says nothing about it.
@@ -145,6 +145,10 @@ pub struct Detected {
     /// so the domain the origin is bound to is really the sender's. A guess on SPF alone, also one
     /// DMARC let through on SPF, is shown, never filled in.
     pub autofill: bool,
+    /// A sign-in link that leads outside the registrable From domain (`origin` is then the link's
+    /// registrable domain): only taken when the From domain's own DKIM signature vouches for the mail,
+    /// and clients name the target host.
+    pub foreign: bool,
 }
 
 impl Detected {
@@ -158,6 +162,7 @@ impl Detected {
             "expiresAt": utc(self.expires_at),
             "source": self.source.as_str(),
             "autofill": self.autofill,
+            "foreign": self.foreign,
         });
         if let Some(url) = &self.url {
             object["url"] = url.clone().into();
@@ -265,17 +270,21 @@ fn find(raw: &[u8], auth: &Authenticity, received_at: i64) -> Option<Detected> {
         }
     }
     let text = cut(&text, MAX_TEXT);
-    let (kind, code, url, purpose, validity) = match guess(text) {
-        Some((code, purpose, validity)) => (Kind::Otp, Some(code), None, purpose, validity),
+    let (kind, code, url, origin, purpose, validity) = match guess(text) {
+        Some((code, purpose, validity)) => (Kind::Otp, Some(code), None, from_domain.clone(), purpose, validity),
         None if !is_list_mail(&message) => {
-            let (url, purpose, validity) = guess_link(&html?.links, text, &from_domain)?;
-            (Kind::Link, None, Some(url), purpose, validity)
+            // A link to another domain only on the From domain's own signature: SPF says nothing
+            // about where the text sends anybody.
+            let (url, origin, purpose, validity) = guess_link(&html?.links, text, &from_domain, auth.dkim_aligned)?;
+            (Kind::Link, None, Some(url), origin, purpose, validity)
         }
         None => return None,
     };
+    let foreign = origin != from_domain;
     Some(Detected {
         kind,
-        origin: from_domain,
+        origin,
+        foreign,
         code,
         url,
         purpose,
@@ -491,6 +500,7 @@ fn from_header(value: &str, from_domain: &str, sent: Option<i64>, received_at: i
         expires_at: expires.min(latest),
         source: Source::Header,
         autofill: true,
+        foreign: false,
     })
 }
 
@@ -503,6 +513,12 @@ fn is_code(code: &str) -> bool {
 
 /// `url` when it is an `https` link to `origin` or a host below it, without user name or password.
 fn https_below(url: &str, origin: &str) -> Option<String> {
+    let host = https_host(url)?;
+    (host == origin || host.ends_with(&format!(".{origin}"))).then(|| url.to_owned())
+}
+
+/// The host of an `https` URL without user info, in lower case; nothing for anything else.
+fn https_host(url: &str) -> Option<String> {
     if url.len() > MAX_URL || url.bytes().any(|b| b <= b' ' || b == 0x7f || b == b'"' || b == b'<' || b == b'>') {
         return None;
     }
@@ -517,7 +533,7 @@ fn https_below(url: &str, origin: &str) -> Option<String> {
         None => authority,
     };
     let host = host.to_ascii_lowercase();
-    (is_host(&host) && (host == origin || host.ends_with(&format!(".{origin}")))).then(|| url.to_owned())
+    is_host(&host).then_some(host)
 }
 
 // --- The guess -------------------------------------------------------------------------------
@@ -1036,20 +1052,30 @@ fn is_list_mail(message: &mail_parser::Message<'_>) -> bool {
 /// Whether a link carries another address in its query, the way a redirect does: the link to the
 /// From domain then takes the reader elsewhere (F2).
 fn redirects(url: &str) -> bool {
-    let query = url.split_once('?').map(|(_, query)| query.to_ascii_lowercase()).unwrap_or_default();
+    let lower = url.to_ascii_lowercase();
+    let (path, query) = lower.split_once('?').unwrap_or((&lower, ""));
     ["=http", "=//", "%3a%2f%2f", "%2f%2f"].iter().any(|sign| query.contains(sign))
+        // Click trackers of mailing services (SendGrid `/ls/click`, `/wf/click`, and the like).
+        || ["/ls/click", "/wf/click", "/click?", "/track/click"].iter().any(|sign| path.contains(sign) || lower.contains(sign))
 }
 
 /// The one sign-in or confirmation link of an HTML mail, what it is for and how long it is valid.
 /// As shy as the code: exactly one link behind a button such as "Sign in" or "E-Mail bestätigen",
 /// an `https` link to the From domain or below it that leads nowhere else, and a text that says it
 /// was asked for or expires. A newsletter's "Jetzt anmelden" for an event says neither.
-fn guess_link(links: &[(String, String)], text: &str, from_domain: &str) -> Option<(String, Purpose, i64)> {
+/// The one sign-in button of the mail: its URL, the registrable domain it is for, purpose and
+/// validity. Below the From domain, or with `foreign` (the From domain signed the mail) anywhere.
+fn guess_link(
+    links: &[(String, String)],
+    text: &str,
+    from_domain: &str,
+    foreign: bool,
+) -> Option<(String, String, Purpose, i64)> {
     let lower = text.to_lowercase();
     if !LINK_SIGNS.iter().any(|sign| lower.contains(sign)) {
         return None;
     }
-    let mut found: Vec<String> = Vec::new();
+    let mut found: Vec<(String, String)> = Vec::new();
     for (href, label) in links {
         let label = label.to_lowercase();
         let label = label.trim_matches(|c: char| !c.is_alphanumeric());
@@ -1059,7 +1085,18 @@ fn guess_link(links: &[(String, String)], text: &str, from_domain: &str) -> Opti
         if !button {
             continue;
         }
-        let Some(url) = https_below(href, from_domain).filter(|url| !redirects(url)) else { continue };
+        if redirects(href) {
+            continue;
+        }
+        let origin = match https_below(href, from_domain) {
+            Some(_) => from_domain.to_owned(),
+            None if foreign => match https_host(href).as_deref().and_then(registrable_domain) {
+                Some(origin) => origin,
+                None => continue,
+            },
+            None => continue,
+        };
+        let url = (href.to_owned(), origin);
         if !found.contains(&url) {
             found.push(url);
         }
@@ -1067,8 +1104,8 @@ fn guess_link(links: &[(String, String)], text: &str, from_domain: &str) -> Opti
             return None;
         }
     }
-    let url = found.pop()?;
-    Some((url, purpose_of(&lower), validity_of(&lower)))
+    let (url, origin) = found.pop()?;
+    (url.len() <= MAX_URL).then(|| (url, origin, purpose_of(&lower), validity_of(&lower)))
 }
 
 /// What the wording says the code is for. Resetting a password says "sign in" too, so it goes
@@ -1412,11 +1449,58 @@ mod tests {
         assert_eq!((found.url.as_deref(), found.purpose), (Some("https://shop.example/confirm/xyz"), Purpose::Signup));
     }
 
+    /// A console sign-in mail as a mailing service sends it, tokens replaced: the button leads to
+    /// the product's domain, every other link through the service's click tracker.
+    fn console_mail() -> Vec<u8> {
+        let tracker = "https://url8792.mail.sender.example/ls/click?upn=u001.PLACEHOLDER";
+        format!(
+            "From: Sender <no-reply-abc@mail.sender.example>\r\nTo: user@example.com\r\n\
+             Subject: Your secure link to the Console is here\r\nMIME-Version: 1.0\r\n\
+             Content-Type: text/html; charset=utf-8\r\n\r\n\
+             <table><tr><td><img src=\"{tracker}-img\"><h1>Sign in to Console</h1>\
+             <p>Click the button below to finish signing in. This link expires in 10 minutes.</p>\
+             <a href=\"https://platform.target.example/magic-link#0123456789abcdef:dXNlckBleGFtcGxlLmNvbQ==\">Sign in</a>\
+             <p>If you didn't request this email, you can safely ignore it.</p>\
+             <p><a href=\"{tracker}-support\">Support</a> <a href=\"{tracker}-help\">Help</a> \
+             <a href=\"{tracker}-privacy\">Privacy</a></p></td></tr></table>\r\n"
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_sign_in_link_to_another_domain_needs_the_senders_signature() {
+        let signed = Authenticity {
+            dmarc_passed: true,
+            dkim_aligned: true,
+            from_domain: Some("mail.sender.example".into()),
+            ..Default::default()
+        };
+        let found = detect(&console_mail(), &signed, NOW).unwrap();
+        assert_eq!(found.kind, Kind::Link);
+        assert_eq!(
+            found.url.as_deref(),
+            Some("https://platform.target.example/magic-link#0123456789abcdef:dXNlckBleGFtcGxlLmNvbQ==")
+        );
+        assert_eq!((found.origin.as_str(), found.foreign, found.autofill), ("target.example", true, true));
+        assert_eq!((found.purpose, found.expires_at), (Purpose::Login, NOW + 600));
+        assert_eq!(found.to_json()["foreign"], true);
+        // DMARC on SPF alone: no link to another domain.
+        let spf = Authenticity { dkim_aligned: false, ..signed.clone() };
+        assert_eq!(detect(&console_mail(), &spf, NOW), None);
+        // A link on the sender's own domain is no foreign one.
+        let own = sign_in("https://login.shop.example/magic", "Sign in", "If you didn't request this, ignore it.");
+        assert!(!detect(&own, &unsigned(), NOW).unwrap().foreign);
+    }
+
     #[test]
     fn other_links_are_no_sign_in_links() {
         let note = "If you didn't request this email, you can safely ignore it.";
+        // Another domain without the From domain's own signature (SPF alone).
+        let spf = Authenticity { spf_aligned: true, ..unvouched() };
+        assert_eq!(detect(&sign_in("https://tracker.example/r?u=shop.example", "Sign in", note), &spf, NOW), None);
         for (href, button) in [
-            ("https://tracker.example/r?u=shop.example", "Sign in"),
+            ("https://url8792.mail.shop.example/ls/click?upn=abc", "Sign in"),
+            ("https://tracker.example/wf/click?upn=abc", "Sign in"),
             ("http://shop.example/magic", "Sign in"),
             ("https://shop.example@evil.example/magic", "Sign in"),
             ("https://shop.example/sale", "Jetzt shoppen"),
