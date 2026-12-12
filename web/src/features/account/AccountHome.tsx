@@ -61,7 +61,7 @@ function AddressList({ addresses }: { addresses: string[] }) {
       {hidden > 0 && (
         <button
           type="button"
-          className="mt-3 flex items-center gap-1 text-[13px] font-semibold text-pink hover:underline"
+          className="mt-3 flex items-center gap-1 text-[13px] font-semibold text-pink-ink hover:underline"
           onClick={() => setExpanded(!expanded)}
           aria-expanded={expanded}
         >

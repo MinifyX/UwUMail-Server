@@ -476,7 +476,7 @@ function BackgroundCard({ view, webmail }: { view: AccountAssistView; webmail: b
           {webmail && (
             <a
               href="/mail"
-              className="inline-flex items-center gap-1 self-start font-semibold text-pink hover:underline"
+              className="inline-flex items-center gap-1 self-start font-semibold text-pink-ink hover:underline"
             >
               <Icon icon={ICONS.openExternal} className="size-3.5" aria-hidden />
               {t("assist.background.openWebmail")}

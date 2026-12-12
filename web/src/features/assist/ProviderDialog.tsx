@@ -285,7 +285,7 @@ function ProviderForm({
                   href={kind.keyUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 self-start font-semibold text-pink hover:underline"
+                  className="inline-flex items-center gap-1 self-start font-semibold text-pink-ink hover:underline"
                 >
                   <Icon icon={ICONS.openExternal} className="size-3.5" aria-hidden />
                   {t("assist.form.keyWhere", { kind: kind.name })}
