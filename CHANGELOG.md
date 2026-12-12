@@ -3,6 +3,21 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.44.0
+
+- Admin and account portal, from a UI check on phone and desktop in light and dark: the new-move
+  page no longer scrolls sideways on phones; long dialogs keep their buttons in a fixed footer;
+  sub-page tabs sit in one row that scrolls sideways instead of wrapping; readable text and links
+  use the tested ink colours (`text-muted`, `text-pink-ink`) instead of `faint` and plain pink;
+  the phone tab bar says "Warteschlange"; known fetch errors such as a refused password are shown
+  in the UI language; chart labels no longer overlap at the right edge; spam scores use the local
+  decimal separator; the calendar import uses the suite's upload button.
+- Web: @uwusuite/design 1.20.0 (menus in the top layer, scrolling tab rows, accent-coloured
+  checkboxes, larger touch targets on phones).
+- Webmail 0.39.0: shop logos for shipping services, the fixes from the same UI check (reader
+  toolbar, composer footer and menus on phones, save buttons out of the scroll area, dark composer
+  header, contrast) and the mail list width fix.
+
 ## 0.43.2
 
 - Contacts: the one-time backfill of "last contact" after the PRM update (0.41) failed at every
