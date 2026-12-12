@@ -130,7 +130,7 @@ function MetricsFields({ form }: { form: Form }) {
   );
 }
 
-/** Prometheus under Server → Statistics: off by default, with a token and optionally only from some networks. */
+/** Prometheus under Server → Monitoring → Statistics: off by default, with a token and optionally only from some networks. */
 export function MetricsCard() {
   const { t } = useT();
   const query = useQuery({ queryKey: ["admin", "settings"], queryFn: () => api<SettingsView>("/api/admin/settings") });

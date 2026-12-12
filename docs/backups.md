@@ -1,7 +1,7 @@
 # Backups
 
 The server backs up once a night, and whenever I press *Back up now* under
-*Server → Overview → Backups*, to one of three places:
+*Server → Maintenance → Backups*, to one of three places:
 
 - an **SFTP server**, for example a NAS;
 - an **S3 bucket**, at Amazon or any service that speaks the S3 API (MinIO,
@@ -31,7 +31,7 @@ Backups are encrypted by default (ChaCha20-Poly1305, with keyed names, so the
 backup server sees neither content nor which mails exist). When I set up the
 backups, the portal shows the **recovery key** once. Without it the backups
 cannot be read by anyone, so it belongs in a password manager, apart from the
-server. It can be shown again under *Server → Overview → Backups* after confirming the
+server. It can be shown again under *Server → Maintenance → Backups* after confirming the
 password.
 
 Unencrypted backups are possible for a backup server that is encrypted itself.
@@ -120,7 +120,7 @@ docker compose exec uwumail uwumail-server backup check   # is the newest one co
 ## Restoring one mailbox
 
 When someone deleted a folder they still needed, the whole server does not
-have to go back in time. *Server → Overview → Backups → Restore one mailbox*
+have to go back in time. *Server → Maintenance → Backups → Restore one mailbox*
 takes one person's mail out of a snapshot while the server keeps running:
 
 1. **Open** a snapshot. Only its database is fetched, into a scratch folder in
@@ -189,7 +189,7 @@ There are three ways in, and they differ only in where you are standing.
 
 ### From the portal, on a server that is running
 
-*Server → Overview → Backups → Snapshots*, then *Put back* beside the snapshot. The server
+*Server → Maintenance → Backups → Snapshots*, then *Put back* beside the snapshot. The server
 fetches it, stops itself, and the start after that puts the files in place —
 while it runs, the database it would replace is the one it is running on. Docker
 brings the container back by itself; it takes a few minutes.

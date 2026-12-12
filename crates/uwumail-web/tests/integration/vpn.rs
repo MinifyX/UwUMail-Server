@@ -1,4 +1,4 @@
-//! Settings → VPN & proxy: the VPN is stored with its keys, shown without them, handed to the machine's
+//! Settings → Network: the VPN is stored with its keys, shown without them, handed to the machine's
 //! helper to start, and the way out then points at gluetun.
 
 use std::sync::{Arc, Mutex};

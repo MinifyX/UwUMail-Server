@@ -283,7 +283,7 @@ What the carrier said lands in `events`, `status`, `expected` and
 
 ## Carrier lookup
 
-Off by default. An admin switches it on under *Settings → Apps & webmail →
+Off by default. An admin switches it on under *Settings → Extra services →
 Parcel lookup* in the portal, or in the config file:
 
 ```toml
@@ -351,7 +351,7 @@ loses the capability in the session and every `Shipment/*` call answers
 ### For the whole server
 
 An admin switches parcels off for everyone with the setting
-`shipments.enabled` (on by default) under *Settings → Apps & webmail* in the portal, or
+`shipments.enabled` (on by default) under *Settings → Extra services* in the portal, or
 in the config file:
 
 ```toml

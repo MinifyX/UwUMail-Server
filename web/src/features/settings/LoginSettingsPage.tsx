@@ -387,7 +387,7 @@ function DocsLink({ href, label }: { href: string; label: string }) {
 }
 
 /**
- * Server → Settings → Login: logging in to the portal at an OpenID Connect provider, and checking
+ * Server → Security → Sign-in: logging in to the portal at an OpenID Connect provider, and checking
  * passwords at an LDAP directory (docs/login-oidc-ldap.md).
  */
 export function LoginSettingsPage() {

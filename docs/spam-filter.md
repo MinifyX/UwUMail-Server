@@ -710,7 +710,7 @@ these gets `SPAM_TRAP_LISTED`, worth the junk score: Junk, never refused on its
 own. Every new catch starts the 30 days over. Senders anybody here has in an
 address book or has written to are never put on the list and never matched
 against it, and the message is not learned from either. Admins see the list,
-and can take entries off it, under *Logs → Honeypot*.
+and can take entries off it, under *Server → Security → Honeypot*.
 
 Where to get such an address: an old one that only receives spam now does, and
 so does a fresh one that is published nowhere. An address that was once real

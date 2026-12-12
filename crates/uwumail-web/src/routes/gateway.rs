@@ -1,4 +1,5 @@
-//! Server → Setup: the UwUMail Gateway and where this server stands on the internet.
+//! The UwUMail Gateway and where this server stands on the internet (Server → Settings → Network,
+//! Server → Delivery → DNS & reachability).
 
 use std::cmp::Ordering;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};

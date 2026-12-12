@@ -45,7 +45,7 @@ The logo is only set in the portal. It is kept in the database, so it is part of
   someone opens it on its own.
 - `GET /api/info` (for the login page) and `GET /api/session` (for the portal and the webmail,
   under `server.brand`) carry `{ name, custom, color, mascot, logo }`.
-- Changing the logo is written to the change log (*Server → Logs → Changes*); name, colour and
+- Changing the logo is written to the change log (*Server → Monitoring → Changes*); name, colour and
   mascot are ordinary settings and logged like them.
 
 What stays UwUMail: the software's own name where it means the software — the UwUMail app, the

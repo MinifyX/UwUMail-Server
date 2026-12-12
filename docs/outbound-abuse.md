@@ -79,7 +79,7 @@ restart.
 - **Alert.** Every suspension raises a `sendingSuspended` alert (one per
   account) through the usual [admin alerts](admin-alerts.md). The alert names
   the account and goes away when the suspension ends or is lifted.
-- **Server → Logs → Sending** lists the current suspensions with the reason and
+- **Server → Delivery → Sending log** lists the current suspensions with the reason and
   the time left. *Lift now* ends a suspension early and forgets the strikes that
   led to it, for example after the account's password was changed. Lifting is
   written to the change log as `sending.lift`.
@@ -138,7 +138,7 @@ for 180 days, at most 5,000.
 
 ## Login block exemptions by host name
 
-`login_block_exempt` (*Server → Logs → Blocks*, at most 200 entries) also
+`login_block_exempt` (*Server → Security → Blocks*, at most 200 entries) also
 accepts host names, for an office or home line with a changing address and a
 dynamic DNS name. The server resolves each name every 5 minutes (A and AAAA)
 and also right after the list changes. At most 16 addresses per name are used.

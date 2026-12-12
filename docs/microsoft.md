@@ -55,7 +55,7 @@ a relay or from a server that only talks like Microsoft: anyone could write
 never count against the sending account (see [outbound abuse](outbound-abuse.md)).
 
 Mail that bounced anyway (the block lasted longer, or it was refused before the
-hold existed) is listed under *Server → Queue → Refused mail*. Once the address
+hold existed) is listed under *Server → Delivery → Queue → Refused mail*. Once the address
 is delisted, **Fixed** on one entry puts it back into the queue, together with
 every other refusal with the same cause: for Microsoft the same block list code
 (`S3150` for hotmail.com, outlook.com and live.com alike), otherwise the same
@@ -88,7 +88,7 @@ deleted stays on the list (`skipped`). `POST /api/admin/queue/refused/{id}/resen
 
 ## The Microsoft page
 
-*Server → Microsoft* lists the issues with what each one means and what to do,
+*Server → Delivery → Microsoft* lists the issues with what each one means and what to do,
 and a checklist of Microsoft's rules for senders to Outlook.com (a must above
 5,000 mails a day since May 2025, sensible for everyone):
 

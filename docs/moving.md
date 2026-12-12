@@ -117,7 +117,7 @@ that came stays.
   name, and only to public addresses: the name is checked again before every
   turn, so it cannot come to point at this machine or the local network. When
   the admin sends fetching through the egress proxy (*Server → Settings →
-  VPN & proxy*, `egress.fetch`), moves take it too.
+  Network*, `egress.fetch`), moves take it too.
 - Starting a move and going on with one log in at the provider, so both are
   limited to ten an hour per person. At most five moves can exist at once, and
   an address of this server cannot be moved into itself.

@@ -310,7 +310,7 @@ impl VpnConfig {
 
     /// `.env.vpn` as a person would copy it onto the machine.
     pub fn env_file(&self) -> String {
-        let mut text = String::from("# The VPN for UwUMail (gluetun), from the portal: Settings -> VPN & proxy.\n");
+        let mut text = String::from("# The VPN for UwUMail (gluetun), from the portal: Settings -> Network.\n");
         for (key, value) in self.env() {
             text.push_str(&format!("{key}='{value}'\n"));
         }

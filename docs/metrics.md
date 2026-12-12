@@ -10,7 +10,7 @@ It is off until an admin switches it on, and then it never answers everyone.
 
 ## Switching it on
 
-Under *Server → Statistics → Prometheus metrics*:
+Under *Server → Monitoring → Export*:
 
 - **Serve metrics** switches `/metrics` on. While it is off, the address answers
   `404` like any address that does not exist.

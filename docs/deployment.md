@@ -70,7 +70,7 @@ The assistant
    yours; your reply from there shows that mail from outside arrives.
 
 The code stops working once the admin exists. The checks stay in the portal
-under *Server → Overview → Mail flow*.
+under *Server → Delivery → DNS & reachability*.
 
 The port 25 check calls the server on its own public address. It cannot see a
 provider blocking port 25 inbound, and some routers cannot reach themselves
@@ -236,7 +236,7 @@ JMAP token endpoint) shares one count of failed logins:
   again by themselves.
 
 Who is kept out, since when, why and with which login is listed in the portal
-under *Server → Logs → Blocks*, with a button that lets an address back in
+under *Server → Security → Blocks*, with a button that lets an address back in
 (at the UwUMail Gateway too). The gateway is only told about a network that
 is kept out for long once it has come back ten times, so one bad login never
 reaches the firewall there, and its bans leave port 25 alone
@@ -481,7 +481,7 @@ outside; that reply also proves that incoming mail reaches the server.
 | `0.1.0` | exactly this version |
 
 With the machine's helper (the installer sets it up; see
-[install.md](install.md)) everything is updated from *Server → Updates*, and
+[install.md](install.md)) everything is updated from *Server → Maintenance → Updates*, and
 nowhere else in the portal. *Update everything* takes what is waiting in one
 run, in this order, and each of them also has a button of its own:
 
@@ -523,7 +523,7 @@ A server set up before 0.4.0 fetches the script once first:
 
 Database migrations run automatically on start. Once a day the server asks
 GitHub what is newer on its channel (for `edge`: which commits came since) and
-shows it under *Server → Updates* with the changes. The check can be switched
+shows it under *Server → Maintenance → Updates* with the changes. The check can be switched
 off there. Nothing installs itself: the update happens when somebody presses
 the button or runs the script.
 

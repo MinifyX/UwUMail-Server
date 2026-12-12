@@ -62,7 +62,7 @@ Per domain and day, at most 100 different kinds of failure are told apart; past
 that they are only counted, without hosts and addresses, so a domain with ever
 new MX hosts cannot fill the database.
 
-In the portal, *Accounts & domains → Reports → Reports we send* lists what went
+In the portal, *Server → Delivery → Reports → Reports we send* lists what went
 out, to where, and why a report could not be sent. The switch there is the same
 as the setting below.
 

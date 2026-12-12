@@ -110,7 +110,7 @@ first; that admin can grant it, or you register your own app.
    The device code flow needs it; there is no secret.
 3. *API permissions → Add a permission → Microsoft Graph → Delegated*:
    `IMAP.AccessAsUser.All`, `SMTP.Send`, `offline_access`, `email`, `openid`.
-4. Copy the *Application (client) ID* into *Server → Einstellungen → Anmeldung →
+4. Copy the *Application (client) ID* into *Server → Sicherheit → Anmeldung →
    Abrufkonten: Microsoft und Google* (`fetch.oauth.microsoft_client_id`).
 
 A grant belongs to the client it was made with: after changing the client ID,
