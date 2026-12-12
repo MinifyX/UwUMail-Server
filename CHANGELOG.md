@@ -3,6 +3,12 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.46.0
+
+- Webmail 0.41.0: right-clicking a mail in the list opens the full action menu (reply, reply all,
+  forward, archive, read/unread, flag, move, remind, spam, delete), with the labels below; with
+  several mails selected it acts on the selection.
+
 ## 0.45.0
 
 Security audit and review from 12.12.2026. Nothing critical or high was found; these are the fixes.
