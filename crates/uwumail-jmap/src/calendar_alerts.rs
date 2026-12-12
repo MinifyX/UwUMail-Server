@@ -502,7 +502,17 @@ impl crate::Jmap {
                 Some(rid) => rid.replacen('T', " ", 1).get(..16).unwrap_or(rid).to_owned(),
                 None => summary.when.clone(),
             };
-            if let Err(err) = self.inner.smtp.send_reminder(&account, &summary.title, &when, &summary.location).await {
+            // Someone else's invitation: its title and place are text from outside.
+            let organizer = calendar.as_ref().and_then(uwumail_store::itip::organizer);
+            let own = match organizer {
+                None => true,
+                Some(organizer) => store.own_addresses(due.account_id).await.is_ok_and(|own| {
+                    own.addresses.iter().any(|address| address.address.eq_ignore_ascii_case(&organizer))
+                }),
+            };
+            if let Err(err) =
+                self.inner.smtp.send_reminder(&account, &summary.title, &when, &summary.location, own).await
+            {
                 tracing::warn!(%err, login = %account.login, "the mail of a calendar alert could not be sent");
             }
             return;
