@@ -572,9 +572,9 @@ impl WebPush {
         for target in targets.iter().filter(|t| wants_named(t, "EmailPreview")) {
             for &(account_id, since) in new_mail.get(&target.account_id).into_iter().flatten() {
                 let key = (target.account_id, account_id);
-                if !bodies.contains_key(&key) {
+                if let std::collections::hash_map::Entry::Vacant(slot) = bodies.entry(key) {
                     let preview = store.push_preview(account_id, since, target.account_id).await.ok().flatten();
-                    bodies.insert(key, preview.map(|p| preview_json(account_id, &p)));
+                    slot.insert(preview.map(|p| preview_json(account_id, &p)));
                 }
                 let Some(Some(body)) = bodies.get(&key).cloned() else { continue };
                 let (push, target) = (self.clone(), target.clone());
