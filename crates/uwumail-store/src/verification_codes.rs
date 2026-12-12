@@ -121,7 +121,12 @@ fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, Option<Detected>)
             source: Source::parse(&source)?,
             autofill: row.get(8).ok()?,
             // The link's domain is not the sender's: the only way they differ (verification.rs).
-            foreign: kind == "link" && row.get::<_, Option<String>>(9).ok()?.is_some_and(|author| author != origin),
+            // Registrable domains: a signed header may name a host below the sender's (ML-6).
+            foreign: kind == "link"
+                && source == "heuristic"
+                && row.get::<_, String>(9).ok().is_some_and(|author| {
+                    crate::verification::registrable_domain(&origin).is_some_and(|own| own != author)
+                }),
         })
     })();
     Ok((email_id, detected))
@@ -645,6 +650,17 @@ mod tests {
         };
         assert_eq!(store.record_verification(account, vec![email], &link, "sender.example").await.unwrap(), [email]);
         assert!(store.verifications(account, vec![email]).await.unwrap()[&email].foreign);
+        // A declared link below the sender's domain is not foreign (ML-6).
+        let email = deliver(&store, account).await;
+        let below = Detected {
+            source: Source::Header,
+            origin: "login.sender.example".into(),
+            url: Some("https://login.sender.example/m".into()),
+            foreign: false,
+            ..link.clone()
+        };
+        assert_eq!(store.record_verification(account, vec![email], &below, "sender.example").await.unwrap(), [email]);
+        assert!(!store.verifications(account, vec![email]).await.unwrap()[&email].foreign);
 
         // Guessing switched off: only signed headers count.
         prefer(&store, account, "mailVerificationHeuristics", "off").await;

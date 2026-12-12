@@ -102,7 +102,9 @@ holds:
   `/track/click`, a redirect); it leads to the registrable From domain or a
   host below it, or, when the From domain's own DKIM signature vouches for the
   mail (`autofill`), to any other domain: services often send from a mail
-  domain and sign in on their product's. Such a link is marked `foreign`, its
+  domain and sign in on their product's. Not from a freemail domain, nor with
+  a `Reply-To` or `Sender` of another domain or an invitation in the mail, nor
+  to an IP address or a local name. Such a link is marked `foreign`, its
   `origin` is the link's registrable domain, and clients name the target host
   on the button and say that it differs from the sender;
 - the text says the link was asked for or expires ("If you didn't request

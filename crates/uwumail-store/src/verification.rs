@@ -20,7 +20,7 @@
 
 use std::sync::LazyLock;
 
-use mail_parser::PartType;
+use mail_parser::{MimeHeaders, PartType};
 use regex::Regex;
 
 /// The longest header value read; a real one is well under 300 bytes.
@@ -274,8 +274,9 @@ fn find(raw: &[u8], auth: &Authenticity, received_at: i64) -> Option<Detected> {
         Some((code, purpose, validity)) => (Kind::Otp, Some(code), None, from_domain.clone(), purpose, validity),
         None if !is_list_mail(&message) => {
             // A link to another domain only on the From domain's own signature: SPF says nothing
-            // about where the text sends anybody.
-            let (url, origin, purpose, validity) = guess_link(&html?.links, text, &from_domain, auth.dkim_aligned)?;
+            // about where the text sends anybody (security-audit-0.49.0 ML-1, ML-2).
+            let foreign = auth.dkim_aligned && may_send_elsewhere(&message, &from_domain);
+            let (url, origin, purpose, validity) = guess_link(&html?.links, text, &from_domain, foreign)?;
             (Kind::Link, None, Some(url), origin, purpose, validity)
         }
         None => return None,
@@ -1051,6 +1052,53 @@ fn is_list_mail(message: &mail_parser::Message<'_>) -> bool {
 
 /// Whether a link carries another address in its query, the way a redirect does: the link to the
 /// From domain then takes the reader elsewhere (F2).
+/// Whether a signed mail of `from_domain` may carry a sign-in link to another domain. Not from a
+/// freemail domain, whose signature vouches for any of its users (ML-1); not with a `Reply-To` or
+/// `Sender` of another domain, nor with an invitation, as platforms send what their users wrote (ML-2).
+fn may_send_elsewhere(message: &mail_parser::Message<'_>, from_domain: &str) -> bool {
+    if uwumail_labels::FREEMAIL.contains(&from_domain) {
+        return false;
+    }
+    let same = |address: Option<&mail_parser::Address<'_>>| {
+        address.is_none_or(|address| {
+            address.iter().all(|one| {
+                one.address()
+                    .and_then(|a| a.rsplit_once('@'))
+                    .and_then(|(_, domain)| registrable_domain(domain))
+                    .as_deref()
+                    == Some(from_domain)
+            })
+        })
+    };
+    let calendar = message.parts.iter().any(|part| {
+        part.content_type().is_some_and(|kind| {
+            kind.ctype().eq_ignore_ascii_case("text")
+                && kind.subtype().is_some_and(|sub| sub.eq_ignore_ascii_case("calendar"))
+        })
+    });
+    same(message.reply_to()) && same(message.sender()) && !calendar
+}
+
+/// A host that can be on the internet: no IP address, no name of a local network (ML-5).
+/// shortcut: a list of local suffixes instead of "known to the Public Suffix List", which would also
+/// refuse the reserved `.example` the tests must use; extend the list when another one turns up.
+fn public_host(host: &str) -> bool {
+    const LOCAL: &[&str] = &[
+        "local",
+        "lan",
+        "internal",
+        "intranet",
+        "home",
+        "corp",
+        "localhost",
+        "localdomain",
+        "arpa",
+        "test",
+        "invalid",
+    ];
+    host.rsplit('.').next().is_some_and(|tld| !tld.bytes().all(|b| b.is_ascii_digit()) && !LOCAL.contains(&tld))
+}
+
 fn redirects(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
     let (path, query) = lower.split_once('?').unwrap_or((&lower, ""));
@@ -1090,10 +1138,12 @@ fn guess_link(
         }
         let origin = match https_below(href, from_domain) {
             Some(_) => from_domain.to_owned(),
-            None if foreign => match https_host(href).as_deref().and_then(registrable_domain) {
-                Some(origin) => origin,
-                None => continue,
-            },
+            None if foreign => {
+                match https_host(href).filter(|host| public_host(host)).as_deref().and_then(registrable_domain) {
+                    Some(origin) => origin,
+                    None => continue,
+                }
+            }
             None => continue,
         };
         let url = (href.to_owned(), origin);
@@ -1487,6 +1537,22 @@ mod tests {
         // DMARC on SPF alone: no link to another domain.
         let spf = Authenticity { dkim_aligned: false, ..signed.clone() };
         assert_eq!(detect(&console_mail(), &spf, NOW), None);
+        // Not from a freemail domain, whose signature vouches for any of its users (ML-1) ...
+        let mail = String::from_utf8(console_mail()).unwrap();
+        let freemail = mail.replace("no-reply-abc@mail.sender.example", "someone@gmail.com");
+        let gmail = Authenticity { from_domain: Some("gmail.com".into()), ..signed.clone() };
+        assert_eq!(detect(freemail.as_bytes(), &gmail, NOW), None);
+        // ... nor with a Reply-To of another domain, as platforms forward what their users wrote (ML-2) ...
+        let reply_to = mail.replace("To: user@example.com", "To: user@example.com\r\nReply-To: a@other.example");
+        assert_eq!(detect(reply_to.as_bytes(), &signed, NOW), None);
+        // ... nor to an address or a name without a public suffix (ML-5).
+        for target in ["https://192.0.2.10/magic-link#x", "https://intranet.local/magic-link#x"] {
+            let raw = mail.replace(
+                "https://platform.target.example/magic-link#0123456789abcdef:dXNlckBleGFtcGxlLmNvbQ==",
+                target,
+            );
+            assert_eq!(detect(raw.as_bytes(), &signed, NOW), None, "{target}");
+        }
         // A link on the sender's own domain is no foreign one.
         let own = sign_in("https://login.shop.example/magic", "Sign in", "If you didn't request this, ignore it.");
         assert!(!detect(&own, &unsigned(), NOW).unwrap().foreign);
