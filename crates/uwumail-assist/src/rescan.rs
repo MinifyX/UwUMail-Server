@@ -16,7 +16,7 @@ use tokio::sync::watch;
 use uwumail_store::EmailRecord;
 use uwumail_store::verification::{self, Authenticity, DETECTOR_VERSION, MAX_MESSAGE, registrable_domain};
 
-use crate::features::{authentication, delivered_headers};
+use crate::features::{AuthenticationSignals, authentication, delivered_headers};
 use crate::mail::MailText;
 use crate::{Assist, now};
 
@@ -56,6 +56,37 @@ pub(crate) fn authenticity(record: &EmailRecord, raw: &[u8], hostname: &str) -> 
         spf_aligned: no_dmarc_record && auth.spf_pass_domain.as_deref().is_some_and(aligned),
         from_domain: auth.from_domain.clone(),
     }
+}
+
+/// Which company logos a mail may show next to its sender (docs/sender-logos.md), by this server's
+/// own verdicts: a BIMI logo when DMARC passed; a website icon when a DKIM signature whose `d=` has
+/// the registrable domain of From held (relaxed alignment) and DMARC, where the domain publishes a
+/// record, passed as well. Anything else shows no company logo at all.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LogoGate {
+    pub bimi: bool,
+    pub website: bool,
+}
+
+/// The [`LogoGate`] of a stored mail. Only its header block is read; one that does not end within
+/// the first 64 KiB allows nothing.
+pub fn logo_gate(record: &EmailRecord, raw: &[u8], hostname: &str) -> LogoGate {
+    let head = &raw[..raw.len().min(64 * 1024)];
+    let lf = head.windows(2).position(|pair| pair == b"\n\n");
+    let crlf = head.windows(4).position(|four| four == b"\r\n\r\n").map(|at| at + 2);
+    let Some(end) = lf.into_iter().chain(crlf).min() else { return LogoGate::default() };
+    let mail = MailText::read(record, &head[..end + 2], 0);
+    logo_gate_of(&authentication(delivered_headers(record, &mail.headers), Some(hostname), &record.from))
+}
+
+/// [`logo_gate`] from the results already read.
+pub fn logo_gate_of(auth: &AuthenticationSignals) -> LogoGate {
+    let Some(from) = auth.from_domain.as_deref().and_then(registrable_domain) else { return LogoGate::default() };
+    let dmarc_passed = auth.dmarc.as_deref() == Some("pass");
+    let no_dmarc_record = matches!(auth.dmarc.as_deref(), None | Some("none"));
+    let dkim_aligned = auth.dkim.as_deref() == Some("pass")
+        && auth.dkim_pass_domains.iter().any(|domain| registrable_domain(domain).as_deref() == Some(from.as_str()));
+    LogoGate { bimi: dmarc_passed, website: dkim_aligned && (dmarc_passed || no_dmarc_record) }
 }
 
 impl Assist {
@@ -121,5 +152,36 @@ impl Assist {
                 false
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn auth(dmarc: Option<&str>, dkim: &[&str]) -> AuthenticationSignals {
+        AuthenticationSignals {
+            dmarc: dmarc.map(str::to_owned),
+            dkim: Some(if dkim.is_empty() { "none" } else { "pass" }.into()),
+            dkim_pass_domains: dkim.iter().map(|domain| (*domain).to_owned()).collect(),
+            from_domain: Some("news.shop.example".into()),
+            ..AuthenticationSignals::default()
+        }
+    }
+
+    #[test]
+    fn logos_follow_the_mails_own_authentication() {
+        let gate = |dmarc, dkim| logo_gate_of(&auth(dmarc, dkim));
+        // DMARC passed with an aligned signature: both.
+        assert_eq!(gate(Some("pass"), &["mail.shop.example"]), LogoGate { bimi: true, website: true });
+        // DMARC passed on SPF alone: BIMI only.
+        assert_eq!(gate(Some("pass"), &[]), LogoGate { bimi: true, website: false });
+        // No DMARC record: an aligned signature is enough for the website icon, never for BIMI.
+        assert_eq!(gate(None, &["shop.example"]), LogoGate { bimi: false, website: true });
+        assert_eq!(gate(Some("none"), &["shop.example"]), LogoGate { bimi: false, website: true });
+        // A signature of another domain, or a DMARC failure, gives nothing.
+        assert_eq!(gate(None, &["mailer.example"]), LogoGate::default());
+        assert_eq!(gate(Some("fail"), &["shop.example"]), LogoGate::default());
+        assert_eq!(logo_gate_of(&AuthenticationSignals::default()), LogoGate::default());
     }
 }

@@ -150,6 +150,9 @@ pub struct PictureQuery {
     source: Option<String>,
     /// `1`: ask nobody outside, only what is known already.
     local: Option<String>,
+    /// The JMAP id of the mail the sender is shown for: a company's logo then only as far as that
+    /// mail authenticated (docs/sender-logos.md).
+    message: Option<String>,
 }
 
 /// The picture of a sender (docs/jmap-remote.md): a person's picture when the reader has one for the
@@ -174,7 +177,12 @@ pub async fn picture(
     }
     let logo_only = query.source.as_deref() == Some("logo");
     let offline = matches!(query.local.as_deref(), Some("1" | "true"));
-    let Some(found) = pictures::resolve(&jmap.inner, owner.id, query.email.trim(), logo_only, offline).await else {
+    let gate = match query.message.as_deref() {
+        Some(id) => Some(pictures::message_gate(&jmap.inner, owner.id, id, query.email.trim()).await),
+        None => None,
+    };
+    let Some(found) = pictures::resolve(&jmap.inner, owner.id, query.email.trim(), logo_only, offline, gate).await
+    else {
         let mut response = problem(StatusCode::NOT_FOUND, "No picture for this sender.");
         // A contact photo or a profile picture can come any time; a company logo is asked for once
         // a week anyway.
@@ -204,7 +212,7 @@ pub async fn picture(
             }
             response
         }
-        pictures::Found::Logo { media_type, bytes, kind, domain } => {
+        pictures::Found::Logo { media_type, bytes, kind, domain, source } => {
             let mut response = Response::new(Body::from(bytes));
             let headers = response.headers_mut();
             headers.insert(
@@ -214,6 +222,9 @@ pub async fn picture(
             headers.insert("x-picture-kind", HeaderValue::from_static(kind));
             if let Some(domain) = domain.and_then(|domain| HeaderValue::from_str(&domain).ok()) {
                 headers.insert("x-picture-domain", domain);
+            }
+            if let Some(source) = source {
+                headers.insert("x-picture-source", HeaderValue::from_static(source));
             }
             headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
             response

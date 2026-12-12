@@ -3,6 +3,17 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- Sender logos: a company's logo shows only as far as the mail itself authenticated. Asked for one
+  mail (`pictureUrl` with `message=<emailId>`), a BIMI logo needs DMARC to have passed, a website
+  icon a DKIM signature aligned with the From domain (and DMARC, where the domain has a record); a
+  forged From gets no logo at all. BIMI logos count only under an enforced DMARC policy
+  (`p=quarantine`/`reject`, `pct=100`) and are cleaned to SVG Tiny PS like our own; SVG website icons
+  likewise. A start page or `/favicon.ico` that redirects to another domain gives no icon.
+  "No logo" is now kept a day instead of a week; the answer carries `X-Picture-Source`
+  (`bimi`/`website`). See docs/sender-logos.md.
+
 ## 0.50.0
 
 - Design 2.1 in the portal: Nyu is the painted chibi catgirl now, loaded at run time from

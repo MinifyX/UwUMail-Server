@@ -3,8 +3,14 @@
 //!
 //! Only the registrable domain is asked (`news.mail.example.org` becomes `example.org`), through the
 //! egress, and never for addresses at mail providers, which belong to people. What was found is kept in
-//! memory for a week and shared by everyone on the server, so a picture can't tell a sender who read
-//! which mail or when; a logo that changed shows up a week later at the latest.
+//! memory for a week (that nothing was, for a day) and shared by everyone on the server, so a picture
+//! can't tell a sender who read which mail or when; a logo that changed shows up a week later at the
+//! latest.
+//!
+//! A BIMI logo counts only while the domain's DMARC policy is enforced (`p=quarantine` or `reject`
+//! for all mail) and only as the SVG Tiny PS [`crate::bimi::tiny_ps`] cleans it to; a website whose
+//! start page or `/favicon.ico` redirects to another domain gives no icon. Whether a given mail may
+//! show what is found here is decided by that mail's own authentication (docs/sender-logos.md).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -19,11 +25,14 @@ use url::Url;
 use crate::egress::{Egress, EgressError};
 
 const FRESH_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// How long "this domain has no picture" holds.
+const NOTHING_FRESH_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 /// After a lookup nothing answered to, wait before asking the domain again.
 const RETRY_UNREACHABLE_AFTER: Duration = Duration::from_secs(30 * 60);
 const DNS_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_PAGE: usize = 512 * 1024;
-const MAX_IMAGE: usize = 512 * 1024;
+const MAX_IMAGE: usize = 256 * 1024;
+const MAX_BIMI_SVG: usize = 64 * 1024;
 const PARALLEL_LOOKUPS: usize = 4;
 /// All pictures together; the oldest go first.
 const MAX_CACHED_BYTES: usize = 32 * 1024 * 1024;
@@ -134,9 +143,29 @@ impl PictureKind {
     }
 }
 
+/// Where a picture came from; which one a mail may show depends on how it authenticated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PictureSource {
+    /// The domain's BIMI record, under an enforced DMARC policy.
+    Bimi,
+    /// The domain's website: an icon its start page links, or `/favicon.ico`.
+    Website,
+}
+
+impl PictureSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PictureSource::Bimi => "bimi",
+            PictureSource::Website => "website",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SenderPicture {
     pub domain: String,
+    pub source: PictureSource,
     pub kind: PictureKind,
     pub media_type: &'static str,
     pub bytes: Bytes,
@@ -170,6 +199,14 @@ pub fn bimi_logo(record: &str) -> Option<Url> {
     let location =
         tags.filter_map(|tag| tag.split_once('=')).find(|(key, _)| key.trim().eq_ignore_ascii_case("l"))?.1.trim();
     Url::parse(location).ok().filter(|url| url.scheme() == "https")
+}
+
+/// Whether `url` is on `domain` (the registrable domain) or a subdomain of it, `www.` included.
+fn on_domain(url: &Url, domain: &str) -> bool {
+    url.host_str().is_some_and(|host| {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        host == domain || host.ends_with(&format!(".{domain}"))
+    })
 }
 
 /// `<link>` tags looked at on one page; real pages have a handful.
@@ -282,6 +319,26 @@ fn attributes(tag: &str) -> Vec<(String, String)> {
             }
         };
         pairs.push((name, value.trim().to_string()));
+    }
+}
+
+/// Whether a DMARC record lets a BIMI logo show: `p=quarantine` or `p=reject` for all mail.
+pub fn dmarc_enforced(record: &str) -> bool {
+    crate::bimi::dmarc_fit(Some(record)).status == crate::bimi::DmarcFitness::Ok
+}
+
+/// A fetched SVG as the SVG Tiny PS [`crate::bimi::tiny_ps`] makes of it: no scripts, no links,
+/// nothing from outside. `title` stands in for a missing title (empty: the file must have one, as
+/// BIMI logos do). `None` for anything it refuses, which then is no picture at all.
+pub fn clean_svg(bytes: &[u8], title: &str) -> Option<String> {
+    if sniff_image(bytes) != Some("image/svg+xml") {
+        return None;
+    }
+    let text = std::str::from_utf8(bytes).ok()?;
+    let clean = |title| crate::bimi::tiny_ps(text, &crate::bimi::SvgOptions { title, background: None });
+    match clean("") {
+        Err(crate::bimi::SvgError::Title) if !title.is_empty() => clean(title).ok(),
+        cleaned => cleaned.ok(),
     }
 }
 
@@ -418,7 +475,11 @@ impl SenderPictures {
         let stale = {
             let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             match cache.entries.get(&domain) {
-                Some(cached) if cached.at.elapsed() < FRESH_FOR => return cached.picture.clone(),
+                Some(cached)
+                    if cached.at.elapsed() < if cached.picture.is_some() { FRESH_FOR } else { NOTHING_FRESH_FOR } =>
+                {
+                    return cached.picture.clone();
+                }
                 Some(cached) => cached.picture.clone(),
                 None => None,
             }
@@ -449,23 +510,28 @@ impl SenderPictures {
 
     async fn lookup(&self, domain: &str) -> Lookup {
         let mut answered = false;
-        let (logo, dns_answered) = self.bimi(domain).await;
+        let (enforced, dns_answered) = self.dmarc_enforced(domain).await;
+        answered |= dns_answered;
+        let (logo, dns_answered) = if enforced { self.bimi(domain).await } else { (None, false) };
         answered |= dns_answered;
         if let Some(url) = logo
-            && let Ok(Some((bytes, _))) = self.download(url.as_str(), MAX_IMAGE, IMAGE_ACCEPT).await
-            && sniff_image(&bytes) == Some("image/svg+xml")
+            && let Ok(Some((bytes, _))) = self.download(url.as_str(), MAX_BIMI_SVG, IMAGE_ACCEPT).await
+            && let Some(cleaned) = clean_svg(&bytes, "")
         {
             return Lookup::Found(SenderPicture {
                 domain: domain.to_owned(),
+                source: PictureSource::Bimi,
                 kind: PictureKind::Logo,
                 media_type: "image/svg+xml",
-                bytes,
+                bytes: Bytes::from(cleaned),
             });
         }
 
         let mut candidates = Vec::new();
         for start in [format!("https://{domain}/"), format!("https://www.{domain}/")] {
             match self.download(&start, MAX_PAGE, "text/html").await {
+                // A start page that sends us to another domain speaks for that one, not for this.
+                Ok(Some((_, final_url))) if !on_domain(&final_url, domain) => answered = true,
                 Ok(Some((page, final_url))) => {
                     answered = true;
                     candidates = icon_links(&String::from_utf8_lossy(&page), &final_url);
@@ -493,9 +559,23 @@ impl SenderPictures {
             seen.push(url.clone());
             let Ok(response) = self.download(url.as_str(), MAX_IMAGE, IMAGE_ACCEPT).await else { continue };
             answered = true;
-            let Some((bytes, _)) = response else { continue };
+            let Some((bytes, final_url)) = response else { continue };
+            // An icon of the domain that redirects elsewhere is someone else's; one the page links
+            // on a CDN is the page's own choice.
+            if on_domain(&url, domain) && !on_domain(&final_url, domain) {
+                continue;
+            }
             let Some(media_type) = sniff_image(&bytes) else { continue };
-            let picture = SenderPicture { domain: domain.to_owned(), kind, media_type, bytes };
+            // An SVG icon is cleaned like a BIMI logo, titled with the domain if it has no title.
+            let bytes = match media_type {
+                "image/svg+xml" => match clean_svg(&bytes, domain) {
+                    Some(cleaned) => Bytes::from(cleaned),
+                    None => continue,
+                },
+                _ => bytes,
+            };
+            let picture =
+                SenderPicture { domain: domain.to_owned(), source: PictureSource::Website, kind, media_type, bytes };
             if pixel_width(&picture.bytes, media_type).is_some_and(|width| width < SHARP_WIDTH) {
                 blurry.get_or_insert(picture);
                 continue;
@@ -506,6 +586,30 @@ impl SenderPictures {
             (Some(picture), _) => Lookup::Found(SenderPicture { kind: PictureKind::Icon, ..picture }),
             (None, true) => Lookup::Nothing,
             (None, false) => Lookup::Unreachable,
+        }
+    }
+
+    /// Whether the domain's DMARC record enforces its policy for all mail, as BIMI wants it
+    /// ([`crate::bimi::dmarc_fit`]), and whether DNS answered at all.
+    async fn dmarc_enforced(&self, domain: &str) -> (bool, bool) {
+        let Some(resolver) = &self.resolver else { return (false, false) };
+        match tokio::time::timeout(DNS_TIMEOUT, resolver.txt_lookup(format!("_dmarc.{domain}."))).await {
+            Ok(Ok(lookup)) => {
+                let records: Vec<String> = lookup
+                    .answers()
+                    .iter()
+                    .filter_map(|record| match &record.data {
+                        hickory_resolver::proto::rr::RData::TXT(txt) => {
+                            Some(txt.txt_data.iter().map(|part| String::from_utf8_lossy(part)).collect())
+                        }
+                        _ => None,
+                    })
+                    .filter(|text: &String| text.trim_start().to_ascii_lowercase().starts_with("v=dmarc1"))
+                    .collect();
+                (records.len() == 1 && dmarc_enforced(&records[0]), true)
+            }
+            Ok(Err(err)) => (false, err.is_no_records_found() || err.is_nx_domain()),
+            Err(_) => (false, false),
         }
     }
 
@@ -601,6 +705,7 @@ mod tests {
         let mut cache = Cache::default();
         let big = |domain: &str| SenderPicture {
             domain: domain.into(),
+            source: PictureSource::Website,
             kind: PictureKind::Icon,
             media_type: "image/png",
             bytes: Bytes::from(vec![0; MAX_CACHED_BYTES / 2]),
@@ -615,8 +720,17 @@ mod tests {
 
     /// A website over TLS with an apple-touch-icon; remembers the paths it was asked for.
     async fn website() -> (Egress, Arc<Mutex<Vec<String>>>) {
-        let generated =
-            rcgen::generate_simple_self_signed(vec!["example.org".into(), "www.example.org".into()]).unwrap();
+        website_redirecting(false).await
+    }
+
+    /// The same website; with `away`, its start page and `/favicon.ico` redirect to another domain.
+    async fn website_redirecting(away: bool) -> (Egress, Arc<Mutex<Vec<String>>>) {
+        let generated = rcgen::generate_simple_self_signed(vec![
+            "example.org".into(),
+            "www.example.org".into(),
+            "other.example".into(),
+        ])
+        .unwrap();
         let key = rustls_pki_types::PrivateKeyDer::Pkcs8(generated.signing_key.serialize_der().into());
         let tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .with_safe_default_protocol_versions()
@@ -647,6 +761,12 @@ mod tests {
                     let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
                     png.extend_from_slice(&180u32.to_be_bytes());
                     png.extend_from_slice(&180u32.to_be_bytes());
+                    if away && (path == "/" || path == "/favicon.ico") {
+                        let answer = "HTTP/1.1 301 Moved\r\nLocation: https://other.example/touch.png\r\nContent-Length: 0\r\n\r\n";
+                        stream.write_all(answer.as_bytes()).await.unwrap();
+                        let _ = stream.shutdown().await;
+                        return;
+                    }
                     let (status, body) = match path.as_str() {
                         "/" => ("200 OK", br#"<head><link rel="apple-touch-icon" href="/touch.png"></head>"#.to_vec()),
                         "/touch.png" => ("200 OK", png),
@@ -676,6 +796,59 @@ mod tests {
         assert_eq!(seen.lock().unwrap().len(), asked, "the second address of the same company asks nobody");
         assert!(pictures.get("friend@gmail.com").await.is_none());
         assert!(pictures.locks.lock().unwrap().is_empty(), "no lock is left behind, not even by the cache");
+    }
+
+    #[tokio::test]
+    async fn a_website_that_redirects_to_another_domain_gives_no_icon() {
+        let (egress, seen) = website_redirecting(true).await;
+        let pictures = SenderPictures::with_resolver(egress, None);
+        assert!(pictures.get("news@example.org").await.is_none());
+        assert!(seen.lock().unwrap().iter().any(|path| path == "/favicon.ico"), "the fallback was tried");
+    }
+
+    #[test]
+    fn bimi_needs_an_enforced_dmarc_policy() {
+        assert!(dmarc_enforced("v=DMARC1; p=reject; rua=mailto:d@example.org"));
+        assert!(dmarc_enforced("v=DMARC1; p=quarantine; pct=100"));
+        assert!(!dmarc_enforced("v=DMARC1; p=none"));
+        assert!(!dmarc_enforced("v=DMARC1; p=reject; pct=50"));
+        assert!(!dmarc_enforced("v=DMARC1; p=reject; sp=none"));
+    }
+
+    #[test]
+    fn fetched_svgs_are_cleaned_or_dropped() {
+        let logo = br##"<svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" viewBox="0 0 10 10"><title>Shop</title><rect width="10" height="10" fill="#ff0000"/></svg>"##;
+        assert!(clean_svg(logo, "").unwrap().contains("<rect"));
+        let hostile = [
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><title>x</title><script>alert(1)</script></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" onload="alert(1)"><title>x</title></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><title>x</title><foreignObject><p>hi</p></foreignObject></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"><title>x</title><image xlink:href="https://tracker.example/p.png"/></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"><title>x</title><use xlink:href="https://evil.example/a.svg#x"/></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><title>x</title><rect style="fill:url(https://tracker.example/a)" width="1" height="1"/></svg>"#,
+        ];
+        for svg in hostile {
+            let cleaned = clean_svg(svg.as_bytes(), "shop.example").unwrap_or_default().to_ascii_lowercase();
+            for bad in ["script", "onload", "foreignobject", "https:", "url("] {
+                assert!(!cleaned.contains(bad), "{bad} survived in {cleaned}");
+            }
+        }
+        // Without a title, a BIMI logo is refused; a website icon gets the domain as its title.
+        let untitled =
+            br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#;
+        assert!(clean_svg(untitled, "").is_none());
+        assert!(clean_svg(untitled, "shop.example").unwrap().contains("shop.example"));
+        assert!(clean_svg(b"\x89PNG\r\n\x1a\n", "shop.example").is_none());
+    }
+
+    #[test]
+    fn redirects_may_stay_on_the_domain_only() {
+        let url = |text: &str| Url::parse(text).unwrap();
+        assert!(on_domain(&url("https://www.example.org/x"), "example.org"));
+        assert!(on_domain(&url("https://example.org/"), "example.org"));
+        assert!(!on_domain(&url("https://example.org.evil.example/"), "example.org"));
+        assert!(!on_domain(&url("https://notexample.org/"), "example.org"));
+        assert!(!on_domain(&url("https://www.nutella.example:8443/"), "example.org"));
     }
 
     /// security-audit-0.8.0 P-1: domains nothing answered for are remembered for as long as they
