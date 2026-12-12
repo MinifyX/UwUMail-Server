@@ -33,6 +33,10 @@ const TONE: Record<SpamLogAction, string> = {
   settled: "text-muted",
 };
 
+/** Spam points with one decimal, in the reader's notation ("14,5"). */
+const score = (value: number, language: string) =>
+  formatNumber(value, language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 function Line({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-wrap gap-x-2 border-b border-hairline py-1.5 last:border-b-0">
@@ -92,7 +96,7 @@ function EntryDialog({ entry, onClose }: { entry: SpamLogEntry | null; onClose: 
           {entry.score !== null && (
             <div>
               <p className="mb-1 text-[12px] text-muted">
-                {t("spam.log.scoreOf", { score: entry.score.toFixed(1), count: entry.hits.length })}
+                {t("spam.log.scoreOf", { score: score(entry.score, i18n.language), count: entry.hits.length })}
               </p>
               {entry.hits.length === 0 ? (
                 <p className="text-[13px] text-muted">{t("spam.log.noRules")}</p>
@@ -112,7 +116,7 @@ function EntryDialog({ entry, onClose }: { entry: SpamLogEntry | null; onClose: 
                         )}
                       >
                         {hit.points > 0 ? "+" : ""}
-                        {hit.points.toFixed(1)}
+                        {score(hit.points, i18n.language)}
                       </span>
                     </li>
                   ))}
@@ -234,11 +238,13 @@ export function SpamLogCard() {
                   <span className="min-w-0 flex-1 basis-40 text-[13px] break-words">
                     {entry.headerFrom || entry.envelopeFrom || "–"}
                   </span>
+                  {entry.score !== null && (
+                    <span className="ml-auto text-[13px] font-semibold tabular-nums">
+                      {score(entry.score, i18n.language)}
+                    </span>
+                  )}
                   {entry.subject && (
                     <span className="line-clamp-1 min-w-0 basis-full text-[12px] text-muted">{entry.subject}</span>
-                  )}
-                  {entry.score !== null && (
-                    <span className="ml-auto text-[13px] font-semibold tabular-nums">{entry.score.toFixed(1)}</span>
                   )}
                 </button>
               </li>

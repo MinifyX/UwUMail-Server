@@ -29,8 +29,8 @@ export function formatDuration(seconds: number, t: TFunction): string {
   return parts.slice(0, 2).join(", ");
 }
 
-export function formatNumber(value: number, language: string): string {
-  return new Intl.NumberFormat(language).format(value);
+export function formatNumber(value: number, language: string, options?: Intl.NumberFormatOptions): string {
+  return new Intl.NumberFormat(language, options).format(value);
 }
 
 export function formatDate(unixSeconds: number, language: string): string {
