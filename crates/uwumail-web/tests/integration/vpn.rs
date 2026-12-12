@@ -106,6 +106,12 @@ pub(crate) async fn portal(verbs: &[&str]) -> (Router, Arc<FakeHost>, tempfile::
         })
         .await
         .unwrap();
+    let (router, host) = portal_on(store, verbs);
+    (router, host, dir)
+}
+
+/// The portal over a store that is already set up: a second process on the same data.
+pub(crate) fn portal_on(store: Store, verbs: &[&str]) -> (Router, Arc<FakeHost>) {
     let settings = SmtpSettings {
         hostname: "mail.example.org".into(),
         smtp: Default::default(),
@@ -136,7 +142,7 @@ pub(crate) async fn portal(verbs: &[&str]) -> (Router, Arc<FakeHost>, tempfile::
         job: Mutex::default(),
     });
     web.set_host(host.clone());
-    (web.router(), host, dir)
+    (web.router(), host)
 }
 
 pub(crate) async fn login(app: &Router) -> (String, String) {
