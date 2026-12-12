@@ -895,8 +895,8 @@ export function PersonPage({ login, session }: { login: string; session: Session
 
       <header className="flex flex-wrap items-center gap-4">
         <PersonAvatar person={person} size="lg" />
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[22px] font-bold tracking-[-0.01em]">
+        <div className="min-w-0 flex-1 basis-48">
+          <h1 className="truncate text-[22px] font-bold tracking-[-0.01em] max-[699px]:text-[28px] max-[699px]:font-extrabold">
             {person.name || person.login.split("@")[0]}
           </h1>
           <p className="truncate text-sm text-muted">{person.login}</p>

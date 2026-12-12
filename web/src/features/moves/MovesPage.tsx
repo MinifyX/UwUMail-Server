@@ -19,7 +19,7 @@ function MoveRowCard({ move }: { move: MoveInfo }) {
       className="flex flex-col gap-2 rounded-card border border-hairline bg-surface p-4 transition-colors hover:border-faint/60"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-2 font-semibold">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
           <Icon className="size-4 shrink-0 text-muted" aria-hidden />
           <span className="truncate">{move.domain}</span>
           <span className="text-[12px] font-normal text-muted">
