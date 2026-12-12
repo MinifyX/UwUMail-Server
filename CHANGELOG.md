@@ -3,6 +3,22 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.50.0
+
+- Design 2.1 in the portal: Nyu is the painted chibi catgirl now, loaded at run time from
+  `/nyu/` (new route, files from `/usr/share/uwumail/nyu` or `UWUMAIL_NYU_DIR`). The official
+  image gets the poses from the private Nyu repo; a server built from source has none and shows no
+  Nyu at all (docs/branding.md).
+- Accent colour (pink, violet, blue, teal, graphite) under *Darstellung*, kept as the account
+  setting `accent`. `/branding.css` now sets `--uwu-accent*` instead of `--uwu-pink*`; pink keeps
+  the admin's colour.
+- The server's own notices are marked (`uwuSystemNotice`), so webmail and app show them with the
+  UwUMail icon.
+- Webmail 0.45.0 (from 0.43.0): moving mail into folders by drag and drop, the UwUMail icon for the
+  server's own notices, design 2.1 (painted Nyu, accent colour).
+- CI: tests run with cargo-nextest.
+- Security review of the new code: docs/security-audit-0.50.0.md.
+
 ## 0.49.0
 
 - Codes: sign-in links ("magic links") show at the top like codes, with an "Open link – host"
