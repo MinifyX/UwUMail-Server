@@ -154,7 +154,13 @@ pub struct Session<R, W> {
     unauthenticated_since: tokio::time::Instant,
     /// Logged in to the honeypot: `store` is then the fake store, and this holds the session slot.
     decoy: Option<std::sync::Arc<uwumail_store::HoneypotSession>>,
+    /// Commands of the decoy session logged so far; see [`DECOY_COMMANDS_LOGGED`].
+    decoy_logged: u32,
 }
+
+/// The commands one decoy session logs at most: each log line is a write on the main store, and
+/// a pipelining client must not keep it from real deliveries. The first ones show what it was after.
+const DECOY_COMMANDS_LOGGED: u32 = 50;
 
 /// A honeypot log line for a command: no message bodies, only their size.
 fn describe(body: &CommandBody) -> String {
@@ -217,6 +223,7 @@ where
             changes: None,
             unauthenticated_since: tokio::time::Instant::now(),
             decoy: None,
+            decoy_logged: 0,
         }
     }
 
@@ -402,8 +409,10 @@ where
         }
 
         if self.decoy.is_some()
+            && self.decoy_logged < DECOY_COMMANDS_LOGGED
             && let Some(account) = &self.account
         {
+            self.decoy_logged += 1;
             let detail = describe(&command.body);
             let (ip, login) = (self.peer.ip().to_string(), account.login.clone());
             if let Err(err) = self.store.honeypot_log(&ip, &login, "imap", "", "command", &detail).await {
