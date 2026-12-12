@@ -89,10 +89,14 @@ function Message({ message }: { message: QueuedMessage }) {
                 {t(`queue.status.${recipient.status}`)}
               </span>
               <span className="min-w-0 truncate text-sm font-medium">{recipient.address}</span>
-              <span className="text-[12px] text-muted">{t("queue.attempts", { count: recipient.attempts })}</span>
+              {/* The dot ends the item before it, so a wrapped line never starts with one. */}
+              <span className="text-[12px] text-muted">
+                {t("queue.attempts", { count: recipient.attempts })}
+                {recipient.status === "pending" && "\u00a0·"}
+              </span>
               {recipient.status === "pending" && (
                 <span className="text-[12px] text-muted">
-                  · {t("queue.nextAttempt", { time: formatRelative(recipient.nextAttemptAt, i18n.language) })}
+                  {t("queue.nextAttempt", { time: formatRelative(recipient.nextAttemptAt, i18n.language) })}
                 </span>
               )}
             </div>

@@ -67,7 +67,7 @@ export function CheckLines({
 export function CheckedAt({ check }: { check: { checkedAt: number } }) {
   const { t, i18n } = useT();
   return (
-    <p className="text-[12px] text-faint">
+    <p className="text-[12px] text-muted">
       {t("setup.page.lastRun", { time: formatDateTime(check.checkedAt, i18n.language) })}
     </p>
   );

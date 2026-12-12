@@ -88,13 +88,13 @@
     },
     "codes": "Verifizierungscodes",
     "new": "Neu",
-    "mode": "Bereich",
+    "mode": "Konto oder Server",
     "home": "Zur Übersicht",
     "openMailbox": "Postfach öffnen",
     "tabs": {
       "server": "Server",
       "people": "Konten",
-      "queue": "Queue",
+      "queue": "Warteschlange",
       "codes": "Codes"
     },
     "aiAccess": "KI-Zugriff"
@@ -264,7 +264,7 @@
       "version": "Version",
       "uptime": "Läuft seit"
     },
-    "tab": "Bereich",
+    "tab": "Bereiche des Servers",
     "tabs": {
       "overview": "Übersicht",
       "mailFlow": "Mailfluss",
@@ -1520,7 +1520,8 @@
         "failed": "Nicht gesendet",
         "none": "Nicht gewünscht",
         "skipped": "Übersprungen"
-      }
+      },
+      "error": "Fehlermeldung: {{error}}"
     }
   },
   "host": {
@@ -1977,7 +1978,7 @@
       "testDirect": "Absender sehen {{address}}, die Adresse dieses Servers.",
       "testFailed": "Der Test hat nicht geklappt: {{error}}"
     },
-    "tab": "Bereich",
+    "tab": "Bereiche der Einstellungen",
     "tabs": {
       "general": "Allgemein",
       "mail": "Versand & Empfang",
@@ -2489,7 +2490,8 @@
       "waiting": "Noch nicht abgerufen",
       "lastRun": "Zuletzt geholt: {{date}}",
       "takingExisting": "Was schon im Postfach lag, kommt gerade mit herüber …",
-      "senderUnverified": "Absender wartet auf Bestätigung; dafür muss der Abruf laufen."
+      "senderUnverified": "Absender wartet auf Bestätigung; dafür muss der Abruf laufen.",
+      "failed": "Letzter Abruf fehlgeschlagen: {{error}}"
     },
     "actions": {
       "edit": "Bearbeiten",
@@ -3944,7 +3946,21 @@
       "through": "Darüber gehen",
       "nothing": "Nichts, alles ist ausgeschaltet",
       "pictures": "Bilder",
-      "testHint": "Fragt einen öffentlichen Dienst, welche Adresse er sieht, auf demselben Weg, den die Bilder nehmen."
+      "testHint": "Fragt einen öffentlichen Dienst, welche Adresse er sieht, auf demselben Weg, den die Bilder nehmen.",
+      "states": {
+        "running": "läuft",
+        "created": "angelegt",
+        "restarting": "startet neu",
+        "paused": "angehalten",
+        "exited": "beendet",
+        "dead": "abgestürzt",
+        "removing": "wird entfernt"
+      },
+      "health": {
+        "healthy": "gesund",
+        "unhealthy": "gestört",
+        "starting": "startet"
+      }
     },
     "helper": {
       "missing": "Auf diesem Rechner läuft kein UwUMail-Helfer. Du kannst den VPN hier trotzdem einrichten: Das Portal zeigt dir dann die Datei .env.vpn und den Befehl, mit dem du ihn startest. Mit dem Helfer (deploy/host) startet das Portal ihn selbst.",
@@ -4064,7 +4080,7 @@
   },
   "directory": {
     "title": "Konten & Domains",
-    "tab": "Bereich"
+    "tab": "Bereiche von Konten & Domains"
   },
   "branding": {
     "intro": "Wie der Server heißt und aussieht: im Portal, auf der Anmeldeseite, in der Web-Mail und in Mails, die er selbst schreibt.",

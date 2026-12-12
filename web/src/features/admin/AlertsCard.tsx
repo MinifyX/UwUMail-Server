@@ -75,7 +75,7 @@ function AlertRow({ alert }: { alert: AdminAlert }) {
           {sentence}
         </p>
         {!resolved && hint && <p className="mt-0.5 text-[13px] text-muted">{hint}</p>}
-        <p className="mt-0.5 text-[12px] text-faint">
+        <p className="mt-0.5 text-[12px] text-muted">
           {resolved
             ? t("alerts.resolvedAt", { time: formatRelative(alert.resolvedAt ?? 0, i18n.language) })
             : t("alerts.since", { time: formatRelative(alert.firstSeen, i18n.language) })}
@@ -160,7 +160,7 @@ export function AlertsCard() {
           </ul>
         )}
         {data && data.resolved.length > 0 && (
-          <details>
+          <details className="uwu-disclosure">
             <summary className="cursor-pointer text-[13px] font-semibold text-muted hover:text-ink">
               {t("alerts.history", { count: data.resolved.length })}
             </summary>

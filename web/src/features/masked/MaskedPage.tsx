@@ -179,7 +179,7 @@ function AddressList({ addresses }: { addresses: MaskedAddress[] }) {
                     <span className="block truncate text-[12px] text-muted">
                       {[address.description, address.forDomain].filter(Boolean).join(" · ") || t("masked.noNote")}
                     </span>
-                    <span className="block text-[12px] text-faint">
+                    <span className="block text-[12px] text-muted">
                       {t(`masked.state.${address.state}`)}
                       {" · "}
                       {address.lastMessageAt

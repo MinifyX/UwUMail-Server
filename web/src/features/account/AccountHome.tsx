@@ -61,7 +61,7 @@ function AddressList({ addresses }: { addresses: string[] }) {
       {hidden > 0 && (
         <button
           type="button"
-          className="mt-3 flex items-center gap-1 text-[13px] font-semibold text-pink hover:underline"
+          className="mt-3 flex items-center gap-1 text-[13px] font-semibold text-pink-ink hover:underline"
           onClick={() => setExpanded(!expanded)}
           aria-expanded={expanded}
         >
@@ -309,7 +309,11 @@ export function AccountHome({ session }: { session: Session }) {
               : t("account.tiles.secondFactor")
           }
         />
-        <StatTile icon={ICONS.calendar} value={formatDate(data.createdAt, language)} label={t("account.tiles.since")} />
+        <StatTile
+          icon={ICONS.calendar}
+          value={formatDate(data.createdAt, language, { dateStyle: "medium" })}
+          label={t("account.tiles.since")}
+        />
       </div>
 
       <div className="uwu-stagger grid gap-5 lg:grid-cols-[1.3fr_1fr]">

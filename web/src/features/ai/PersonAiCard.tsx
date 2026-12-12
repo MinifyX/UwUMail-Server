@@ -81,7 +81,7 @@ export function PersonAiCard({ person }: { person: Person }) {
                         {t("ai.connections.clientName", { name: connection.clientName })}
                       </span>
                     )}
-                    <span className="block text-[12px] text-faint">
+                    <span className="block text-[12px] text-muted">
                       {t("ai.connections.created", { date: formatDate(connection.createdAt, language) })}
                       {" · "}
                       {connection.lastUsedAt
@@ -105,7 +105,9 @@ export function PersonAiCard({ person }: { person: Person }) {
             <ul className="flex flex-col gap-1" aria-label={t("ai.person.callsPerDay")}>
               {view.callsPerDay.map((day) => (
                 <li key={day.day} className="flex items-center gap-2 text-[12px]">
-                  <span className="w-24 shrink-0 text-muted tabular-nums">{formatDate(day.day * DAY, language)}</span>
+                  <span className="w-24 shrink-0 whitespace-nowrap text-muted tabular-nums">
+                    {formatDate(day.day * DAY, language, { day: "numeric", month: "short" })}
+                  </span>
                   <span className="h-2 rounded-full bg-pink" style={{ width: `${(day.calls / most) * 60}%` }} />
                   <span className="tabular-nums">{formatNumber(day.calls, language)}</span>
                 </li>

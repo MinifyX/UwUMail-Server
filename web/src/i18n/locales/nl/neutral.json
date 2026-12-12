@@ -88,7 +88,7 @@
     },
     "codes": "Verificatiecodes",
     "new": "Nieuw",
-    "mode": "Onderdeel",
+    "mode": "Account of server",
     "home": "Naar het overzicht",
     "openMailbox": "Postvak openen",
     "tabs": {
@@ -264,7 +264,7 @@
       "version": "Versie",
       "uptime": "Actief sinds"
     },
-    "tab": "Onderdeel",
+    "tab": "Onderdelen van de server",
     "tabs": {
       "overview": "Overzicht",
       "mailFlow": "Mailverkeer",
@@ -1520,7 +1520,8 @@
         "failed": "Niet verstuurd",
         "none": "Niet gewenst",
         "skipped": "Overgeslagen"
-      }
+      },
+      "error": "Foutmelding: {{error}}"
     }
   },
   "host": {
@@ -1977,7 +1978,7 @@
       "testDirect": "Afzenders zien {{address}}, het adres van deze server.",
       "testFailed": "De test werkte niet: {{error}}"
     },
-    "tab": "Onderdeel",
+    "tab": "Onderdelen van de instellingen",
     "tabs": {
       "general": "Algemeen",
       "mail": "Verzenden & ontvangen",
@@ -2489,7 +2490,8 @@
       "waiting": "Nog niet opgehaald",
       "lastRun": "Laatst opgehaald: {{date}}",
       "takingExisting": "Wat al in de mailbox stond, komt over …",
-      "senderUnverified": "Afzender wacht op bevestiging; daarvoor moet het ophalen lopen."
+      "senderUnverified": "Afzender wacht op bevestiging; daarvoor moet het ophalen lopen.",
+      "failed": "Laatste ophaalpoging mislukt: {{error}}"
     },
     "actions": {
       "edit": "Bewerken",
@@ -3944,7 +3946,21 @@
       "through": "Gaat erdoor",
       "nothing": "Niets, alles staat uit",
       "pictures": "Afbeeldingen",
-      "testHint": "Vraagt een publieke dienst welk adres hij ziet, via dezelfde weg als de afbeeldingen."
+      "testHint": "Vraagt een publieke dienst welk adres hij ziet, via dezelfde weg als de afbeeldingen.",
+      "states": {
+        "running": "draait",
+        "created": "aangemaakt",
+        "restarting": "herstart",
+        "paused": "gepauzeerd",
+        "exited": "gestopt",
+        "dead": "vastgelopen",
+        "removing": "wordt verwijderd"
+      },
+      "health": {
+        "healthy": "gezond",
+        "unhealthy": "ongezond",
+        "starting": "start"
+      }
     },
     "helper": {
       "missing": "Op deze machine draait geen UwUMail-helper. Je kunt de VPN hier toch instellen: het portaal toont je dan het bestand .env.vpn en het commando dat hem start. Met de helper (deploy/host) start het portaal hem zelf.",
@@ -4064,7 +4080,7 @@
   },
   "directory": {
     "title": "Accounts & domeinen",
-    "tab": "Onderdeel"
+    "tab": "Onderdelen van accounts en domeinen"
   },
   "branding": {
     "intro": "Hoe de server heet en eruitziet: in het portaal, op de inlogpagina, in de webmail en in mail die hij zelf schrijft.",

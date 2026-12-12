@@ -52,7 +52,7 @@ function CsvImport({
     });
   };
   return (
-    <details className="rounded-control border border-hairline p-3">
+    <details className="uwu-disclosure rounded-control border border-hairline p-3">
       <summary className="cursor-pointer text-[13px] font-semibold">{t("moves.csv.title")}</summary>
       <div className="mt-3 flex flex-col gap-2">
         <p className="text-[12px] text-muted">{t("moves.csv.explain")}</p>
@@ -141,7 +141,7 @@ export function RowsEditor({
   };
   return (
     <div className="flex flex-col gap-3">
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full border-separate border-spacing-x-1.5 border-spacing-y-1 text-left">
           <thead>
             <tr className="text-[12px] text-muted">

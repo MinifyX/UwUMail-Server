@@ -14,10 +14,11 @@ import {
   Dialog,
 } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { PageHeader } from "@/components/ui/Page";
 import { ConfirmDiscardDialog } from "@/components/ui/ConfirmDiscardDialog";
+import { DialogFooter, useDialogFooter } from "@/components/ui/DialogFooter";
 import { useT } from "@/i18n";
 import {
   api,
@@ -128,7 +129,7 @@ function Status({ account }: { account: FetchAccountInfo }) {
     return (
       <span className="flex items-center gap-1.5 text-[12px] text-danger-ink">
         <Icon icon={ICONS.warning} className="size-3.5 shrink-0" aria-hidden />
-        {account.lastError}
+        {t("fetch.status.failed", { error: account.lastError })}
       </span>
     );
   }
@@ -243,6 +244,7 @@ function MailboxForm({
   onCancel,
   onDirtyChange,
   autoSignIn = false,
+  footerSlot,
 }: {
   view: FetchView;
   account?: FetchAccountInfo;
@@ -251,8 +253,10 @@ function MailboxForm({
   onDirtyChange: (dirty: boolean) => void;
   /** Opened to renew a sign-in that ended: it starts at once. */
   autoSignIn?: boolean;
+  footerSlot: HTMLElement | null;
 }) {
   const { t } = useT();
+  const formId = useId();
   const errorText = useErrorText();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<FormState>(() =>
@@ -403,7 +407,7 @@ function MailboxForm({
   };
 
   return (
-    <form className="flex flex-col gap-4 px-6 pb-6" onSubmit={submit}>
+    <form id={formId} className="flex flex-col gap-4 px-6 pb-6" onSubmit={submit}>
       <Field label={t("fetch.form.address")} hint={t("fetch.form.addressHint")}>
         {(id) => (
           <TextInput
@@ -580,16 +584,16 @@ function MailboxForm({
         </button>
       )}
       {error && <p className="text-[13px] text-danger-ink">{error}</p>}
-      <div className="flex justify-end gap-2">
+      <DialogFooter slot={footerSlot}>
         <Button variant="ghost" onClick={onCancel} type="button">
           {t("common.cancel")}
         </Button>
         {!(signingIn && !account) && (
-          <Button variant="primary" type="submit" busy={busy}>
+          <Button variant="primary" type="submit" form={formId} busy={busy}>
             {account ? t("common.save") : discover.isPending ? t("fetch.form.searching") : t("fetch.form.add")}
           </Button>
         )}
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -610,6 +614,7 @@ function MailboxDialog({
   const { t } = useT();
   const [dirty, setDirty] = useState(false);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const { footer, slot } = useDialogFooter();
 
   // Closing forgets the unsaved input, so the next opening starts clean without an effect.
   const close = () => {
@@ -625,7 +630,12 @@ function MailboxDialog({
     <>
       {/* The heading belongs to the dialog, like everywhere else: that is what puts the padding
           and the close button there, instead of a form growing its own title against the edge. */}
-      <Dialog open={open} onClose={requestClose} title={account ? t("fetch.form.editTitle") : t("fetch.form.addTitle")}>
+      <Dialog
+        open={open}
+        onClose={requestClose}
+        title={account ? t("fetch.form.editTitle") : t("fetch.form.addTitle")}
+        footer={footer}
+      >
         <MailboxForm
           key={account?.id ?? "new"}
           view={view}
@@ -634,6 +644,7 @@ function MailboxDialog({
           onCancel={requestClose}
           onDirtyChange={setDirty}
           autoSignIn={autoSignIn}
+          footerSlot={slot}
         />
       </Dialog>
       <ConfirmDiscardDialog

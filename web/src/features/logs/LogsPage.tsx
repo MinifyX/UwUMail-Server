@@ -13,7 +13,7 @@ const LEVEL_STYLES: Record<LogLine["level"], string> = {
   warn: "text-warning-ink",
   info: "text-success-ink",
   debug: "text-muted",
-  trace: "text-faint",
+  trace: "text-muted",
 };
 
 /** The server log, polled every two seconds for new lines. */
@@ -119,7 +119,7 @@ export function LogsPage() {
           ) : (
             lines.map((line) => (
               <div key={line.seq} className="flex gap-3 rounded px-1 hover:bg-elevated">
-                <span className="shrink-0 text-faint">{time.format(new Date(line.at))}</span>
+                <span className="shrink-0 text-muted">{time.format(new Date(line.at))}</span>
                 <span className={cx("w-12 shrink-0 font-semibold uppercase", LEVEL_STYLES[line.level])}>
                   {line.level}
                 </span>
@@ -142,7 +142,7 @@ export function LogsPage() {
           <div ref={bottom} />
         </div>
       )}
-      <p className="text-[12px] text-faint">{live ? t("logs.live") : t("logs.paused")}</p>
+      <p className="text-[12px] text-muted">{live ? t("logs.live") : t("logs.paused")}</p>
     </div>
   );
 }

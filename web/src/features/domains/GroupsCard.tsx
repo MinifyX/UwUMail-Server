@@ -1,6 +1,6 @@
 import { Button, IconButton, Field, Select, TextInput, Toggle, Card, ICONS, Icon, Dialog } from "@uwusuite/design";
 import { UsersRound } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useT } from "@/i18n";
 import type { DomainDetail, GroupInfo, WhoMaySend } from "@/lib/api";
 import { MemberPicker, memberChoices, type PickedMember } from "@/features/people/MemberPicker";
@@ -35,6 +35,7 @@ function GroupDialog({
     group?.members.map((member) => ({ login: member.login, maySend: false })) ?? [],
   );
   const busy = create.isPending || update.isPending;
+  const formId = useId();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -49,8 +50,20 @@ function GroupDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={group ? group.address : t("groups.create")}>
-      <form className="flex flex-col gap-4 px-6 pt-1 pb-6" onSubmit={submit}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={group ? group.address : t("groups.create")}
+      footer={
+        <>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
+          <Button type="submit" form={formId} variant="primary" busy={busy}>
+            {group ? t("groups.save") : t("groups.create")}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} className="flex flex-col gap-4 px-6 pt-1 pb-6" onSubmit={submit}>
         {!group && (
           <Field label={t("groups.address")}>
             {(id) => (
@@ -96,12 +109,6 @@ function GroupDialog({
         <Field label={t("groups.members.title")}>
           {() => <MemberPicker people={memberChoices(people.data, true)} value={members} onChange={setMembers} />}
         </Field>
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>{t("common.cancel")}</Button>
-          <Button type="submit" variant="primary" busy={busy}>
-            {group ? t("groups.save") : t("groups.create")}
-          </Button>
-        </div>
       </form>
       {group && (
         <div className="border-t border-hairline px-6 pt-4 pb-6">
@@ -149,7 +156,7 @@ export function GroupsCard({ domain }: { domain: DomainDetail }) {
                       ? t("groups.noMembers")
                       : group.members.map((member) => member.name || member.login).join(", ")}
                   </span>
-                  <span className="block text-[12px] text-faint">
+                  <span className="block text-[12px] text-muted">
                     {t(`groups.who.${group.whoMaySend}`, { domain: domain.name })}
                     {group.membersMaySendAs && ` · ${t("groups.sendAsShort")}`}
                   </span>

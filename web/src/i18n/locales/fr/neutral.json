@@ -88,7 +88,7 @@
     },
     "codes": "Codes de vérification",
     "new": "Nouveau",
-    "mode": "Espace",
+    "mode": "Compte ou serveur",
     "home": "Aller à l’aperçu",
     "openMailbox": "Ouvrir la boîte mail",
     "tabs": {
@@ -267,7 +267,7 @@
       "version": "Version",
       "uptime": "En marche depuis"
     },
-    "tab": "Section",
+    "tab": "Sections du serveur",
     "tabs": {
       "overview": "Vue d'ensemble",
       "mailFlow": "Flux de courrier",
@@ -1549,7 +1549,8 @@
         "failed": "Non envoyé",
         "none": "Non souhaité",
         "skipped": "Ignoré"
-      }
+      },
+      "error": "Erreur : {{error}}"
     }
   },
   "host": {
@@ -2009,7 +2010,7 @@
       "testDirect": "Les expéditeurs voient {{address}}, l'adresse de ce serveur.",
       "testFailed": "Le test n'a pas fonctionné : {{error}}"
     },
-    "tab": "Section",
+    "tab": "Sections des réglages",
     "tabs": {
       "general": "Général",
       "mail": "Envoi et réception",
@@ -2539,7 +2540,8 @@
       "waiting": "Pas encore relevée",
       "lastRun": "Dernier relevé : {{date}}",
       "takingExisting": "Ce qui était déjà dans la boîte mail arrive …",
-      "senderUnverified": "L’expéditeur attend sa confirmation ; pour cela, le relevé doit être actif."
+      "senderUnverified": "L’expéditeur attend sa confirmation ; pour cela, le relevé doit être actif.",
+      "failed": "Dernier relevé échoué : {{error}}"
     },
     "actions": {
       "edit": "Modifier",
@@ -4015,7 +4017,21 @@
       "through": "Ce qui passe par là",
       "nothing": "Rien, tout est désactivé",
       "pictures": "Images",
-      "testHint": "Demande à un service public quelle adresse il voit, par le même chemin que les images."
+      "testHint": "Demande à un service public quelle adresse il voit, par le même chemin que les images.",
+      "states": {
+        "running": "en marche",
+        "created": "créé",
+        "restarting": "redémarre",
+        "paused": "en pause",
+        "exited": "arrêté",
+        "dead": "planté",
+        "removing": "en suppression"
+      },
+      "health": {
+        "healthy": "en bonne santé",
+        "unhealthy": "en difficulté",
+        "starting": "démarre"
+      }
     },
     "helper": {
       "missing": "Aucun assistant UwUMail ne tourne sur cette machine. Vous pouvez tout de même configurer le VPN ici : le portail vous montre alors le fichier .env.vpn et la commande qui le démarre. Avec l'assistant (deploy/host), le portail le démarre tout seul.",
@@ -4135,7 +4151,7 @@
   },
   "directory": {
     "title": "Comptes et domaines",
-    "tab": "Section"
+    "tab": "Sections comptes et domaines"
   },
   "branding": {
     "intro": "Le nom et l'apparence du serveur : dans le portail, sur la page de connexion, dans le webmail et dans les e-mails qu'il écrit lui-même.",

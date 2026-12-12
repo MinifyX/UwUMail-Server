@@ -2,7 +2,7 @@ import { cx } from "@uwusuite/design";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useT } from "@/i18n";
 import type { StatsRange } from "@/lib/api";
-import { formatPeriod, niceMax, type Point } from "./series";
+import { formatPeriod, labelled, niceMax, type Point } from "./series";
 
 const HEIGHT = 168;
 const TOP = 18;
@@ -154,7 +154,7 @@ export function BarChart({
                     className={cx("fill-chart transition-opacity", active !== null && active !== index && "opacity-60")}
                   />
                 )}
-                {index % every === 0 || index === points.length - 1 ? (
+                {labelled(index, points.length, every) ? (
                   <text
                     x={LEFT + slot * index + slot / 2}
                     y={HEIGHT - 6}

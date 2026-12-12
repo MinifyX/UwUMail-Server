@@ -330,7 +330,7 @@ function EventsCard({
           />
         ) : (
           <div
-            className="overflow-x-auto rounded-card border border-hairline"
+            className="relative overflow-x-auto rounded-card border border-hairline"
             role="region"
             aria-labelledby="honeypot-events-caption"
             tabIndex={0}

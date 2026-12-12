@@ -1,7 +1,8 @@
 import { Button, Field, Segmented, Select, TextInput, Toggle, ICONS, Icon, Dialog } from "@uwusuite/design";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { ConfirmDiscardDialog } from "@/components/ui/ConfirmDiscardDialog";
+import { DialogFooter, useDialogFooter } from "@/components/ui/DialogFooter";
 import { useT } from "@/i18n";
 import { api } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -61,8 +62,15 @@ function ProviderForm({
   onClose,
   onCancel,
   onDirtyChange,
-}: Props & { onClose: () => void; onCancel: () => void; onDirtyChange: (dirty: boolean) => void }) {
+  footerSlot,
+}: Props & {
+  onClose: () => void;
+  onCancel: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+  footerSlot: HTMLElement | null;
+}) {
   const { t, i18n } = useT();
+  const formId = useId();
   const errorText = useErrorText();
   const queryClient = useQueryClient();
   const admin = mode === "admin";
@@ -160,7 +168,7 @@ function ProviderForm({
   const defaultFast = models?.fastModel ?? kind?.fastModel ?? null;
 
   return (
-    <form className="flex flex-col gap-4 px-6 pb-6" onSubmit={(event) => void submit(event)} noValidate>
+    <form id={formId} className="flex flex-col gap-4 px-6 pb-6" onSubmit={(event) => void submit(event)} noValidate>
       {creating ? (
         <Field label={t("assist.form.kind")}>
           {(id) => (
@@ -277,7 +285,7 @@ function ProviderForm({
                   href={kind.keyUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 self-start font-semibold text-pink hover:underline"
+                  className="inline-flex items-center gap-1 self-start font-semibold text-pink-ink hover:underline"
                 >
                   <Icon icon={ICONS.openExternal} className="size-3.5" aria-hidden />
                   {t("assist.form.keyWhere", { kind: kind.name })}
@@ -388,14 +396,14 @@ function ProviderForm({
           {problem}
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <DialogFooter slot={footerSlot}>
         <Button variant="ghost" type="button" onClick={onCancel}>
           {!dirty && current && !provider ? t("common.done") : t("common.cancel")}
         </Button>
-        <Button variant="primary" type="submit" busy={busy === "save"} disabled={busy === "test"}>
+        <Button variant="primary" type="submit" form={formId} busy={busy === "save"} disabled={busy === "test"}>
           {creating ? t("assist.form.add") : t("common.save")}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -619,6 +627,7 @@ export function ProviderDialog({ open, onClose, ...props }: Props & { open: bool
   const { t } = useT();
   const [dirty, setDirty] = useState(false);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const { footer, slot } = useDialogFooter();
   const close = () => {
     setDirty(false);
     onClose();
@@ -633,8 +642,9 @@ export function ProviderDialog({ open, onClose, ...props }: Props & { open: bool
         open={open}
         onClose={requestClose}
         title={props.provider ? t("assist.form.editTitle") : t("assist.form.addTitle")}
+        footer={footer}
       >
-        <ProviderForm {...props} onClose={close} onCancel={requestClose} onDirtyChange={setDirty} />
+        <ProviderForm {...props} onClose={close} onCancel={requestClose} onDirtyChange={setDirty} footerSlot={slot} />
       </Dialog>
       <ConfirmDiscardDialog
         open={confirmingDiscard}

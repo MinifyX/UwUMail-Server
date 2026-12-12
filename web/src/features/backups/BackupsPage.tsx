@@ -28,7 +28,18 @@ function RecoveryKeyDialog({ recoveryKey, onClose }: { recoveryKey: string | nul
   const { t } = useT();
   const [written, setWritten] = useState(false);
   return (
-    <Dialog open={recoveryKey !== null} onClose={() => written && onClose()} title={t("backups.recovery.title")}>
+    <Dialog
+      open={recoveryKey !== null}
+      onClose={() => written && onClose()}
+      title={t("backups.recovery.title")}
+      footer={
+        <>
+          <Button variant="primary" disabled={!written} onClick={onClose}>
+            {t("common.done")}
+          </Button>
+        </>
+      }
+    >
       <div className="flex flex-col gap-4 px-6 pb-6">
         <p className="text-[13px] text-muted">{t("backups.recovery.explain")}</p>
         <div className="flex items-center gap-2 rounded-control bg-canvas px-3 py-3">
@@ -36,11 +47,6 @@ function RecoveryKeyDialog({ recoveryKey, onClose }: { recoveryKey: string | nul
           {recoveryKey && <CopyButton value={recoveryKey} />}
         </div>
         <Toggle checked={written} onChange={setWritten} label={t("backups.recovery.written")} />
-        <div className="flex justify-end">
-          <Button variant="primary" disabled={!written} onClick={onClose}>
-            {t("common.done")}
-          </Button>
-        </div>
       </div>
     </Dialog>
   );
@@ -965,7 +971,7 @@ function SnapshotsCard({ view }: { view: BackupsView }) {
                     uploaded: formatBytes(snapshot.uploaded, i18n.language),
                   })}
                 </span>
-                <code className="min-w-0 flex-1 font-mono text-[11px] text-faint">{snapshot.name}</code>
+                <code className="min-w-0 flex-1 font-mono text-[11px] text-muted">{snapshot.name}</code>
                 {view.restore.available && (
                   <Button size="sm" icon={ICONS.history} disabled={busy} onClick={() => setAsking(snapshot)}>
                     {t("backups.restore.put")}
@@ -976,7 +982,26 @@ function SnapshotsCard({ view }: { view: BackupsView }) {
           </ul>
         )}
       </div>
-      <Dialog open={asking !== null} onClose={() => setAsking(null)} title={t("backups.restore.title")}>
+      <Dialog
+        open={asking !== null}
+        onClose={() => setAsking(null)}
+        title={t("backups.restore.title")}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setAsking(null)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="danger"
+              icon={ICONS.history}
+              busy={restoring.isPending}
+              onClick={() => asking && restoring.mutate(asking.name)}
+            >
+              {t("backups.restore.put")}
+            </Button>
+          </>
+        }
+      >
         <div className="flex flex-col gap-4 px-6 pb-6">
           <p className="text-sm">
             {asking && t("backups.restore.from", { time: formatDateTime(asking.createdAt, i18n.language) })}
@@ -991,19 +1016,6 @@ function SnapshotsCard({ view }: { view: BackupsView }) {
             label={t("backups.restore.keepGatewayLabel")}
             description={t("backups.restore.keepGatewayHint")}
           />
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="ghost" onClick={() => setAsking(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="danger"
-              icon={ICONS.history}
-              busy={restoring.isPending}
-              onClick={() => asking && restoring.mutate(asking.name)}
-            >
-              {t("backups.restore.put")}
-            </Button>
-          </div>
         </div>
       </Dialog>
       {dialog}

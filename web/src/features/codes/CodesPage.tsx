@@ -90,6 +90,7 @@ export function CodesPage() {
             {/* The package row brings a hairline and padding; here the column gap spaces the rows. */}
             <SettingRow
               className="border-b-0 pt-0 pb-0"
+              stack
               label={t("codes.cleanup.label")}
               description={t(`codes.cleanup.description.${settings.cleanup}`)}
             >
@@ -100,7 +101,7 @@ export function CodesPage() {
                   disabled={settings.saving}
                   value={settings.cleanup}
                   onChange={(cleanup) => settings.set({ cleanup })}
-                  className="flex-wrap rounded-[20px] [&>button]:whitespace-nowrap"
+                  className="w-full max-sm:flex-wrap max-sm:rounded-[20px] max-sm:[&>button]:px-2"
                   options={CODE_CLEANUPS.map((value) => ({ value, label: t(`codes.cleanup.options.${value}`) }))}
                 />
               )}

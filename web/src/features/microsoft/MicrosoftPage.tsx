@@ -175,7 +175,7 @@ function IssueCard({ issue, delistUrl }: { issue: MicrosoftIssue; delistUrl: str
             {" · "}
             {t("microsoft.issues.count", { count: issue.count })}
           </p>
-          <p className="text-[12px] text-faint">
+          <p className="text-[12px] text-muted">
             {t("microsoft.issues.seen", {
               first: formatDateTime(issue.firstSeen, language),
               last: formatRelative(issue.lastSeen, language),
@@ -192,7 +192,7 @@ function IssueCard({ issue, delistUrl }: { issue: MicrosoftIssue; delistUrl: str
         <WhatToDo issue={issue} delistUrl={delistUrl} />
       </section>
       {issue.reply && (
-        <details>
+        <details className="uwu-disclosure">
           <summary className="cursor-pointer text-[13px] font-semibold text-muted hover:text-ink">
             {t("microsoft.issues.reply")}
           </summary>
@@ -220,7 +220,7 @@ function ResolvedRow({ issue }: { issue: MicrosoftIssue }) {
       <span className="text-muted">
         <IssueSubject issue={issue} /> · <code className="font-mono text-[12px]">{issue.code}</code>
       </span>
-      <span className="w-full text-[12px] text-faint">
+      <span className="w-full text-[12px] text-muted">
         {issue.resolvedBy === "auto" || !issue.resolvedBy
           ? t("microsoft.issues.resolvedAuto", { time })
           : t("microsoft.issues.resolvedBy", { time, login: issue.resolvedBy })}
@@ -302,7 +302,7 @@ function Issues() {
         />
       )}
       {resolved.length > 0 && (
-        <details className="rounded-card border border-hairline bg-surface px-5 py-3">
+        <details className="uwu-disclosure rounded-card border border-hairline bg-surface px-5 py-3">
           <summary className="cursor-pointer text-[13px] font-semibold text-muted hover:text-ink">
             {t("microsoft.issues.earlier", { count: resolved.length })}
           </summary>
@@ -436,14 +436,14 @@ function Checklist() {
     return (
       <div className="flex flex-col gap-4">
         <p className="-mt-1 text-[13px] text-muted">{t("microsoft.checklist.intro")}</p>
-        <p className="text-[12px] text-faint">
+        <p className="text-[12px] text-muted">
           {t("microsoft.checklist.checkedAt", { time: formatRelative(data.checkedAt, i18n.language) })}
         </p>
         <ul className="flex flex-col">
           <Rule status={domainsStatus} title={t("microsoft.checklist.domains")}>
             <p className="text-[13px] text-muted">{t("microsoft.checklist.domainsIntro")}</p>
             {data.domains.length === 0 ? (
-              <p className="text-[13px] text-faint">{t("microsoft.checklist.noDomains")}</p>
+              <p className="text-[13px] text-muted">{t("microsoft.checklist.noDomains")}</p>
             ) : (
               <ul className="mt-1 flex flex-col">
                 {data.domains.map((domain) => (
@@ -458,7 +458,7 @@ function Checklist() {
               {t(`microsoft.checklist.route.${data.route}`, { relay: data.relayHost ?? "" })}
             </p>
             {data.addresses.length === 0 ? (
-              <p className="text-[13px] text-faint">{t("microsoft.checklist.ptr.none")}</p>
+              <p className="text-[13px] text-muted">{t("microsoft.checklist.ptr.none")}</p>
             ) : (
               <ul className="mt-1 flex flex-col gap-2">
                 {data.addresses.map((address) => (

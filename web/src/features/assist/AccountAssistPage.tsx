@@ -476,7 +476,7 @@ function BackgroundCard({ view, webmail }: { view: AccountAssistView; webmail: b
           {webmail && (
             <a
               href="/mail"
-              className="inline-flex items-center gap-1 self-start font-semibold text-pink hover:underline"
+              className="inline-flex items-center gap-1 self-start font-semibold text-pink-ink hover:underline"
             >
               <Icon icon={ICONS.openExternal} className="size-3.5" aria-hidden />
               {t("assist.background.openWebmail")}
@@ -586,7 +586,7 @@ function UsageCard({ view }: { view: AccountAssistView }) {
                 label={(entry) => t(`assist.features.${entry.feature}`)}
                 currency={costs}
               />
-              <details className="rounded-control border border-hairline p-3">
+              <details className="uwu-disclosure rounded-control border border-hairline p-3">
                 <summary className="cursor-pointer text-[13px] font-semibold">{t("assist.usage.perDay")}</summary>
                 <div className="mt-3">
                   <SumTable

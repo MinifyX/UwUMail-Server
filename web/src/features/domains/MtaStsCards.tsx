@@ -55,7 +55,7 @@ export function MtaStsCard({ domain }: { domain: DomainDetail }) {
           <>
             <p className="text-[13px]">
               {t("domains.mtaSts.mx", { names: settings.mx.join(", ") })}
-              <span className="text-faint">
+              <span className="text-muted">
                 {" · "}
                 {t("domains.mtaSts.since", { date: formatDate(settings.changedAt, i18n.language) })}
               </span>
@@ -201,7 +201,7 @@ export function ReportsCard({ domain }: { domain: DomainDetail }) {
                               </span>
                             )}
                             {source.headerFrom.length > 0 && (
-                              <span className="block text-[11px] text-faint">{source.headerFrom.join(", ")}</span>
+                              <span className="block text-[11px] text-muted">{source.headerFrom.join(", ")}</span>
                             )}
                           </td>
                           <td className="py-1.5 pr-3 text-right tabular-nums">
@@ -278,7 +278,7 @@ export function ReportsCard({ domain }: { domain: DomainDetail }) {
           )}
         </section>
         {(dmarc.unauthenticated > 0 || tls.unauthenticated > 0) && (
-          <p className="text-[12px] text-faint">
+          <p className="text-[12px] text-muted">
             {t("domains.reports.unauthenticated", { count: dmarc.unauthenticated + tls.unauthenticated })}
           </p>
         )}

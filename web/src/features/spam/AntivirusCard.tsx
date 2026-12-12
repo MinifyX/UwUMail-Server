@@ -95,7 +95,9 @@ export function AntivirusCard() {
           </Button>
         </div>
         {test.data?.error && (
-          <p className="rounded-control bg-danger-tint px-3 py-2 text-[13px] text-danger-ink">{test.data.error}</p>
+          <p className="rounded-control bg-danger-tint px-3 py-2 text-[13px] text-danger-ink">
+            {t("spam.antivirus.away", { error: test.data.error })}
+          </p>
         )}
       </div>
     </Card>

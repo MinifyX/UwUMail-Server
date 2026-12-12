@@ -132,7 +132,7 @@ export function LoginPage() {
               </form>
               {oidc && (
                 <>
-                  <p className="my-4 flex items-center gap-3 text-[12px] text-faint before:h-px before:flex-1 before:bg-hairline after:h-px after:flex-1 after:bg-hairline">
+                  <p className="my-4 flex items-center gap-3 text-[12px] text-muted before:h-px before:flex-1 before:bg-hairline after:h-px after:flex-1 after:bg-hairline">
                     {t("login.or")}
                   </p>
                   <Button size="lg" icon={ICONS.secret} busy={leaving} className="w-full" onClick={loginElsewhere}>
@@ -143,7 +143,7 @@ export function LoginPage() {
             </>
           )}
         </div>
-        {info.data && <p className="mt-5 text-center text-[12px] text-faint">{info.data.hostname}</p>}
+        {info.data && <p className="mt-5 text-center text-[12px] text-muted">{info.data.hostname}</p>}
       </div>
     </main>
   );

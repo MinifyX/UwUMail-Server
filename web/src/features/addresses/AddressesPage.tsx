@@ -144,7 +144,7 @@ function AddressesCard({ data }: { data: OwnAddressesView }) {
                 <li key={released.address} className="flex min-h-10 items-center gap-2">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{released.address}</span>
-                    <span className="block text-[12px] text-faint">
+                    <span className="block text-[12px] text-muted">
                       {t("addresses.reservedUntil", { date: formatDate(released.reservedUntil, i18n.language) })}
                     </span>
                   </span>

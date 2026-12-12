@@ -44,7 +44,7 @@ export function OAuthGrantRow({ grant, onRevoke }: { grant: OAuthGrantInfo; onRe
           )}
         </span>
         <span className="block text-[12px] text-muted">{used}</span>
-        <span className="block text-[12px] text-faint">
+        <span className="block text-[12px] text-muted">
           {t("security.oauthApps.since", { date: formatDate(grant.createdAt, language) })}
         </span>
       </span>

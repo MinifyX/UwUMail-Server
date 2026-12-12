@@ -134,7 +134,7 @@ export function RecordRow({ record, domain, explain }: { record: RecordCheck; do
         <span className="pt-1.5 text-[12px] font-semibold text-muted">{t("domains.detail.found")}</span>
         <div className="flex flex-col gap-1 pt-1.5">
           {record.found.length === 0 ? (
-            <span className="text-[13px] text-faint">{t("domains.detail.foundNothing")}</span>
+            <span className="text-[13px] text-muted">{t("domains.detail.foundNothing")}</span>
           ) : (
             record.found.map((value) => (
               <code key={value} className="text-[12px] break-all whitespace-pre-wrap text-muted">
@@ -145,7 +145,7 @@ export function RecordRow({ record, domain, explain }: { record: RecordCheck; do
         </div>
       </div>
       {explain && isDns && record.name !== domain && record.name.endsWith(`.${domain}`) && (
-        <p className="text-[12px] text-faint">{t("domains.detail.nameHint", { domain })}</p>
+        <p className="text-[12px] text-muted">{t("domains.detail.nameHint", { domain })}</p>
       )}
     </li>
   );

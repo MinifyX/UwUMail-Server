@@ -336,7 +336,7 @@ export function LogPage() {
         <>
           {days.map((day) => (
             <section key={day.key} className="flex flex-col gap-2">
-              <h2 className="px-1 text-[12px] font-semibold tracking-wide text-faint uppercase">{dayLabel(day.key)}</h2>
+              <h2 className="px-1 text-[12px] font-semibold tracking-wide text-muted uppercase">{dayLabel(day.key)}</h2>
               <ul className="rounded-card border border-hairline bg-surface">
                 {day.records.map((record) => (
                   <LogEntry key={record.id} record={record} />

@@ -126,7 +126,7 @@ function Frame({
                 <span
                   className={cx(
                     "mt-1.5 hidden truncate text-[11px] font-semibold md:block",
-                    position === index ? "text-pink-ink" : "text-faint",
+                    position === index ? "text-pink-ink" : "text-muted",
                   )}
                 >
                   {t(`setup.steps.${entry}`)}
@@ -146,7 +146,7 @@ function Frame({
           }
           <div className="flex min-w-0 flex-col gap-5">
             <div>
-              <p className="text-[12px] font-semibold tracking-wide text-faint uppercase">
+              <p className="text-[12px] font-semibold tracking-wide text-muted uppercase">
                 {t("setup.progress", { step: index + 1, count: STEPS.length })}
               </p>
               <h1 ref={heading} tabIndex={-1} className="mt-1 text-[24px] font-bold tracking-[-0.01em] outline-none">
@@ -219,12 +219,12 @@ function WelcomeStep({ hostname, onCode }: { hostname: string; onCode: (code: st
         <div className="flex flex-col gap-2 rounded-control bg-canvas p-3">
           <p className="text-[13px] text-muted">{t("setup.welcome.whereSimple")}</p>
           <div className="flex items-center gap-1 rounded-control bg-surface px-2.5 py-1.5">
-            <code className="min-w-0 flex-1 text-[12px] break-all select-all">{command}</code>
+            <code className="min-w-0 flex-1 text-[12px] break-words select-all">{command}</code>
             <CopyButton value={command} />
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[12px] text-faint">{t("setup.welcome.hostname", { hostname })}</span>
+          <span className="text-[12px] text-muted">{t("setup.welcome.hostname", { hostname })}</span>
           <Button type="submit" variant="primary" size="lg" busy={verify.isPending} disabled={!code.trim()}>
             {t("setup.welcome.submit")}
             <Icon icon={ArrowRight} className="size-4" aria-hidden />

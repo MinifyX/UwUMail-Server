@@ -1,7 +1,7 @@
 import { Button, Field, Segmented, TextInput, Dialog } from "@uwusuite/design";
 import { useMutation } from "@tanstack/react-query";
 import { FileUp } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { useT } from "@/i18n";
 import { api, type RulesImport } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -105,14 +105,34 @@ export function ImportDialog({
     }
   };
 
+  const formId = useId();
   const submit = (event: FormEvent) => {
     event.preventDefault();
     send.mutate();
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={t("spam.rules.import.title")} width="lg">
-      <form className="flex flex-col gap-4 px-6 pt-2 pb-6" onSubmit={submit}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={t("spam.rules.import.title")}
+      width="lg"
+      footer={
+        <>
+          <Button onClick={onClose}>{report ? t("common.close") : t("common.cancel")}</Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            busy={send.isPending}
+            disabled={lines === 0 || lines > MAX_LINES}
+          >
+            {t("spam.rules.import.submit", { count: lines })}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} className="flex flex-col gap-4 px-6 pt-2 pb-6" onSubmit={submit}>
         <p className="-mt-1 text-[13px] text-muted">{t("spam.rules.import.intro")}</p>
         <div className="flex flex-wrap items-center gap-3">
           <Segmented<"sender" | "word">
@@ -194,12 +214,6 @@ export function ImportDialog({
             {errorText(send.error)}
           </p>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button onClick={onClose}>{report ? t("common.close") : t("common.cancel")}</Button>
-          <Button type="submit" variant="primary" busy={send.isPending} disabled={lines === 0 || lines > MAX_LINES}>
-            {t("spam.rules.import.submit", { count: lines })}
-          </Button>
-        </div>
       </form>
     </Dialog>
   );

@@ -578,7 +578,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                         )}
                         <td className="truncate border-b border-hairline py-2 pr-3 text-[13px] whitespace-nowrap max-sm:border-0 max-sm:py-0">
                           {rule.hits === 0 ? (
-                            <span className="text-faint">{t("spam.rules.neverHit")}</span>
+                            <span className="text-muted">{t("spam.rules.neverHit")}</span>
                           ) : (
                             <span title={rule.lastHitAt ? formatDate(rule.lastHitAt, language) : undefined}>
                               <span className="font-semibold tabular-nums">{formatNumber(rule.hits, language)}×</span>
@@ -590,7 +590,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                         </td>
                         <td className="border-b border-hairline py-2 pr-3 text-[13px] whitespace-nowrap max-sm:border-0 max-sm:py-0">
                           {rule.expiresAt === null ? (
-                            <span className="text-faint">{t("spam.rules.expiry.foreverShort")}</span>
+                            <span className="text-muted">{t("spam.rules.expiry.foreverShort")}</span>
                           ) : (
                             <span
                               className={cx(
@@ -693,8 +693,8 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                 total: formatNumber(view.total, language),
               })}
             </span>
-            <div className="flex items-center gap-2">
-              <label className="flex items-center gap-2 text-muted">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 whitespace-nowrap text-muted">
                 {t("spam.rules.perPage")}
                 <Select
                   className="w-24"
@@ -708,19 +708,23 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                   ))}
                 </Select>
               </label>
-              <IconButton
-                icon={ICONS.previous}
-                label={t("spam.rules.previous")}
-                disabled={filters.page === 0}
-                onClick={() => update({ page: filters.page - 1 }, true)}
-              />
-              <span className="tabular-nums">{t("spam.rules.pageOf", { page: filters.page + 1, pages })}</span>
-              <IconButton
-                icon={ICONS.next}
-                label={t("spam.rules.next")}
-                disabled={filters.page + 1 >= pages}
-                onClick={() => update({ page: filters.page + 1 }, true)}
-              />
+              <div className="flex items-center gap-2">
+                <IconButton
+                  icon={ICONS.previous}
+                  label={t("spam.rules.previous")}
+                  disabled={filters.page === 0}
+                  onClick={() => update({ page: filters.page - 1 }, true)}
+                />
+                <span className="whitespace-nowrap tabular-nums">
+                  {t("spam.rules.pageOf", { page: filters.page + 1, pages })}
+                </span>
+                <IconButton
+                  icon={ICONS.next}
+                  label={t("spam.rules.next")}
+                  disabled={filters.page + 1 >= pages}
+                  onClick={() => update({ page: filters.page + 1 }, true)}
+                />
+              </div>
             </div>
           </div>
         )}

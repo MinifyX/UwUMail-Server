@@ -1,8 +1,9 @@
 import { Button, Dialog, Field, Select, TextInput, Toggle } from "@uwusuite/design";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { ConfirmCloseSecretDialog } from "@/components/ui/ConfirmCloseSecretDialog";
 import { ConfirmDiscardDialog } from "@/components/ui/ConfirmDiscardDialog";
+import { DialogFooter, useDialogFooter } from "@/components/ui/DialogFooter";
 import { Cancelled } from "@/features/security/ConfirmPassword";
 import { CopyTextButton } from "@/features/security/SecurityBits";
 import { useT } from "@/i18n";
@@ -51,6 +52,7 @@ function ConnectionForm({
   onDone,
   onCreated,
   onDirtyChange,
+  footerSlot,
 }: {
   view: AiView;
   connection: AiConnection | null;
@@ -58,8 +60,10 @@ function ConnectionForm({
   onDone: () => void;
   onCreated: (created: AiTokenCreated) => void;
   onDirtyChange: (dirty: boolean) => void;
+  footerSlot: HTMLElement | null;
 }) {
   const { t } = useT();
+  const formId = useId();
   const errorText = useErrorText();
   const queryClient = useQueryClient();
   const [start] = useState(() => startOf(view, connection));
@@ -104,7 +108,7 @@ function ConnectionForm({
     setDraft({ ...draft, shared: { ...draft.shared, [String(owner)]: access } });
 
   return (
-    <form className="flex flex-col gap-5 px-6 pt-1 pb-6" onSubmit={submit}>
+    <form id={formId} className="flex flex-col gap-5 px-6 pt-1 pb-6" onSubmit={submit}>
       <Field label={t("ai.form.name")} hint={t("ai.form.nameHint")}>
         {(id) => (
           <TextInput
@@ -194,17 +198,18 @@ function ConnectionForm({
           {errorText(save.error)}
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <DialogFooter slot={footerSlot}>
         <Button onClick={onDone}>{t("common.cancel")}</Button>
         <Button
           type="submit"
+          form={formId}
           variant="primary"
           busy={save.isPending}
           disabled={draft.scopes.length === 0 || !draft.name.trim() || (connection !== null && !dirty)}
         >
           {connection ? t("common.save") : t("ai.connections.create")}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -250,6 +255,7 @@ export function ConnectionDialog({
   const [dirty, setDirty] = useState(false);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [confirmingSecret, setConfirmingSecret] = useState(false);
+  const { footer, slot } = useDialogFooter();
 
   const close = () => {
     setCreated(null);
@@ -268,7 +274,12 @@ export function ConnectionDialog({
 
   return (
     <>
-      <Dialog open={open || created !== null} onClose={requestClose} title={title}>
+      <Dialog
+        open={open || created !== null}
+        onClose={requestClose}
+        title={title}
+        footer={created ? undefined : footer}
+      >
         {created ? (
           <CreatedView created={created} onClose={close} />
         ) : (
@@ -280,6 +291,7 @@ export function ConnectionDialog({
               onDone={close}
               onCreated={setCreated}
               onDirtyChange={setDirty}
+              footerSlot={slot}
             />
           )
         )}

@@ -62,7 +62,7 @@ export function ForwardsCard({ domain }: { domain: DomainDetail }) {
                   <span className="block text-[13px] break-words text-muted">
                     {t("domains.forwards.to", { targets: forward.targets.join(", ") })}
                   </span>
-                  {forward.note && <span className="block text-[12px] text-faint">{forward.note}</span>}
+                  {forward.note && <span className="block text-[12px] text-muted">{forward.note}</span>}
                 </button>
                 <IconButton
                   icon={ICONS.delete}
