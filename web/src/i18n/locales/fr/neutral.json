@@ -1549,7 +1549,8 @@
         "failed": "Non envoyé",
         "none": "Non souhaité",
         "skipped": "Ignoré"
-      }
+      },
+      "error": "Erreur : {{error}}"
     }
   },
   "host": {
@@ -2539,7 +2540,8 @@
       "waiting": "Pas encore relevée",
       "lastRun": "Dernier relevé : {{date}}",
       "takingExisting": "Ce qui était déjà dans la boîte mail arrive …",
-      "senderUnverified": "L’expéditeur attend sa confirmation ; pour cela, le relevé doit être actif."
+      "senderUnverified": "L’expéditeur attend sa confirmation ; pour cela, le relevé doit être actif.",
+      "failed": "Dernier relevé échoué : {{error}}"
     },
     "actions": {
       "edit": "Modifier",
@@ -4015,7 +4017,21 @@
       "through": "Ce qui passe par là",
       "nothing": "Rien, tout est désactivé",
       "pictures": "Images",
-      "testHint": "Demande à un service public quelle adresse il voit, par le même chemin que les images."
+      "testHint": "Demande à un service public quelle adresse il voit, par le même chemin que les images.",
+      "states": {
+        "running": "en marche",
+        "created": "créé",
+        "restarting": "redémarre",
+        "paused": "en pause",
+        "exited": "arrêté",
+        "dead": "planté",
+        "removing": "en suppression"
+      },
+      "health": {
+        "healthy": "en bonne santé",
+        "unhealthy": "en difficulté",
+        "starting": "démarre"
+      }
     },
     "helper": {
       "missing": "Aucun assistant UwUMail ne tourne sur cette machine. Vous pouvez tout de même configurer le VPN ici : le portail vous montre alors le fichier .env.vpn et la commande qui le démarre. Avec l'assistant (deploy/host), le portail le démarre tout seul.",

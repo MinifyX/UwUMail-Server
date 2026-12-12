@@ -120,8 +120,9 @@ function StatusCard({ vpn }: { vpn: VpnView }) {
                 {container.state === "missing"
                   ? t("vpn.status.containerMissing")
                   : t("vpn.status.containerState", {
-                      state: container.state,
-                      health: container.health || "–",
+                      // Docker's own words; ones this portal does not know stay as they are.
+                      state: t(`vpn.status.states.${container.state}`, container.state),
+                      health: container.health ? t(`vpn.status.health.${container.health}`, container.health) : "–",
                       provider: container.provider || "–",
                     })}
               </dd>

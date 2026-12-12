@@ -1484,7 +1484,8 @@
         "failed": "未发送",
         "none": "不需要",
         "skipped": "已跳过"
-      }
+      },
+      "error": "错误：{{error}}"
     }
   },
   "host": {
@@ -2428,7 +2429,8 @@
       "waiting": "尚未收取",
       "lastRun": "上次收取：{{date}}",
       "takingExisting": "邮箱中已有的邮件正在迁移过来…",
-      "senderUnverified": "发件地址等待确认；为此必须运行收取。"
+      "senderUnverified": "发件地址等待确认；为此必须运行收取。",
+      "failed": "上次收取失败：{{error}}"
     },
     "actions": {
       "edit": "编辑",
@@ -3857,7 +3859,21 @@
       "through": "经由它的内容",
       "nothing": "无，全部已关闭",
       "pictures": "图片",
-      "testHint": "以图片获取的相同方式，询问一个公共服务它看到的是哪个地址。"
+      "testHint": "以图片获取的相同方式，询问一个公共服务它看到的是哪个地址。",
+      "states": {
+        "running": "运行中",
+        "created": "已创建",
+        "restarting": "正在重启",
+        "paused": "已暂停",
+        "exited": "已停止",
+        "dead": "已崩溃",
+        "removing": "正在删除"
+      },
+      "health": {
+        "healthy": "健康",
+        "unhealthy": "异常",
+        "starting": "启动中"
+      }
     },
     "helper": {
       "missing": "这台机器上没有运行 UwUMail 助手程序。你仍然可以在这里设置 VPN：门户会向你显示 .env.vpn 文件和启动它的命令。有了助手程序（deploy/host），门户会自行启动它。",

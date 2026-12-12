@@ -1520,7 +1520,8 @@
         "failed": "Not sent",
         "none": "Not wanted",
         "skipped": "Skipped"
-      }
+      },
+      "error": "Error: {{error}}"
     }
   },
   "host": {
@@ -2489,7 +2490,8 @@
       "waiting": "Not fetched yet",
       "lastRun": "Last fetched: {{date}}",
       "takingExisting": "What was already in the mailbox is coming over …",
-      "senderUnverified": "Sender awaits confirmation; the fetch has to run for that."
+      "senderUnverified": "Sender awaits confirmation; the fetch has to run for that.",
+      "failed": "Last fetch failed: {{error}}"
     },
     "actions": {
       "edit": "Edit",
@@ -3944,7 +3946,21 @@
       "through": "Going through it",
       "nothing": "Nothing, everything is switched off",
       "pictures": "Pictures",
-      "testHint": "Asks a public service which address it sees, the same way the pictures go."
+      "testHint": "Asks a public service which address it sees, the same way the pictures go.",
+      "states": {
+        "running": "running",
+        "created": "created",
+        "restarting": "restarting",
+        "paused": "paused",
+        "exited": "stopped",
+        "dead": "dead",
+        "removing": "removing"
+      },
+      "health": {
+        "healthy": "healthy",
+        "unhealthy": "unhealthy",
+        "starting": "starting"
+      }
     },
     "helper": {
       "missing": "No UwUMail helper runs on this machine. You can still set up the VPN here: the portal then shows you the .env.vpn file and the command that starts it. With the helper (deploy/host) the portal starts it by itself.",

@@ -129,7 +129,7 @@ function Status({ account }: { account: FetchAccountInfo }) {
     return (
       <span className="flex items-center gap-1.5 text-[12px] text-danger-ink">
         <Icon icon={ICONS.warning} className="size-3.5 shrink-0" aria-hidden />
-        {account.lastError}
+        {t("fetch.status.failed", { error: account.lastError })}
       </span>
     );
   }

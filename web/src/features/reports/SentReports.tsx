@@ -43,7 +43,9 @@ function SentRow({ report }: { report: SentTlsReport }) {
           {t("reports.sent.to", { destinations: report.destinations.join(", ") })}
         </p>
       )}
-      {report.error && <p className="text-[12px] break-words text-danger-ink">{report.error}</p>}
+      {report.error && (
+        <p className="text-[12px] break-words text-danger-ink">{t("reports.sent.error", { error: report.error })}</p>
+      )}
     </li>
   );
 }
