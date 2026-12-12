@@ -7,6 +7,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use uwumail_labels::{Mail, ShipmentFacts, receipt};
+use uwumail_store::{IngestRequest, MailboxRole, MailboxTarget};
 
 use crate::common::{PASSWORD, Server, args, basic, server};
 
@@ -90,13 +91,20 @@ Danke für Ihre Bestellung GEWA10000000001.
 /// Delivers a mail and notes its receipt the way the delivery does for authenticated mail.
 async fn deliver(server: &Server, raw: &str) -> String {
     let email = server.deliver(MINI, raw).await;
-    let mut mail = Mail::parse(raw.replace('\n', "\r\n").as_bytes());
+    note(server, &email, raw).await;
+    email
+}
+
+/// Notes the receipt of a stored mail.
+async fn note(server: &Server, email: &str, raw: &str) {
+    let raw = raw.replace('\n', "\r\n");
+    let mut mail = Mail::parse(raw.as_bytes());
     mail.from_trusted = true;
     let facts = receipt(&mail).unwrap_or_else(|| panic!("a receipt in {:?}", mail.subject));
     let account = server.id(MINI).await;
-    let changed = server.store.record_receipt_mail(account, email[1..].parse().unwrap(), NOON, facts).await.unwrap();
+    let email = email[1..].parse().unwrap();
+    let changed = server.store.record_receipt_mail(account, email, NOON, facts, raw.as_bytes()).await.unwrap();
     assert!(changed);
-    email
 }
 
 /// The shop's order as a shipment that waits for its parcel.
@@ -192,7 +200,7 @@ async fn a_payment_its_invoice_and_its_parcel_are_one_order() {
 async fn receipts_keep_their_mail_go_to_the_trash_and_export() {
     let server = server().await;
     let account = server.account_id(MINI).await;
-    deliver(&server, INVOICE).await;
+    let invoice = deliver(&server, INVOICE).await;
     let kiosk = deliver(&server, KIOSK).await;
     let ids = query(&server, &account, json!(null)).await;
     assert_eq!(ids.len(), 2);
@@ -207,12 +215,24 @@ async fn receipts_keep_their_mail_go_to_the_trash_and_export() {
     assert!(set["updated"].get(&invoice_id).is_some(), "{set}");
     assert_eq!(query(&server, &account, json!({ "business": true })).await, [json!(invoice_id)]);
 
-    // The kiosk's mail goes; the receipt keeps it.
-    let destroyed = call(&server, "Email/set", json!({ "accountId": account, "destroy": [kiosk] })).await;
-    assert_eq!(destroyed["destroyed"], json!([kiosk]), "{destroyed}");
+    // The mails go. The kiosk's receipt is not business: it keeps its fields, not its mail, so
+    // kept messages never get past the quota. The business invoice keeps its mail and PDF.
+    let mini = server.id(MINI).await;
+    let before = server.store.receipts(mini, None).await.unwrap();
+    let kiosk_blob = before.iter().find(|r| !r.business).unwrap().mails[0].blob.clone();
+    let invoice_blob = before.iter().find(|r| r.business).unwrap().mails[0].blob.clone();
+    let destroyed = call(&server, "Email/set", json!({ "accountId": account, "destroy": [kiosk, invoice] })).await;
+    assert_eq!(destroyed["destroyed"].as_array().map(Vec::len), Some(2), "{destroyed}");
     server.store.collect_garbage(0).await.unwrap();
-    let got = call(&server, "Receipt/get", json!({ "accountId": account, "ids": [kiosk_id] })).await;
+    assert!(server.store.blob(&kiosk_blob).await.is_err(), "the kiosk mail's blob is gone");
+    assert!(server.store.blob(&invoice_blob).await.is_ok(), "the business receipt keeps its mail");
+    let got = call(&server, "Receipt/get", json!({ "accountId": account, "ids": [&kiosk_id, &invoice_id] })).await;
     assert_eq!(got["list"][0]["emailIds"], json!([]));
+    assert_eq!(got["list"][0]["amount"], 450, "the receipt itself stays: {got}");
+    assert_eq!(got["list"][0]["documents"], json!([]));
+    let document = &got["list"][1]["documents"][0];
+    assert_eq!(document["emailId"], Value::Null);
+    assert_eq!(download(&server, &account, document["blobId"].as_str().unwrap()).await, b"%PDF-1.4\n");
 
     // CSV: a German table that no spreadsheet reads as a formula.
     let csv = call(
@@ -230,23 +250,23 @@ async fn receipts_keep_their_mail_go_to_the_trash_and_export() {
         "\u{feff}Datum;Art;Empfänger;Betrag;Währung;Zahlungsart;Transaktions-ID;Bestellnummer;Rechnungsnummer;Geschäftlich;Dateien;Betreff"
     );
     assert_eq!(
-        lines[1],
-        "03.12.2026;Zahlung;'=Kiosk;4,50;EUR;PayPal;9ZY87654XW3210987;;;nein;2026-12-03_=Kiosk_4,50EUR.eml;Beleg für Ihre Zahlung an =Kiosk"
+        lines[1], "03.12.2026;Zahlung;'=Kiosk;4,50;EUR;PayPal;9ZY87654XW3210987;;;nein;;",
+        "no file, no subject"
     );
     assert!(lines[2].starts_with("12.12.2026;Rechnung;Beispielhandel-Nord;26,00;EUR;"), "{}", lines[2]);
     assert!(lines[2].contains(";RE-2026-0412;ja;2026-12-12_Beispielhandel-Nord_26,00EUR.pdf;"), "{}", lines[2]);
 
-    // ZIP: the table, the invoice's PDF and the deleted mail.
+    // ZIP: the table and the invoice's PDF; the kiosk's mail is gone.
     let zip = call(&server, "Receipt/export", json!({ "accountId": account, "format": "zip" })).await;
     assert_eq!(zip["name"], "belege.zip");
     let bytes = download(&server, &account, zip["blobId"].as_str().unwrap()).await;
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let names: Vec<String> =
         (0..archive.len()).map(|i| archive.by_index(i).unwrap().name().unwrap().into_owned()).collect();
-    assert_eq!(names, ["belege.csv", "2026-12-03_=Kiosk_4,50EUR.eml", "2026-12-12_Beispielhandel-Nord_26,00EUR.pdf"]);
-    let mut eml = String::new();
-    archive.by_name("2026-12-03_=Kiosk_4,50EUR.eml").unwrap().read_to_string(&mut eml).unwrap();
-    assert!(eml.contains("9ZY87654XW3210987"));
+    assert_eq!(names, ["belege.csv", "2026-12-12_Beispielhandel-Nord_26,00EUR.pdf"]);
+    let mut pdf = Vec::new();
+    archive.by_index(1).unwrap().read_to_end(&mut pdf).unwrap();
+    assert_eq!(pdf, b"%PDF-1.4\n");
     let business =
         call(&server, "Receipt/export", json!({ "accountId": account, "business": true, "format": "zip" })).await;
     let bytes = download(&server, &account, business["blobId"].as_str().unwrap()).await;
@@ -259,6 +279,8 @@ async fn receipts_keep_their_mail_go_to_the_trash_and_export() {
     assert!(trashed["list"][0]["trashedAt"].is_string() && trashed["list"][0]["purgeAfter"].is_string(), "{trashed}");
     assert!(query(&server, &account, json!({ "business": true })).await.is_empty(), "trashed only when asked");
     assert_eq!(query(&server, &account, json!({ "trashed": true })).await, [json!(invoice_id)]);
+    server.store.collect_garbage(0).await.unwrap();
+    assert!(server.store.blob(&invoice_blob).await.is_ok(), "kept in the trash");
     let again = call(&server, "Receipt/set", json!({ "accountId": account, "destroy": [invoice_id] })).await;
     assert_eq!(again["notDestroyed"][&invoice_id]["type"], "forbidden", "{again}");
     let restored =
@@ -271,13 +293,110 @@ async fn receipts_keep_their_mail_go_to_the_trash_and_export() {
     assert_eq!(server.store.purge_receipts(now + 31 * 86_400).await.unwrap(), 1);
     let gone = call(&server, "Receipt/get", json!({ "accountId": account, "ids": [invoice_id] })).await;
     assert_eq!(gone["notFound"], json!([invoice_id]));
+    server.store.collect_garbage(0).await.unwrap();
+    assert!(server.store.blob(&invoice_blob).await.is_err(), "let go with the receipt");
 
-    // Not business: gone at once, and its blob is let go with it.
-    let kept = server.store.receipts(server.id(MINI).await, None).await.unwrap()[0].mails[0].blob.clone();
-    assert!(server.store.blob(&kept).await.is_ok(), "kept while the receipt lives");
+    // Not business: gone at once.
     let destroyed = call(&server, "Receipt/set", json!({ "accountId": account, "destroy": [kiosk_id] })).await;
     assert_eq!(destroyed["destroyed"], json!([kiosk_id]));
-    assert!(server.store.receipts(server.id(MINI).await, None).await.unwrap().is_empty());
+    assert!(server.store.receipts(mini, None).await.unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_business_receipt_no_longer_business_lets_its_deleted_mail_go() {
+    let server = server().await;
+    let account = server.account_id(MINI).await;
+    let invoice = deliver(&server, INVOICE).await;
+    let id = query(&server, &account, json!(null)).await[0].as_str().unwrap().to_owned();
+    call(&server, "Receipt/set", json!({ "accountId": account, "update": { &id: { "business": true } } })).await;
+    call(&server, "Email/set", json!({ "accountId": account, "destroy": [invoice] })).await;
+    let mini = server.id(MINI).await;
+    let blob = server.store.receipts(mini, None).await.unwrap()[0].mails[0].blob.clone();
+    call(&server, "Receipt/set", json!({ "accountId": account, "update": { &id: { "business": false } } })).await;
     server.store.collect_garbage(0).await.unwrap();
-    assert!(server.store.blob(&kept).await.is_err(), "the kiosk mail's blob is gone now");
+    assert!(server.store.blob(&blob).await.is_err());
+    let receipt = &server.store.receipts(mini, None).await.unwrap()[0];
+    assert!(receipt.mails.is_empty() && receipt.documents.is_empty(), "{receipt:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_mail_in_two_folders_is_one_receipt() {
+    let server = server().await;
+    let account = server.account_id(MINI).await;
+    let first = deliver(&server, INVOICE).await;
+    let copy = server
+        .store
+        .ingest(IngestRequest {
+            account_id: server.id(MINI).await,
+            raw: INVOICE.replace('\n', "\r\n").into_bytes(),
+            mailboxes: vec![MailboxTarget::Role(MailboxRole::Archive)],
+            keywords: vec![],
+            received_at: None,
+        })
+        .await
+        .unwrap();
+    let copy = format!("e{}", copy.id);
+    assert_ne!(first, copy);
+    note(&server, &copy, INVOICE).await;
+    let all = call(&server, "Receipt/get", json!({ "accountId": account, "ids": null })).await;
+    assert_eq!(all["list"].as_array().unwrap().len(), 1, "{all}");
+    assert_eq!(all["list"][0]["emailIds"], json!([first, copy]));
+    assert_eq!(all["list"][0]["documents"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_sees_a_receipt_sees_it_on_the_shipment_and_gets_its_pdf() {
+    const NYU: &str = "nyu@example.org";
+    let server = server().await;
+    let account = server.account_id(MINI).await;
+    let mini = server.id(MINI).await;
+    let nyu = format!("p{}", server.id(NYU).await);
+    let mailboxes = server.store.mailboxes(mini).await.unwrap();
+    let inbox = mailboxes.iter().find(|m| m.role == Some(MailboxRole::Inbox)).unwrap().id;
+    let archive = mailboxes.iter().find(|m| m.role == Some(MailboxRole::Archive)).unwrap().id;
+
+    let shipment = order(&server).await;
+    let paypal = deliver(&server, PAYPAL).await;
+    let invoice = deliver(&server, INVOICE).await;
+    let id = query(&server, &account, json!(null)).await[0].as_str().unwrap().to_owned();
+    call(&server, "Receipt/set", json!({ "accountId": account, "update": { &id: { "business": true } } })).await;
+    // The invoice's mail goes (the business receipt keeps its PDF), the payment's is archived.
+    call(&server, "Email/set", json!({ "accountId": account, "destroy": [invoice] })).await;
+    let move_paypal = |mailbox: i64| {
+        json!([["Email/set", { "accountId": account, "update": {
+            &paypal: { "mailboxIds": { format!("m{mailbox}"): true } } } }, "0"]])
+    };
+    server.api_using(MINI, &USING, move_paypal(archive)).await;
+    let share = json!([["Mailbox/set", { "accountId": account, "update": {
+        format!("m{inbox}"): { format!("shareWith/{nyu}"): "read" } } }, "0"]]);
+    server.api_using(MINI, &USING, share).await;
+    let pdf = call(&server, "Receipt/get", json!({ "accountId": account, "ids": [&id] })).await["list"][0]["documents"]
+        [0]["blobId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let nyu_shipment = || async {
+        let responses = server
+            .api_using(NYU, &USING, json!([["Shipment/get", { "accountId": account, "ids": [&shipment] }, "0"]]))
+            .await;
+        args(&responses, 0, "Shipment/get")["list"][0]["receipts"].clone()
+    };
+    let nyu_download = || async {
+        let request = Request::get(format!("/jmap/download/{account}/{pdf}/x"))
+            .header(header::AUTHORIZATION, basic(NYU, PASSWORD))
+            .body(Body::empty())
+            .unwrap();
+        server.request(request).await
+    };
+
+    // The payment's mail lies where Nyu may not read: the receipt is not theirs to see.
+    assert_eq!(nyu_shipment().await, json!([]));
+    assert_eq!(nyu_download().await.0, StatusCode::NOT_FOUND);
+
+    // Back in the inbox: the receipt shows on the shipment, and its kept PDF downloads.
+    server.api_using(MINI, &USING, move_paypal(inbox)).await;
+    assert_eq!(nyu_shipment().await[0]["id"], json!(id));
+    let (status, bytes) = nyu_download().await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, b"%PDF-1.4\n");
 }

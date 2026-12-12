@@ -3,9 +3,9 @@
 Payments, invoices and refunds read from the mail people get anyway (PayPal, Stripe, Klarna, shops'
 invoices): amount, payee, how it was paid, numbers. A receipt joins the order's
 [shipment](jmap-shipments.md) when they belong together (order + invoice + payment + parcel = one
-entry). Receipts can be marked as business, exported per month or year (CSV, ZIP with PDFs) and are
-protected against loss: deleting a business receipt keeps it 30 days, and its mail stays readable for
-the receipt even when the mail itself is deleted.
+entry). Receipts can be marked as business, exported per month or year (CSV, ZIP with PDFs) and
+business receipts are protected against loss: deleting one keeps it 30 days, and its mail stays
+readable for the receipt even when the mail itself is deleted.
 
 Everything happens on the server and without AI, with the rules in
 [labels.md](labels.md#receipts), only for mail whose sender is authenticated (the same rule as
@@ -69,16 +69,17 @@ it is switched on again.
 | `merchantRemembered` | new receipts of this payee are marked business by themselves |
 | `shipmentId` | the shipment it belongs to, or `null` |
 | `emailIds` | its mails that are still there, oldest first (a payment and the shop's invoice for the same order are one receipt) |
-| `documents` | the PDF attachments of its mails (by content, `%PDF-`; at most 20 per mail); kept with the receipt even when the mail is deleted. `blobId` is the mail's part (`p<hash>_<part>`, downloadable as usual, also after the mail is gone); `emailId` becomes `null` when the mail is deleted |
+| `documents` | the PDF attachments of its mails (by content, `%PDF-`; at most 20 per mail). A business receipt keeps them when the mail is deleted (`emailId` becomes `null`), any other receipt loses them with the mail. `blobId` is the mail's part (`p<hash>_<part>`, downloadable as usual, also after the mail is gone) |
 | `trashedAt`, `purgeAfter` | set while a deleted business receipt waits in the trash (UTC dates) |
 
 ### How mails become receipts
 
 - Only mail the spam filter did not doubt, with an authenticated sender, at delivery; and the look
-  back of [`Shipment/rescan`](jmap-shipments.md#shipmentrescan), which reads receipts too. After the
-  update that brought receipts, every account's last 30 days are read once.
-- One mail is one receipt at most; reading it again (rescan, the same mail in two folders) only fills
-  in what is missing.
+  back of [`Shipment/rescan`](jmap-shipments.md#shipmentrescan), which reads receipts too (its count
+  is of parcels only). After the update that brought receipts, the last 30 days of every account
+  with shipments on are read once.
+- One mail is one receipt at most; reading it again (rescan) only fills in what is missing. The same
+  message in two folders (two emails, the same content) is one receipt with both mails.
 - Two receipts are one when their transaction ids match, or when one is a payment and the other an
   invoice and their order numbers match (compared upper case, letters and digits only; a number
   with `/` matches each of its parts of four characters or more). Two payments with the same order
@@ -92,9 +93,14 @@ it is switched on again.
   candidates it stays on its own. A shipment that arrives later finds its receipt the same way
   (receipts of the last 90 days without one). A receipt whose `shipmentId` the person set (or set to
   `null`) is left alone by these rules. When the shipment is deleted, `shipmentId` becomes `null`.
-- A receipt keeps its mails' message blobs and PDF attachments: deleting a mail (also emptying the
-  trash, IMAP expunge) removes the mail as usual, but the receipt still exports it. These blobs are
-  released when the receipt itself goes.
+- A **business** receipt (also one in the trash) keeps its mails' message blobs and PDF
+  attachments: deleting a mail (also emptying the trash, IMAP expunge) removes the mail as usual,
+  but the receipt still exports it. These blobs are released when the receipt itself goes, or when
+  it is no longer business.
+- Any **other** receipt lets go of a mail when the mail is deleted: the mail and its PDFs are gone
+  (the blob counts against nobody's quota any more), the receipt stays with its own fields (amount,
+  payee, numbers, date) but without that mail, its PDFs and its subject. Marking a receipt business
+  later keeps only the mails that are still there.
 - The mails of a deleted receipt make no receipt again for 90 days (so a look back does not bring
   it back). An account keeps at most 20000 receipts; mail beyond makes none.
 
@@ -120,7 +126,9 @@ Shipments gain `receipts` (since this feature; apps that do not know it lose not
 | `Receipt/export` | CSV or ZIP as a blob to download |
 
 Changes come as the data type `Receipt` like `Shipment`. Shared accounts: as for shipments (seen when
-all its mails are readable), `Receipt/export` only on the person's own account.
+all its mails that are still there are readable, one without any by the Inbox), `Receipt/export`
+only on the person's own account. Whoever sees a receipt downloads its documents and kept mails,
+also those of deleted mail; `Shipment.receipts` lists only the receipts the caller sees.
 
 ### Receipt/query
 
@@ -151,8 +159,10 @@ answers `{ "accountId", "blobId", "type", "size", "name" }` for download (`beleg
 `business` omitted exports all; receipts in the trash are never exported. `after`, `before`,
 `business` are optional, `format` is required. Names: `belege-2026` for a calendar year,
 `belege-2026-12` for a month, else `belege-<first day>_<last day>` (or `belege-ab-…`, `belege-bis-…`,
-`belege`). At most 2000 receipts and 200 MB per export (`requestTooLarge` beyond, checked by the
-stored message sizes before anything is read). The blob is an upload of the person's own account
+`belege`). At most 2000 receipts and 100 MB per export (`requestTooLarge` beyond, checked by the
+stored message sizes before anything is read). The server writes one ZIP at a time, in memory
+(an upload is stored from one piece); another waits up to 10 seconds, then gets
+`serverUnavailable` („try again in a minute“). The blob is an upload of the person's own account
 (kept 24 hours, counted against the upload budget: `overQuota` when it does not fit). On someone
 else's (shared) account `forbidden`.
 
@@ -160,18 +170,19 @@ else's (shared) account `forbidden`.
   Empfänger, Betrag (`26,00`, `-12,00`), Währung, Zahlungsart, Transaktions-ID, Bestellnummer,
   Rechnungsnummer, Geschäftlich, Dateien, Betreff. Datum as `12.12.2026`, Art as `Zahlung`,
   `Rechnung` or `Erstattung`, Geschäftlich `ja`/`nein`, Dateien the receipt's file names in the ZIP
-  (`, ` between), Betreff that of its first mail. Text cells that begin with `=`, `+`, `-`, `@`, a tab
+  (`, ` between), Betreff that of its first mail (both empty when a receipt has no mail left). Text cells that begin with `=`, `+`, `-`, `@`, a tab
   or a carriage return get a leading `'`, so no spreadsheet reads them as a formula. Oldest first.
 - **ZIP** (stored, no compression): `belege.csv` and per receipt its PDF documents as
   `YYYY-MM-DD_Empfänger_26,00EUR.pdf` (`_2`, `_3` … for more), a receipt without a PDF as its mail
-  `….eml`. Names are cut to 100 characters (extension included) and stripped of path characters
+  `….eml`, one without either only in `belege.csv`. Names are cut to 100 characters (extension included) and stripped of path characters
 (`/ \ : * ? " < > |`), control characters and leading dots; names are unique without regard to case. (Rendering a mail as PDF
   on the server is left for later.)
 
 ## Backups and moves
 
 Receipts live in the database and hold their blobs with a reference (`blobs.refs`), so every server
-backup carries them, with the mails and PDFs of deleted mail, and a full restore brings them back.
+backup carries them, with the mails and PDFs business receipts kept of deleted mail, and a full
+restore brings them back.
 Restoring one mailbox from a snapshot brings back mail only; the receipts it already had stay as
 they are. A move from another server ([moving.md](moving.md)) brings mail, not receipts: the look back
 (`Shipment/rescan`, up to 90 days) reads the moved mail for receipts. Older receipts of moved mail
