@@ -1,5 +1,4 @@
 import { ICONS } from "@uwusuite/design";
-import { MailWarning, MailX } from "lucide-react";
 import { TabbedPage } from "@/components/ui/TabbedPage";
 import { SendingPage } from "@/features/logs/SendingPage";
 import { MicrosoftPage } from "@/features/microsoft/MicrosoftPage";
@@ -20,9 +19,9 @@ export const DELIVERY_PATHS: Record<DeliveryTab, string> = {
 };
 const KIND_ICONS = {
   queue: ICONS.send,
-  log: MailX,
+  log: ICONS.undelivered,
   dns: ICONS.mailFlow,
-  microsoft: MailWarning,
+  microsoft: ICONS.mailProblem,
   reports: ICONS.stats,
 };
 const INTROS: Record<DeliveryTab, string> = {

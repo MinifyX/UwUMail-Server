@@ -1,6 +1,5 @@
 import { AvatarBlob, IconButton, Menu, NavIndicator, Tag, ICONS, Icon, cx } from "@uwusuite/design";
 import { useQuery } from "@tanstack/react-query";
-import { ScrollText, MailWarning, ShieldBan } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Wordmark } from "@/components/ui/Logo";
@@ -158,7 +157,7 @@ function useNavigation(session: Session) {
       title: t("nav.groups.mail"),
       items: [
         { to: "/account/mail", label: t("nav.mail"), icon: ICONS.forward },
-        { to: "/account/spam", label: t("nav.spamFilter"), icon: MailWarning },
+        { to: "/account/spam", label: t("nav.spamFilter"), icon: ICONS.mailProblem },
         { to: "/account/fetch", label: t("nav.fetch"), icon: ICONS.download },
         { to: "/account/moving", label: t("nav.moving"), icon: ICONS.migrate },
         { to: "/account/codes", label: t("nav.codes"), icon: ICONS.secret, newSince: "0.26.0" },
@@ -186,14 +185,14 @@ function useNavigation(session: Session) {
           icon: ICONS.people,
           also: ["/admin/domains", "/admin/moves"],
         },
-        { to: "/admin/spam", label: t("nav.spamFilter"), icon: ShieldBan },
+        { to: "/admin/spam", label: t("nav.spamFilter"), icon: ICONS.spamFilter },
       ],
     },
     {
       title: t("nav.groups.operations"),
       items: [
         { to: "/admin/queue", label: t("nav.delivery"), icon: ICONS.send, also: ["/admin/delivery"] },
-        { to: "/admin/stats", label: t("nav.monitoring"), icon: ScrollText, also: ["/admin/logs"] },
+        { to: "/admin/stats", label: t("nav.monitoring"), icon: ICONS.summary, also: ["/admin/logs"] },
         { to: "/admin/updates", label: t("nav.maintenance"), icon: ICONS.updates, also: ["/admin/backups"] },
       ],
     },

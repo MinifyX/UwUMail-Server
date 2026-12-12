@@ -1,7 +1,6 @@
 import { NyuScene } from "@/components/nyu/scenes";
 import { Button, IconButton, Field, Select, Toggle, EmptyState, Card, ICONS, Icon } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleSlash } from "lucide-react";
 import { useState } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { PageHeader } from "@/components/ui/Page";
@@ -68,7 +67,7 @@ function FeaturesCard({ view }: { view: AccountAssistView }) {
               {on ? (
                 <Icon icon={ICONS.success} className="mt-0.5 size-4 shrink-0 text-success-ink" aria-hidden />
               ) : (
-                <Icon icon={CircleSlash} className="mt-0.5 size-4 shrink-0 text-faint" aria-hidden />
+                <Icon icon={ICONS.unavailable} className="mt-0.5 size-4 shrink-0 text-faint" aria-hidden />
               )}
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold">

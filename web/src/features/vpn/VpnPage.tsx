@@ -11,7 +11,6 @@ import {
   Dialog,
 } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ScrollText } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
@@ -673,7 +672,7 @@ function VpnCard({ view }: { view: VpnView }) {
               onClick={() => setShowLog((current) => !current)}
               className="mr-auto inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink"
             >
-              <SuiteIcon icon={ScrollText} className="size-4" aria-hidden />
+              <SuiteIcon icon={ICONS.summary} className="size-4" aria-hidden />
               {job.state === "waiting"
                 ? t("vpn.job.waiting")
                 : running

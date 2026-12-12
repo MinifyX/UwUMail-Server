@@ -1,5 +1,4 @@
 import { ICONS } from "@uwusuite/design";
-import { ScrollText } from "lucide-react";
 import { TabbedPage } from "@/components/ui/TabbedPage";
 import { LogPage } from "@/features/log/LogPage";
 import { MetricsCard } from "@/features/stats/MetricsCard";
@@ -18,7 +17,7 @@ export const PROTOCOLS_PATHS: Record<ProtocolsTab, string> = {
 };
 const KIND_ICONS = {
   stats: ICONS.stats,
-  live: ScrollText,
+  live: ICONS.summary,
   changes: ICONS.history,
   export: ICONS.export,
 };
