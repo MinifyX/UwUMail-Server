@@ -693,8 +693,8 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                 total: formatNumber(view.total, language),
               })}
             </span>
-            <div className="flex items-center gap-2">
-              <label className="flex items-center gap-2 text-muted">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 whitespace-nowrap text-muted">
                 {t("spam.rules.perPage")}
                 <Select
                   className="w-24"
@@ -714,7 +714,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                 disabled={filters.page === 0}
                 onClick={() => update({ page: filters.page - 1 }, true)}
               />
-              <span className="tabular-nums">{t("spam.rules.pageOf", { page: filters.page + 1, pages })}</span>
+              <span className="whitespace-nowrap tabular-nums">{t("spam.rules.pageOf", { page: filters.page + 1, pages })}</span>
               <IconButton
                 icon={ICONS.next}
                 label={t("spam.rules.next")}
