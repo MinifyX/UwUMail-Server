@@ -686,4 +686,25 @@ fn platform_tracking_pages() {
         "Vielen Dank für deinen Einkauf! Bestellung 7788. Versand: DHL",
     );
     assert_eq!(found(&from_platform).merchant.as_deref(), Some("beispielshop"));
+
+    // security-audit-0.47.1: freemail, no domain or two addresses are no shop; the platform is.
+    for reply_to in ["Reply-To: <shop@gmail.com>", "Reply-To: <x@localhost>", "Reply-To: <a@b.example>, <c@d.example>"]
+    {
+        let mail = message(
+            &["From: <store+1@t.shopifyemail.com>", reply_to, "Subject: Bestellung 7788 ist bestätigt"],
+            "Vielen Dank für deinen Einkauf! Bestellung 7788. Versand: DHL",
+        );
+        assert_eq!(found(&mail).merchant.as_deref(), Some("shopifyemail"), "{reply_to}");
+    }
+    // „ist bestätigt“ of something else is no order; another company's SSCC is no DHL number.
+    let appointment = message(
+        &["From: Praxis <termin@praxis.example>", "Subject: Ihr Termin ist bestätigt"],
+        "Ihr Termin am 12.01. ist bestätigt. Bestellnummer 4711-22 für Ihre Unterlagen.",
+    );
+    assert!(shipment(&appointment).is_none_or(|facts| facts.confidence < 0.8));
+    let pallet = message(
+        &["From: Spedition <info@spedition.example>", "Subject: Ihre Lieferung"],
+        "Palette 00340430999900000017",
+    );
+    assert!(shipment(&pallet).is_none_or(|facts| facts.carrier != Some(Carrier::Dhl)));
 }

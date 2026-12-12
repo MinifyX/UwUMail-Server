@@ -467,3 +467,9 @@ before the notification fact.
   local data and never leave the server.
 - `llm::embed` reads answers of up to 8 MiB into a JSON value, which can briefly take about 100 MB
   per job. Only an admin can set the embeddings provider.
+- A platform that mails for many shops (Shopify, Sendcloud) authenticates as itself: its
+  authentication says nothing about the shop. Any tenant gets what authenticated mail may do
+  (numbers from platform tracking pages, done statuses on cards whose number it knows), as anyone
+  with a domain of their own already does (security-audit-0.47.1.md SP-5).
+- An SSCC counts as DHL's only in the ranges `00340433…` and `00340434…`, without checking its
+  check digit (the spam rule `PARCEL_BAD_NUMBER` does).

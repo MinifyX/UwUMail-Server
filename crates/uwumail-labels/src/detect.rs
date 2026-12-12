@@ -586,7 +586,7 @@ pub(crate) fn own_number(word: &str) -> Option<(&'static str, String)> {
         "UPS"
     } else if digits_after("tba", 12..=12) {
         "Amazon"
-    } else if digits_after("jjd", 18..=20) || digits_after("0034043", 13..=13) {
+    } else if digits_after("jjd", 18..=20) || digits_after("00340433", 12..=12) || digits_after("00340434", 12..=12) {
         "DHL"
     } else if word.len() == 13
         && ["rr", "rt", "lx", "ca"].iter().any(|prefix| word.starts_with(prefix))

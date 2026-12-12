@@ -326,7 +326,8 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         || find_any(subject, NO_SHIPMENT_SUBJECT_WORDS).is_some()
         // A subject with the recipient's own address in it is a mass mailing's.
         || mail.to.iter().any(|to| !to.is_empty() && subject.contains(to.as_str()));
-    let status = status_of(subject).or_else(|| status_of(&without_progress_bar(text)));
+    let status =
+        status_of(subject).or_else(|| confirmed_order(subject)).or_else(|| status_of(&without_progress_bar(text)));
     // A label for a return the person still has to send is no shipment yet.
     if status != Some(ShipmentStatus::Returned)
         && (find_any(subject, RETURN_LABEL_WORDS).is_some() || find_any(text, RETURN_LABEL_WORDS).is_some())
@@ -355,10 +356,12 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
     } else {
         Vec::new()
     };
+    let mut platform_vouches = false;
     for number in &platform_numbers {
         let carrier = own_number(&number.to_ascii_lowercase()).map(|(carrier, _)| carrier).or(named);
         if let Some(carrier) = carrier {
             add(Carrier::from_name(carrier), number.clone(), 0.9, &mut numbers);
+            platform_vouches = true;
         }
     }
     let order_ref = amazon_order(subject)
@@ -367,7 +370,7 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         .or_else(|| order_number(text));
     // Bare digits count beside a second sign: a link to the carrier, the carrier as sender, or the
     // shop's order they belong to. Phishing copies real number formats.
-    let vouched = !links.is_empty() || !platform_numbers.is_empty() || carrier_sends || order_ref.is_some();
+    let vouched = !links.is_empty() || platform_vouches || carrier_sends || order_ref.is_some();
     let mut guessed = false;
     for (_, word) in words(subject).chain(words(text)) {
         if let Some((carrier, number)) = own_number(word) {
@@ -763,9 +766,7 @@ const STATUS_WORDS: &[(ShipmentStatus, &[&str])] = &[
             "thanks for your order",
             "we've received your order",
             "we have received your order",
-            // Shopify: „Deine Bestellung 1234 ist bestätigt!“, „Vielen Dank für deinen Einkauf!“
-            "ist bestätigt",
-            "wurde bestätigt",
+            // Shopify: „Vielen Dank für deinen Einkauf!“; „… ist bestätigt“ see `confirmed_order`.
             "vielen dank für deinen einkauf",
             "vielen dank für ihren einkauf",
             "danke für deinen einkauf",
@@ -831,6 +832,14 @@ const FEE_WORDS: &[&str] = &[
 /// Carriers by name, each a word of its own, in a sender's name.
 const CARRIER_NAMES: &[&str] = &["dhl", "dpd", "hermes", "gls", "ups", "fedex", "deutsche post"];
 
+/// Shopify's „Deine Bestellung 1234 ist bestätigt!“: confirmed, in the subject, of an order, not
+/// of an appointment or an address (security audit 0.47.1 SP-4).
+fn confirmed_order(subject: &str) -> Option<ShipmentStatus> {
+    let confirmed = ["ist bestätigt", "wurde bestätigt"].iter().any(|phrase| subject.contains(phrase));
+    let order = ["bestellung", "auftrag"].iter().any(|word| subject.contains(word));
+    (confirmed && order).then_some(ShipmentStatus::Ordered)
+}
+
 /// The most telling status `folded` names.
 fn status_of(folded: &str) -> Option<ShipmentStatus> {
     STATUS_WORDS
@@ -852,8 +861,19 @@ fn said(folded: &str, phrase: &str) -> bool {
 }
 
 /// Words that make what follows in the sentence a promise.
-const PROMISE_WORDS: &[&str] =
-    &["sobald", "wenn", "bevor", "once", "when", "as soon as", "senden wir", "erhältst du", "erhalten sie"];
+const PROMISE_WORDS: &[&str] = &[
+    "bald",
+    "in kürze",
+    "sobald",
+    "wenn",
+    "bevor",
+    "once",
+    "when",
+    "as soon as",
+    "senden wir",
+    "erhältst du",
+    "erhalten sie",
+];
 
 /// Words before an expected day or time window.
 const EXPECTED_WORDS: &[&str] = &[
@@ -1109,15 +1129,17 @@ fn merchant_of(mail: &Mail) -> Option<String> {
     }
     let name = mail.from_name.trim();
     // A platform sends for the shop (Shopify, Sendcloud): the shop answers at its own domain.
-    let domain = if is_platform(mail.from_domain()) {
-        mail.header("reply-to")
-            .and_then(|to| to.rsplit_once('@'))
-            .map(|(_, host)| host.trim_end_matches(['>', ' ', '"']))
-            .filter(|host| !is_platform(host))
-            .unwrap_or_else(|| mail.from_domain())
-    } else {
-        mail.from_domain()
+    // One address only, its registrable domain, never freemail or another platform (security
+    // audit 0.47.1 SP-1); else the platform's own name, never none.
+    let reply_site = || {
+        let to = mail.header("reply-to")?;
+        let (_, host) = to.split_once('@').filter(|_| to.matches('@').count() == 1)?;
+        let host = host.trim_end_matches(['>', ' ', '"']).to_ascii_lowercase();
+        let site = psl::domain_str(&host)?;
+        (!is_platform(site) && !crate::facts::FREEMAIL.contains(&site)).then(|| site.to_owned())
     };
+    let site = if is_platform(mail.from_domain()) { reply_site() } else { None };
+    let domain = site.as_deref().unwrap_or_else(|| mail.from_domain());
     let name = if name.is_empty() {
         let labels: Vec<&str> = domain.split('.').collect();
         labels.len().checked_sub(2).map(|i| labels[i]).unwrap_or_default()
