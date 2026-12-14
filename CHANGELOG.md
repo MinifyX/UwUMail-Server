@@ -3,8 +3,9 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.52.0
 
+- Webmail 0.47.0 (receipts: card above the mail, receipts list, business marking, export).
 - Sender logos, the open points of docs/security-audit-0.51.0.md: the server now picks a shop's
   Reply-To address for its logo by the clients' rule itself (listed sending service, shop name in
   the sender's name; SL-1); a calendar reminder counts as the server's own notice only for an event
@@ -22,6 +23,7 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   Switched with shipments; the look back for parcels reads receipts too (they do not count as
   parcels found), and the last 30 days of every account with shipments on are read once after the
   update (migration 0113).
+- Security audit: docs/security-audit-0.52.0.md (RC-1, RC-2, RC-4, RC-5 fixed; RC-3, RC-6, RC-7 open).
 
 ## 0.51.0
 
