@@ -84,6 +84,11 @@ every domain below it: `shop.example.com` takes `news.shop.example.com` too), or
   rule). Junk stays Junk and never becomes an item: spam is never news. A forged From is delivered
   as usual, Sieve included, so it cannot pass the person's rules by naming a newsletter's sender.
   Only SMTP delivery sorts this way; mail fetched from other accounts, imported or moved by hand stays where it lands.
+- **Mail already there**: creating a mail source (`NewsSource/set`) takes the person's mail that
+  came before by the same bar: the newest 2000 mails the rule matches (by their header), outside
+  Junk, Trash, Drafts and Sent, whose From this server's own `Authentication-Results` backs (only
+  mail its SMTP stored). Each moves to the Newsletter mailbox and becomes an item, without a
+  `NewsNotification` (it is not new). The rest stays where it is.
 - **The mailbox**: role `newsletter`, named "Newsletter", made at the first matching mail. A top-level
   folder named "Newsletter" (any case) without a role is taken over instead (the role set). IMAP shows
   it as a plain folder without a special-use flag; JMAP shows the role.
