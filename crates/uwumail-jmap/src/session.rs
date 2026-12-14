@@ -41,6 +41,9 @@ pub const IMAGETEXT: &str = "urn:uwumail:jmap:imagetext";
 /// OMXP draft capability `urn:omxp:params:jmap:verification` under our own name until that is final.
 pub const VERIFICATION: &str = "urn:uwumail:jmap:verification";
 pub const SHIPMENTS: &str = "urn:uwumail:jmap:shipments";
+/// Our own extension: payments and invoices read from mail, switched with shipments
+/// (docs/jmap-receipts.md).
+pub const RECEIPTS: &str = "urn:uwumail:jmap:receipts";
 /// Our own extension: feeds the server fetches, with what one read and starred (docs/news.md).
 pub const NEWS: &str = "urn:uwumail:jmap:news";
 /// JMAP Calendars (draft-ietf-jmap-calendars) on the CalDAV calendars; see docs/jmap-calendars.md.
@@ -191,6 +194,7 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             UNSUBSCRIBE: {},
             VERIFICATION: {},
             SHIPMENTS: {},
+            RECEIPTS: {},
             REMOTE: {
                 "imageUrl": format!("{base}/jmap/image/{{accountId}}?url={{url}}"),
                 "imageSizesUrl": format!("{base}/jmap/image/{{accountId}}/sizes"),
@@ -230,6 +234,11 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
                     UNSUBSCRIBE: {},
                     VERIFICATION: {},
                     SHIPMENTS: { "maxEvents": uwumail_store::SHIPMENT_MAX_EVENTS, "maxRescanDays": uwumail_store::SHIPMENT_RESCAN_MAX_DAYS },
+                    RECEIPTS: {
+                        "graceDays": uwumail_store::RECEIPT_GRACE_DAYS,
+                        "retentionYears": uwumail_store::RECEIPT_RETENTION_YEARS,
+                        "exportFormats": ["csv", "zip"]
+                    },
                     SENDERS: { "maxEntries": uwumail_store::SENDER_LIST_PERSONAL_LIMIT },
                     SUGGEST: { "maxLimit": crate::methods::MAX_SUGGESTIONS },
                     SIGNATURES: crate::methods::signatures::capability(),
@@ -263,7 +272,8 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             UNSUBSCRIBE: account_id.clone(),
             IMAGETEXT: account_id.clone(),
             VERIFICATION: account_id.clone(),
-            SHIPMENTS: account_id.clone()
+            SHIPMENTS: account_id.clone(),
+            RECEIPTS: account_id.clone()
         },
         "username": account.login,
         "apiUrl": format!("{base}/jmap/api"),
@@ -523,6 +533,7 @@ fn keep_shipments(
         None => {
             if let Some(capabilities) = document["capabilities"].as_object_mut() {
                 capabilities.remove(SHIPMENTS);
+                capabilities.remove(RECEIPTS);
             }
             all.to_vec()
         }
@@ -539,12 +550,14 @@ fn keep_shipments(
     for id in &off {
         if let Some(capabilities) = document["accounts"][ids::account(*id)]["accountCapabilities"].as_object_mut() {
             capabilities.remove(SHIPMENTS);
+            capabilities.remove(RECEIPTS);
         }
     }
     if off.contains(&me)
         && let Some(primary) = document["primaryAccounts"].as_object_mut()
     {
         primary.remove(SHIPMENTS);
+        primary.remove(RECEIPTS);
     }
 }
 

@@ -68,6 +68,14 @@ impl Assist {
     /// Reads the next batch of one look back and notes how far it got.
     async fn shipment_batch(&self, job: ShipmentRescanJob) {
         let store = self.store();
+        // Switched off for the account (the update that brought receipts queued every account):
+        // nothing to read, the look back is done.
+        if !store.shipments_enabled(job.account_id).await.unwrap_or(true) {
+            if let Err(err) = store.shipment_rescan_progress(job.account_id, job.after_id, 0, true).await {
+                tracing::warn!(account = job.account_id, %err, "ending a look back for parcels failed");
+            }
+            return;
+        }
         let batch = match store.shipment_rescan_candidates(job.account_id, job.since, job.after_id, BATCH).await {
             Ok(batch) => batch,
             Err(err) => return tracing::warn!(account = job.account_id, %err, "looking back for parcels failed"),
@@ -144,7 +152,8 @@ impl Assist {
         Ok(())
     }
 
-    /// Reads one mail; whether it told of a parcel the account did not know of yet.
+    /// Reads one mail for a parcel and a receipt (docs/jmap-receipts.md); whether it told of a
+    /// parcel the account did not know of yet.
     async fn shipment_one(&self, account_id: i64, record: EmailRecord) -> bool {
         let Ok(raw) = self.store().blob(&record.blob).await else { return false };
         // A mail the sender wrote is parsed off the async runtime (security review SPAM-4).
@@ -156,20 +165,26 @@ impl Assist {
             let auth = authentication(delivered_headers(&record, &headers), Some(&hostname), &record.from);
             mail.from_trusted = crate::spam::authentic(&auth);
             let authenticated = mail.from_trusted;
-            uwumail_labels::shipment(&mail)
-                .filter(|facts| facts.confidence >= 0.8)
-                .map(|facts| (facts, mail.subject, authenticated, record))
+            let shipment = uwumail_labels::shipment(&mail).filter(|facts| facts.confidence >= 0.8);
+            let receipt = uwumail_labels::receipt(&mail);
+            (shipment, receipt, mail.subject, authenticated, record, raw)
         })
-        .await
-        .ok()
-        .flatten();
-        let Some((facts, subject, authenticated, record)) = found else { return false };
+        .await;
+        let Ok((shipment, receipt, subject, authenticated, record, raw)) = found else { return false };
+        // Receipts are not counted: the look back tells how many parcels it found.
+        if let Some(facts) = receipt
+            && let Err(err) =
+                self.store().record_receipt_mail(account_id, record.id, record.received_at, facts, &raw).await
+        {
+            tracing::warn!(account = account_id, email = record.id, %err, "noting a receipt failed");
+        }
+        let Some(facts) = shipment else { return false };
         match self
             .store()
             .record_shipment_mail(account_id, record.id, record.received_at, subject, facts, authenticated)
             .await
         {
-            Ok(changed) => changed,
+            Ok(found) => found,
             Err(err) => {
                 tracing::warn!(account = account_id, email = record.id, %err, "noting a parcel failed");
                 false

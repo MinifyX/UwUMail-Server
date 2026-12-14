@@ -41,6 +41,7 @@ const DEFAULTS: &[&str] = &[
     "lookedUpAt",
     "lookupError",
     "merged",
+    "receipts",
 ];
 
 /// The most parcels one Shipment/refresh asks about; each may take up to ten seconds.
@@ -57,7 +58,7 @@ pub(crate) async fn allowed(ctx: &Ctx<'_>, shipments: Vec<Shipment>, needed: &st
     let mailboxes: HashMap<i64, Vec<i64>> =
         store.emails_by_ids(ctx.account.id, mails).await?.into_iter().map(|mail| (mail.id, mail.mailbox_ids)).collect();
     let by_inbox = inbox_allows(ctx, needed).await?;
-    Ok(shipments
+    let mut shipments: Vec<Shipment> = shipments
         .into_iter()
         .filter(|shipment| {
             let mails = shipment.email_ids();
@@ -75,7 +76,16 @@ pub(crate) async fn allowed(ctx: &Ctx<'_>, shipments: Vec<Shipment>, needed: &st
             shipment.events.retain(|event| event.email_id.is_none_or(|mail| readable(&mail)));
             shipment
         })
-        .collect())
+        .collect();
+    // Only the receipts the caller sees (by the receipts' own rule).
+    let receipts: Vec<i64> = shipments.iter().flat_map(|s| s.receipts.iter().map(|r| r.id)).collect();
+    if !receipts.is_empty() {
+        let seen = super::receipt::visible(ctx, receipts).await?;
+        for shipment in &mut shipments {
+            shipment.receipts.retain(|receipt| seen.contains(&receipt.id));
+        }
+    }
+    Ok(shipments)
 }
 
 /// Whether the caller has the `needed` rights on the Inbox of the account.
@@ -185,6 +195,14 @@ fn to_json(shipment: &Shipment, tz: Tz) -> Map<String, Value> {
             "trackingUrl": part.tracking_url,
             "merchant": part.merchant,
             "orderRef": part.order_ref,
+        })).collect::<Vec<_>>(),
+        "receipts": shipment.receipts.iter().map(|receipt| json!({
+            "id": format!("r{}", receipt.id),
+            "kind": receipt.kind,
+            "amount": receipt.amount_minor,
+            "currency": receipt.currency,
+            "method": receipt.method,
+            "invoice": receipt.invoice,
         })).collect::<Vec<_>>(),
     }) else {
         unreachable!("object literal")

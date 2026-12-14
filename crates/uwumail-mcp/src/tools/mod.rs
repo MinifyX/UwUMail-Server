@@ -306,7 +306,8 @@ impl<'a> Call<'a> {
         let method_calls: Vec<Value> =
             calls.into_iter().enumerate().map(|(n, (name, args))| json!([name, args, format!("c{n}")])).collect();
         let request = json!({ "using": capabilities, "methodCalls": method_calls });
-        match self.inner.jmap.call(self.login(), request).await {
+        // Boxed: a whole JMAP request is a large future for a 2 MiB debug test stack.
+        match Box::pin(self.inner.jmap.call(self.login(), request)).await {
             Ok(response) => Ok(response["methodResponses"]
                 .as_array()
                 .map(|list| list.iter().map(|r| (r[0].as_str().unwrap_or("error").to_owned(), r[1].clone())).collect())

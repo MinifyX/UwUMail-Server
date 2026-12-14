@@ -115,7 +115,11 @@ pub async fn download(
         let Some(readable) = shared_owner(&jmap, owner.id, &account).await else {
             return problem(StatusCode::NOT_FOUND, "Unknown account.");
         };
-        if !store.blob_in_mailboxes(reference.hash(), readable).await.unwrap_or(false) {
+        // Or the kept message (and PDFs) of a receipt they see (docs/jmap-receipts.md).
+        let owner_id = ids::parse('a', &account).unwrap_or_default();
+        if !store.blob_in_mailboxes(reference.hash(), readable.clone()).await.unwrap_or(false)
+            && !store.receipt_blob_visible(owner_id, reference.hash(), readable).await.unwrap_or(false)
+        {
             return problem(StatusCode::NOT_FOUND, "Unknown blob.");
         }
         let Ok(bytes) = store.blob(reference.hash()).await else {

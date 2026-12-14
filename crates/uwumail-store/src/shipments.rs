@@ -101,6 +101,8 @@ pub struct Shipment {
     pub events: Vec<ShipmentEvent>,
     /// The shipments a person put into this one (`mergeIds`), oldest first.
     pub merged: Vec<MergedShipment>,
+    /// Its receipts (docs/jmap-receipts.md), oldest first.
+    pub receipts: Vec<crate::receipts::ReceiptSummary>,
 }
 
 /// A shipment shown inside another: what tells it apart, to take it out again.
@@ -224,7 +226,7 @@ fn limited(value: Option<&str>, max: usize, what: &str) -> Result<Option<String>
 }
 
 /// Cut to `max` characters, for what comes from mail and must not refuse the mail.
-fn clipped(value: &str, max: usize) -> Option<String> {
+pub(crate) fn clipped(value: &str, max: usize) -> Option<String> {
     let value: String = value.chars().filter(|c| !c.is_control()).take(max).collect();
     let value = value.trim();
     (!value.is_empty()).then(|| value.to_owned())
@@ -279,7 +281,7 @@ fn queue_rescan(conn: &Connection, account_id: i64, days: i64) -> Result<Shipmen
 
 /// Records a change of a shipment for the owner's JMAP state.
 /// A shipment merged into another is not an object of its own: its change is the other's.
-fn changed(conn: &Connection, account_id: i64, id: i64, change: &str) -> Result<i64> {
+pub(crate) fn changed(conn: &Connection, account_id: i64, id: i64, change: &str) -> Result<i64> {
     let (id, change) = match parent_of(conn, id)? {
         Some(parent) => (parent, "updated"),
         None => (id, change),
@@ -298,6 +300,7 @@ fn parent_of(conn: &Connection, id: i64) -> Result<Option<i64>> {
 /// Deletes a shipment with those merged into it; a merged one only leaves the one it is in.
 fn destroy(conn: &Connection, account_id: i64, id: i64) -> Result<i64> {
     let parent = parent_of(conn, id)?;
+    crate::receipts::shipment_gone(conn, account_id, id)?;
     conn.execute("DELETE FROM shipments WHERE id = ?1", [id])?;
     if let Some(parent) = parent {
         return changed(conn, account_id, parent, "updated");
@@ -309,7 +312,7 @@ fn destroy(conn: &Connection, account_id: i64, id: i64) -> Result<i64> {
 
 /// The same shop under two names: „Amazon“ and „Amazon.de“, „Apple“ and „Apple Store GmbH“. The
 /// words of one are all among the other's, legal forms and „shop“ aside.
-fn same_merchant(a: &str, b: &str) -> bool {
+pub(crate) fn same_merchant(a: &str, b: &str) -> bool {
     const FILLER: [&str; 16] = [
         "gmbh",
         "ag",
@@ -338,13 +341,13 @@ fn same_merchant(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && (a.iter().all(|word| b.contains(word)) || b.iter().all(|word| a.contains(word)))
 }
 
-fn ignored(conn: &Connection, account_id: i64, kind: &str, value: &str) -> Result<bool> {
+pub(crate) fn ignored(conn: &Connection, account_id: i64, kind: &str, value: &str) -> Result<bool> {
     Ok(conn
         .prepare_cached("SELECT 1 FROM shipment_ignored WHERE account_id = ?1 AND kind = ?2 AND value = ?3")?
         .exists(params![account_id, kind, value])?)
 }
 
-fn ignore(conn: &Connection, account_id: i64, kind: &str, value: &str) -> Result<()> {
+pub(crate) fn ignore(conn: &Connection, account_id: i64, kind: &str, value: &str) -> Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO shipment_ignored (account_id, kind, value, created_at) VALUES (?1, ?2, ?3, ?4)",
         params![account_id, kind, value, now()],
@@ -410,7 +413,7 @@ pub(crate) fn timezone(conn: &Connection, account_id: i64) -> Result<Tz> {
 }
 
 /// The local day a mail meant, from the day it came.
-fn resolve(day: Day, received_at: i64, tz: Tz) -> Option<NaiveDate> {
+pub(crate) fn resolve(day: Day, received_at: i64, tz: Tz) -> Option<NaiveDate> {
     let base = DateTime::from_timestamp(received_at, 0)?.with_timezone(&tz).date_naive();
     match day {
         Day::InDays(days) if days <= 60 => base.checked_add_signed(Duration::days(days.into())),
@@ -472,6 +475,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Shipment> {
         lookup_error: row.get(19)?,
         events: Vec::new(),
         merged: Vec::new(),
+        receipts: Vec::new(),
     })
 }
 
@@ -874,6 +878,10 @@ fn record_mail(
         }
         last = Some(changed(tx, account_id, id, if created { "created" } else { "updated" })?);
     }
+    // A shipment that came or moved on may be the one a receipt waits for.
+    if last.is_some() {
+        last = crate::receipts::link_open(tx, account_id)?.or(last);
+    }
     Ok(last)
 }
 
@@ -964,6 +972,7 @@ fn load(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<S
             });
         }
         shipment.events = rows.into_iter().map(|(_, event)| event).collect();
+        shipment.receipts = crate::receipts::summaries(conn, shipment.id)?;
     }
     Ok(shipments)
 }
@@ -1196,6 +1205,7 @@ impl Store {
                         return Err(StoreError::NotFound(format!("shipment {other}")));
                     }
                     tx.execute("UPDATE shipments SET merged_into = ?1 WHERE merged_into = ?2", params![id, other])?;
+                    crate::receipts::shipment_moved(tx, account_id, other)?;
                     let modseq = next_modseq(tx, account_id)?;
                     record_change(tx, account_id, modseq, "Shipment", other, "destroyed")?;
                 }
@@ -1208,6 +1218,7 @@ impl Store {
                         return Err(StoreError::NotFound(format!("shipment {other}")));
                     }
                     changed(tx, account_id, other, "created")?;
+                    crate::receipts::shipment_moved(tx, account_id, other)?;
                 }
                 if let Some(title) = &title {
                     tx.execute("UPDATE shipments SET title = ?2 WHERE id = ?1", params![id, title])?;
@@ -1347,10 +1358,13 @@ impl Store {
                 for (id, account_id) in stale {
                     gone.push((account_id, destroy(tx, account_id, id)?));
                 }
-                Ok(gone)
+                // Receipts whose time in the trash is over go with the same cleanup.
+                let receipts = crate::receipts::purge(tx, now)?;
+                Ok((gone, receipts))
             })
             .await?;
-        for (account_id, modseq) in &gone {
+        let (gone, receipts) = gone;
+        for (account_id, modseq) in gone.iter().chain(&receipts) {
             self.notify_change(*account_id, *modseq);
         }
         Ok(gone.len())

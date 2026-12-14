@@ -92,6 +92,7 @@ seen only by the owner.
 | `emailIds` | the mails that told of it, oldest first |
 | `events` | the history, oldest first; `source` is `mail` (with `emailId`), `ai` (with `emailId`, see below), `carrier` (the server asked the carrier) or `client` (with `clientName`) |
 | `merged` | the shipments the person put into this one (`mergeIds`), oldest first: `{ "id", "carrier", "number", "trackingUrl", "merchant", "orderRef" }`. Their events and `emailIds` are in this shipment's lists. Since 0.40.0; apps that do not know it lose nothing |
+| `receipts` | the order's receipts ([jmap-receipts.md](jmap-receipts.md)): `{ "id", "kind", "amount", "currency", "method", "invoice" }`, oldest first, without those in the trash. `method` is the payment service (`PayPal`, `Stripe`, `Klarna`), else the receipt's method; `invoice` is `true` when it has a PDF. Apps that do not know it lose nothing |
 | `lookedUpAt` | when the server last asked the carrier, or `null` |
 | `lookupError` | how that last question went wrong: `notFound` (the carrier does not know the number), `unavailable` (no answer, a timeout or an error) or `rateLimited`; `null` when it went well or was never asked |
 
@@ -250,7 +251,8 @@ Looks through the mail of the last `days` (1 to 90, default 14; otherwise
 
 Mail in the Trash is read too (people bin a shop's mail once read), Junk is
 not. A mail already noted changes nothing, so a rescan may be repeated. Switching
-shipments on starts one over 14 days.
+shipments on starts one over 14 days. It reads the mail for [receipts](jmap-receipts.md) as well;
+`found` counts both.
 
 A mail moved to Junk takes its parcel along when the parcel came only from it: one with a title
 of its own, hidden, or known from other mail or an app stays and only loses that mail (`updated`

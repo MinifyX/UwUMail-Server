@@ -3,8 +3,9 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.52.0
 
+- Webmail 0.47.0 (receipts: card above the mail, receipts list, business marking, export).
 - Sender logos, the open points of docs/security-audit-0.51.0.md: the server now picks a shop's
   Reply-To address for its logo by the clients' rule itself (listed sending service, shop name in
   the sender's name; SL-1); a calendar reminder counts as the server's own notice only for an event
@@ -12,6 +13,17 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   of a mail (SL-3); `message=none` asks for no company logo (SL-4, for the app). Asked for one mail,
   a person's Libravatar picture shows only when that mail passed DMARC or carries a DKIM signature
   aligned with its From; a forged From shows initials (SL-5).
+- Receipts („Belege“, docs/jmap-receipts.md): payments, invoices and refunds from authenticated
+  PayPal, Stripe, Klarna and shop mail become receipts with amount, payee, method and numbers. A
+  shop's invoice and the payment for the same order are one receipt, and it joins the order's
+  shipment (`Shipment.receipts`). Receipts can be marked business (also for every new receipt of
+  a payee, by its name and sender's domain); a business receipt keeps its mail and PDFs when the
+  mail is deleted, still counted against the quota (any other keeps only its own fields), and
+  waits 30 days in the trash. Export as CSV or ZIP with the PDFs (`Receipt/export`, one ZIP at a time, at most 100 MB).
+  Switched with shipments; the look back for parcels reads receipts too (they do not count as
+  parcels found), and the last 30 days of every account with shipments on are read once after the
+  update (migration 0113).
+- Security audit: docs/security-audit-0.52.0.md (RC-1, RC-2, RC-4, RC-5 fixed; RC-3, RC-6, RC-7 open).
 
 ## 0.51.0
 
