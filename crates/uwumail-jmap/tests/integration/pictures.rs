@@ -568,3 +568,37 @@ async fn a_company_logo_needs_the_mail_to_authenticate() {
     let found = pictures.picture(mini, SIGNED, &format!("&message={failed}")).await;
     assert_eq!(found.status, StatusCode::NOT_FOUND, "a failed DMARC shows nothing");
 }
+
+/// security-audit-0.51.0 SL-5: a shop's address in Reply-To of a sending service's mail never gets
+/// its Libravatar picture, not even when the service's mail passed DMARC: the service's signature
+/// doesn't speak for the shop's people.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shops_reply_to_gets_no_libravatar_picture() {
+    const SHOP: &str = "help@example.com";
+    let mut net = FakeNet::default();
+    net.srv.insert("_avatars-sec._tcp.example.com".into(), vec![(0, 0, 443, "avatars.example.com".into())]);
+    net.pages.insert(
+        format!("https://avatars.example.com:443/avatar/{}?s=128&d=404", libravatar_hash(SHOP)),
+        sample(128, 128, "png"),
+    );
+    let pictures = pictures(net).await;
+    let mini = "mini@example.org";
+    // Asked for no mail, it is found and kept; from here on only what is kept is asked for.
+    let found = pictures.picture(mini, SHOP, "").await;
+    assert_eq!((found.status, kind(&found)), (StatusCode::OK, "photo"));
+    let raw = format!(
+        "Received: from mx.shopifyemail.com by mail.example.org (UwUMail) with ESMTPS id abc; Mon, 30 Nov 2026 10:00:00 +0000\n\
+         Authentication-Results: mail.example.org; spf=pass smtp.mailfrom=shopifyemail.com; dkim=pass header.d=shopifyemail.com; dmarc=pass header.from=shopifyemail.com\n\
+         From: Example Store <store@shopifyemail.com>\nReply-To: {SHOP}\nTo: mini@example.org\nSubject: Order\n\nHi\n"
+    );
+    let request = uwumail_store::IngestRequest {
+        account_id: pictures.server.id(mini).await,
+        raw: raw.replace('\n', "\r\n").into_bytes(),
+        mailboxes: vec![uwumail_store::MailboxTarget::Role(uwumail_store::MailboxRole::Inbox)],
+        keywords: vec![],
+        received_at: None,
+    };
+    let id = format!("e{}", pictures.server.store.ingest_marked(request, true).await.unwrap().id);
+    let found = pictures.picture(mini, SHOP, &format!("&message={id}&local=1")).await;
+    assert_eq!(found.status, StatusCode::NOT_FOUND, "the shop's people are not the service's");
+}
