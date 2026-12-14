@@ -14,7 +14,8 @@ A security pass over what 0.52.0 adds since 0.51.0. Scope when it was taken:
 - the other unreleased points on `main` since 0.51.0 (SL-1 to SL-4 of
   [security-audit-0.51.0.md](security-audit-0.51.0.md): `pictures.rs` `brand_address`,
   `sending-services.txt`, `Store::blob_prefix`, `calendar_alerts.rs` `fire_alert`,
-  `Store::calendar_is_subscribed`), re-read briefly;
+  `Store::calendar_is_subscribed`), re-read briefly; SL-5 (#128, Libravatar pictures only for
+  authenticated mail) landed after this pass and is covered in security-audit-0.51.0.md;
 - Webmail 0.46.0 → 0.47.0 (`git diff v0.46.0..v0.47.0 -- src`, receipts: `backend/jmap/receipts.ts`,
   `features/receipts/`, `lib/receipts.ts`) — only for XSS, data leaving the browser and download
   handling.
