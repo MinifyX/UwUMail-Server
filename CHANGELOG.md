@@ -3,6 +3,11 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- Portal: the eye in password fields (login, choosing a password, setup) sits inside the field again
+  (@uwusuite/design 2.4.1).
+
 ## 0.52.0
 
 - Webmail 0.47.0 (receipts: card above the mail, receipts list, business marking, export).
