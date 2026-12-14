@@ -3,8 +3,12 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.53.0
 
+- News: marking a sender as a newsletter now also takes the mail already there: of the newest 2000
+  Inbox mails, those the rule takes and whose sender this server authenticated move to the
+  Newsletter mailbox and become items, without a notification (docs/news.md). A domain rule needs a
+  registrable domain. Security pass: docs/security-audit-0.53.0.md (NB-1 to NB-5 fixed).
 - Portal: the eye in password fields (login, choosing a password, setup) sits inside the field again
   (@uwusuite/design 2.4.1).
 
