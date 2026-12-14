@@ -161,7 +161,9 @@ picture that stands for one address, as the signed-in account sees it, or
 4. **Libravatar**, for addresses of other servers whose domain publishes
    `_avatars-sec._tcp.<domain>`: `https://<target>:<port>/avatar/<sha256>?s=128&d=404`,
    through the egress. Found or not, the answer is kept a week for the whole
-   server. Never Gravatar, never libravatar.org.
+   server. Never Gravatar, never libravatar.org. Asked for one mail
+   (`message=`), only when that mail authenticated as its From
+   ([sender-logos.md](sender-logos.md)).
 5. **The logo of one of our domains**, for its addresses.
 6. **A company's logo or website icon** (below).
 
