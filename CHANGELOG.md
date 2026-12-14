@@ -9,7 +9,9 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   Reply-To address for its logo by the clients' rule itself (listed sending service, shop name in
   the sender's name; SL-1); a calendar reminder counts as the server's own notice only for an event
   in a calendar of one's own that no feed fills (SL-2); the logo check reads only the first 64 KiB
-  of a mail (SL-3); `message=none` asks for no company logo (SL-4, for the app).
+  of a mail (SL-3); `message=none` asks for no company logo (SL-4, for the app). Asked for one mail,
+  a person's Libravatar picture shows only when that mail passed DMARC or carries a DKIM signature
+  aligned with its From; a forged From shows initials (SL-5).
 
 ## 0.51.0
 

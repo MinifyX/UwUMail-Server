@@ -22,6 +22,7 @@ use uwumail_store::{
 use crate::common::{PASSWORD, Server, basic, server, smtp};
 
 const FRIEND: &str = "friend@elsewhere.example";
+const SIGNED: &str = "friend@example.net";
 
 /// DNS and web servers of other people, as the test wants them; remembers what was asked.
 #[derive(Default)]
@@ -493,7 +494,7 @@ fn image_size(bytes: &[u8]) -> u32 {
 
 /// docs/sender-logos.md: asked for one mail, a company's logo needs that mail's own authentication;
 /// a mail without this server's verdict (here: not stored by its SMTP) gets none and asks nobody
-/// for one, while a person's picture is still found.
+/// for one, and neither does a person's Libravatar picture (security-audit-0.51.0 SL-5).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_company_logo_needs_the_mail_to_authenticate() {
     let picture = sample(128, 128, "png");
@@ -502,6 +503,12 @@ async fn a_company_logo_needs_the_mail_to_authenticate() {
     net.pages.insert(
         format!("https://avatars.elsewhere.example:443/avatar/{}?s=128&d=404", libravatar_hash(FRIEND)),
         picture,
+    );
+    // A registrable domain, which the logo gate needs; `elsewhere.example` is none.
+    net.srv.insert("_avatars-sec._tcp.example.net".into(), vec![(0, 0, 443, "avatars.example.net".into())]);
+    net.pages.insert(
+        format!("https://avatars.example.net:443/avatar/{}?s=128&d=404", libravatar_hash(SIGNED)),
+        sample(128, 128, "png"),
     );
     let pictures = pictures(net).await;
     let mini = "mini@example.org";
@@ -525,8 +532,39 @@ async fn a_company_logo_needs_the_mail_to_authenticate() {
     }
     let from_friend = pictures
         .server
-        .deliver(mini, &format!("From: Friend <{FRIEND}>\nTo: mini@example.org\nSubject: Hi\n\nHi\n"))
+        .deliver(mini, &format!("From: Friend <{SIGNED}>\nTo: mini@example.org\nSubject: Hi\n\nHi\n"))
         .await;
-    let found = pictures.picture(mini, FRIEND, &format!("&message={from_friend}")).await;
-    assert_eq!((found.status, kind(&found)), (StatusCode::OK, "photo"), "people's pictures are not gated");
+    let found = pictures.picture(mini, SIGNED, &format!("&message={from_friend}")).await;
+    assert_eq!(found.status, StatusCode::NOT_FOUND, "a forged From shows nobody's Libravatar picture");
+    let found = pictures.picture(mini, SIGNED, "").await;
+    assert_eq!((found.status, kind(&found)), (StatusCode::OK, "photo"), "asked for no mail, as before");
+
+    // Stored by this server's SMTP with its own verdict.
+    let signed = |results: &str| {
+        format!(
+            "Received: from mx.example.net by mail.example.org (UwUMail) with ESMTPS id abc; Mon, 30 Nov 2026 10:00:00 +0000\n\
+             Authentication-Results: mail.example.org; {results}\n\
+             From: Friend <{SIGNED}>\nTo: mini@example.org\nSubject: Hi\n\nHi\n"
+        )
+    };
+    let account_id = pictures.server.id(mini).await;
+    let mut stored = Vec::new();
+    for results in [
+        "spf=pass smtp.mailfrom=example.net; dkim=pass header.d=example.net; dmarc=pass header.from=example.net",
+        "spf=fail smtp.mailfrom=example.net; dkim=none; dmarc=fail header.from=example.net",
+    ] {
+        let request = uwumail_store::IngestRequest {
+            account_id,
+            raw: signed(results).replace('\n', "\r\n").into_bytes(),
+            mailboxes: vec![uwumail_store::MailboxTarget::Role(uwumail_store::MailboxRole::Inbox)],
+            keywords: vec![],
+            received_at: None,
+        };
+        stored.push(format!("e{}", pictures.server.store.ingest_marked(request, true).await.unwrap().id));
+    }
+    let [passed, failed] = [&stored[0], &stored[1]];
+    let found = pictures.picture(mini, SIGNED, &format!("&message={passed}")).await;
+    assert_eq!((found.status, kind(&found)), (StatusCode::OK, "photo"), "an authenticated From shows it");
+    let found = pictures.picture(mini, SIGNED, &format!("&message={failed}")).await;
+    assert_eq!(found.status, StatusCode::NOT_FOUND, "a failed DMARC shows nothing");
 }

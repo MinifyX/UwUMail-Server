@@ -33,8 +33,13 @@ company logo. A mail that allows neither asks nobody outside.
   name, no mail provider. Then the shop's website icon shows when the service's own DKIM signature
   held for its From domain; never its BIMI logo, since the service's signature doesn't vouch for
   the brand.
-- `message=none` (or any id that is no mail of the account) asks for no company logo, a person's
-  picture still: for a mail the server can't check, like one fetched over IMAP.
+- **A person's Libravatar picture** comes from outside too, so for one mail it shows only when that
+  mail passed DMARC or carries a DKIM signature aligned with its From (`bimi` or `website` above),
+  and never for a shop's Reply-To address. Contact photos, people here and Faces (already DKIM-bound
+  to the domain) are not gated (security-audit-0.51.0 SL-5).
+- `message=none` (or any id that is no mail of the account) asks for no company logo and no
+  Libravatar picture; contact photos and people here still: for a mail the server can't check,
+  like one fetched over IMAP.
 - **Logos never come from the mail itself**: no embedded pictures, no `cid:`, no remote images.
 - Without `message`, `pictureUrl` answers as before (composer, contacts, "take the company logo"):
   there is no mail there whose From could be forged.

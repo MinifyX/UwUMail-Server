@@ -32,7 +32,7 @@ nothing was built or run.
 | High | 0 | 0 | 0 |
 | Medium | 1 (SL-1) | 1 (after 0.51.0) | 0 |
 | Low | 2 (SL-2, SL-3) | 2 (after 0.51.0) | 0 |
-| Informational | 2 (SL-4, SL-5) | 1 (SL-4, in the clients) | 1 (SL-5) |
+| Informational | 2 (SL-4, SL-5) | 2 (SL-4 in the clients, SL-5 after 0.51.0) | 0 |
 
 DS-1 from [security-audit-0.50.0.md](security-audit-0.50.0.md): **fixed in 0.51.0 (PR #124)**
 for the paths it named (SRS bounces, invitations of outside organisers, length of the quoted
@@ -148,7 +148,7 @@ Checked and fine:
 | Recommended fix | Send `message=` from the app wherever a mail's sender is shown; then consider answering company logos without `message=` only for addresses in the reader's own contacts or sent mail. |
 | Status | fixed in the clients: the webmail sends `message=` from list and reading view since 0.51.0 (Webmail #61); the app does from UwUMail-Client `feat/sender-logos` (#88, after v0.13.0-beta.9): through the server the mail is on, by its id there, and `message=none` for a mail no UwUMail server can check (IMAP, other providers), which gets no company logo from the server. Open: answering company logos without `message=` only for known addresses, and the app's own lookups for accounts without any UwUMail server, which can't check a mail at all. |
 
-### SL-5 — Person pictures are not gated by the mail's authentication *(Informational, open)*
+### SL-5 — Person pictures are not gated by the mail's authentication *(Informational, fixed)*
 
 | Field | Content |
 | --- | --- |
@@ -157,7 +157,7 @@ Checked and fine:
 | Component | `crates/uwumail-jmap/src/pictures.rs` `resolve`, step d (Libravatar) |
 | Cause | Pre-existing and documented ("people's pictures are not gated"): a forged From of a person with a Libravatar picture shows that person's picture. Contact photos and people of this server are the reader's own data; Faces already need DMARC-aligned mail. |
 | Recommended fix | With `message=`, take the Libravatar step only when the mail's `from_verified`-equivalent holds (DMARC pass or aligned DKIM, as for the website icon). |
-| Status | open. |
+| Status | **fixed after 0.51.0.** With `message=`, step d (Libravatar) runs only when the mail passed DMARC or carries a From-aligned DKIM signature (the logo gate's `bimi` or `website`), never for a shop's Reply-To address; `message=none` gets none. Without `message` it answers as before. Contact photos, people here and Faces stay ungated (the reader's own data, resp. already DKIM-bound). Test: `pictures::a_company_logo_needs_the_mail_to_authenticate` (forged From and failed DMARC: 404; DMARC pass: photo). |
 
 ## Fixes
 
