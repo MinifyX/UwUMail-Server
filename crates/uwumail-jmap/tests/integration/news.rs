@@ -368,7 +368,8 @@ async fn newsletters_are_read_as_their_mail() {
 }
 
 /// Marking a sender as a newsletter takes the mail already there too (docs/news.md): only what
-/// arrived authenticated through this server's SMTP, never Junk, and without announcing old mail.
+/// arrived authenticated through this server's SMTP, only from the Inbox, never Junk, and without
+/// announcing old mail.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_newsletter_source_takes_the_mail_already_there() {
     let server = server().await;
@@ -393,8 +394,9 @@ async fn a_new_newsletter_source_takes_the_mail_already_there() {
     };
     let pass = "spf=pass smtp.mailfrom=news.shop.test; dkim=pass header.d=news.shop.test; dmarc=pass header.from=news.shop.test";
     let fail = "spf=fail smtp.mailfrom=news.shop.test; dkim=none; dmarc=fail header.from=news.shop.test";
-    use uwumail_store::MailboxRole::{Inbox, Junk};
+    use uwumail_store::MailboxRole::{Archive, Inbox, Junk};
     let older = stored("letter@news.shop.test", pass, Inbox).await;
+    let archived = stored("letter@news.shop.test", pass, Archive).await;
     let forged = stored("letter@news.shop.test", fail, Inbox).await;
     let junk = stored("letter@news.shop.test", pass, Junk).await;
     let other = stored("friend@shop.test", pass, Inbox).await;
@@ -424,4 +426,6 @@ async fn a_new_newsletter_source_takes_the_mail_already_there() {
     }
     let junk_box = server.store.mailboxes(mini).await.unwrap().into_iter().find(|m| m.role == Some(Junk)).unwrap().id;
     assert_eq!(server.store.emails_in_mailbox(junk_box, 50).await.unwrap()[0].id, junk, "Junk stays Junk");
+    let archive = server.store.mailboxes(mini).await.unwrap().into_iter().find(|m| m.role == Some(Archive)).unwrap().id;
+    assert_eq!(server.store.emails_in_mailbox(archive, 50).await.unwrap()[0].id, archived, "only the Inbox is sorted");
 }

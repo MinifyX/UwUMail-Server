@@ -37,8 +37,8 @@ pub const NEWS_COLLECTIONS_MAX: i64 = 200;
 /// Mail already there that a new newsletter source looks at, the newest first.
 /// shortcut: older mail stays where it is; upgrade to a paged background run if people ask.
 pub const NEWSLETTER_BACKLOG: i64 = 2000;
-/// What is read of each such mail: its header block.
-const NEWSLETTER_HEAD_BYTES: usize = 64 * 1024;
+/// What is read of each such mail: its header block. A longer one stays where it is.
+const NEWSLETTER_HEAD_BYTES: usize = 16 * 1024;
 const TITLE_MAX_CHARS: usize = 300;
 const FOLDER_MAX_CHARS: usize = 100;
 const ERROR_MAX_CHARS: usize = 300;
@@ -99,7 +99,9 @@ impl NewsMailRule {
         };
         let ok = match &rule {
             NewsMailRule::Sender(value) => value.split_once('@').is_some_and(|(l, d)| !l.is_empty() && !d.is_empty()),
-            NewsMailRule::Domain(value) => !value.is_empty() && !value.contains('@'),
+            // A registrable domain or below it, never a bare suffix like `com` or `co.uk`
+            // (security-audit-0.53.0 NB-4).
+            NewsMailRule::Domain(value) => crate::verification::registrable_domain(value).is_some(),
             NewsMailRule::ListId(value) => !value.is_empty(),
         };
         let value = match &rule {
@@ -120,6 +122,12 @@ impl NewsMailRule {
             }),
             NewsMailRule::ListId(value) => list_id == Some(value.as_str()),
         }
+    }
+
+    /// Whether this rule takes a mail, by its header block.
+    pub fn takes(&self, head: &[u8]) -> bool {
+        let (from, list_id) = mail_keys(head);
+        self.matches(from.as_deref(), list_id.as_deref())
     }
 
     fn to_json(&self) -> String {
@@ -1164,11 +1172,17 @@ impl Store {
         Ok(id)
     }
 
-    /// The mail already there that a newsletter source takes, newest first, with its header
-    /// block: not yet an item, in no Junk, Trash, Drafts or Sent mailbox, at most
-    /// [`NEWSLETTER_BACKLOG`]. Whether its From authenticated is the caller's part.
-    pub async fn newsletter_backlog(&self, account_id: i64, source_id: i64) -> Result<Vec<(EmailRecord, Vec<u8>)>> {
-        let (rule, ids): (Option<NewsMailRule>, Vec<i64>) = self
+    /// The mail already there that a newsletter source may take, newest first, with its header
+    /// block and the source's rule: in the Inbox, not `$junk`, not yet an item, at most
+    /// [`NEWSLETTER_BACKLOG`] after a first sieve on From. Whether the rule takes each
+    /// ([`NewsMailRule::takes`]) and whether its From authenticated is the caller's part, off the
+    /// async runtime (security-audit-0.53.0 NB-1).
+    pub async fn newsletter_backlog(
+        &self,
+        account_id: i64,
+        source_id: i64,
+    ) -> Result<Option<(NewsMailRule, Vec<(EmailRecord, Vec<u8>)>)>> {
+        let found: Option<(NewsMailRule, Vec<i64>)> = self
             .read(move |conn| {
                 let rule: Option<NewsMailRule> = conn
                     .query_row(
@@ -1178,76 +1192,104 @@ impl Store {
                     )
                     .optional()?
                     .and_then(|raw| serde_json::from_str(&raw).ok());
-                let Some(rule) = rule else { return Ok((None, Vec::new())) };
-                // A first sieve on From; the rule itself decides on the header below. A List-Id is
-                // only in the header, so its sieve lets everything through.
+                let Some(rule) = rule else { return Ok(None) };
+                // A first sieve on From; the rule itself decides on the header. A List-Id is only in
+                // the header, so its sieve lets everything through. `instr` rather than LIKE: no
+                // wildcards in the value.
                 let (exact, suffix) = match &rule {
                     NewsMailRule::Sender(value) => (Some(value.clone()), None),
                     NewsMailRule::Domain(value) => (None, Some(value.clone())),
                     NewsMailRule::ListId(_) => (None, None),
                 };
                 let mut stmt = conn.prepare(
-                    "SELECT e.id FROM emails e WHERE e.account_id = ?1
+                    "SELECT e.id FROM emails e
+                       JOIN email_mailboxes m ON m.email_id = e.id
+                       JOIN mailboxes b ON b.id = m.mailbox_id AND b.account_id = ?1 AND b.role = 'inbox'
+                     WHERE e.account_id = ?1
                        AND NOT EXISTS (SELECT 1 FROM news_item i WHERE i.email_id = e.id)
-                       AND NOT EXISTS (SELECT 1 FROM email_mailboxes m JOIN mailboxes b ON b.id = m.mailbox_id
-                                       WHERE m.email_id = e.id AND b.role IN ('junk', 'trash', 'drafts', 'sent'))
+                       AND NOT EXISTS (SELECT 1 FROM email_keywords k WHERE k.email_id = e.id AND k.keyword = '$junk')
                        AND (?2 IS NULL OR lower(json_extract(e.from_addr, '$[0].email')) = ?2)
-                       AND (?3 IS NULL OR lower(json_extract(e.from_addr, '$[0].email')) LIKE '%' || ?3)
+                       AND (?3 IS NULL OR instr(lower(json_extract(e.from_addr, '$[0].email')), ?3) > 0)
                      ORDER BY e.received_at DESC LIMIT ?4",
                 )?;
                 let ids = stmt
                     .query_map(params![account_id, exact, suffix, NEWSLETTER_BACKLOG], |row| row.get(0))?
                     .collect::<rusqlite::Result<Vec<i64>>>()?;
-                Ok((Some(rule), ids))
+                Ok(Some((rule, ids)))
             })
             .await?;
-        let Some(rule) = rule else { return Ok(Vec::new()) };
+        let Some((rule, ids)) = found else { return Ok(None) };
         let mut out = Vec::new();
-        for id in ids {
-            let Ok(record) = self.email(account_id, id).await else { continue };
+        for record in self.emails_by_ids(account_id, ids).await? {
             let Ok(head) = self.blob_prefix(&record.blob, NEWSLETTER_HEAD_BYTES).await else { continue };
-            let (from, list_id) = mail_keys(&head);
-            if rule.matches(from.as_deref(), list_id.as_deref()) {
-                out.push((record, head));
-            }
+            out.push((record, head));
         }
-        Ok(out)
+        Ok(Some((rule, out)))
     }
 
-    /// Moves mail that was already there to the Newsletter mailbox and makes each an item of
-    /// `source_id`, without announcing any: it is not new. Returns how many became items.
+    /// Moves Inbox mail that was already there to the Newsletter mailbox (its other mailboxes
+    /// stay) and makes each an item of `source_id`, without announcing any: it is not new. Mail
+    /// that went to Junk or out of the Newsletter mailbox meanwhile is left out. Returns how many
+    /// became items.
     pub async fn add_newsletter_backlog(&self, account_id: i64, source_id: i64, email_ids: Vec<i64>) -> Result<usize> {
         if email_ids.is_empty() || !self.news_allowed() {
             return Ok(0);
         }
         let mailbox = self.newsletter_mailbox(account_id).await?;
-        let updates = email_ids
-            .iter()
-            .map(|&id| EmailUpdate { id, mailboxes: MailboxesChange::Replace(vec![mailbox]), ..Default::default() })
-            .collect();
-        let moved: Vec<i64> = email_ids
-            .into_iter()
-            .zip(self.update_emails_by_server(account_id, updates).await?)
-            .filter_map(|(id, result)| result.is_ok().then_some(id))
-            .collect();
-        let (count, modseq) = self
-            .write(move |tx| {
-                let mut items = Vec::new();
-                for email_id in moved {
-                    items.extend(insert_mail_item(tx, account_id, source_id, email_id)?);
-                }
-                if items.is_empty() {
-                    return Ok((0, None));
-                }
-                let modseq = next_modseq(tx, account_id)?;
-                for &id in &items {
-                    record_change(tx, account_id, modseq, "NewsItem", id, "created")?;
-                }
-                Ok((items.len(), Some(modseq)))
+        let inbox = self
+            .read(move |conn| {
+                Ok(conn.query_row(
+                    "SELECT id FROM mailboxes WHERE account_id = ?1 AND role = 'inbox'",
+                    [account_id],
+                    |row| row.get::<_, i64>(0),
+                )?)
             })
             .await?;
-        if let Some(modseq) = modseq {
-            self.notify_change(account_id, modseq);
+        let mut count = 0;
+        // In chunks, so deliveries get the writer in between.
+        for chunk in email_ids.chunks(100) {
+            let updates = chunk
+                .iter()
+                .map(|&id| EmailUpdate {
+                    id,
+                    mailboxes: MailboxesChange::Patch(vec![(inbox, false), (mailbox, true)]),
+                    ..Default::default()
+                })
+                .collect();
+            let moved: Vec<i64> = chunk
+                .iter()
+                .zip(self.update_emails_by_server(account_id, updates).await?)
+                .filter_map(|(&id, result)| result.is_ok().then_some(id))
+                .collect();
+            let (added, modseq) = self
+                .write(move |tx| {
+                    let mut items = Vec::new();
+                    for email_id in moved {
+                        // Binned or marked as spam since the move: no item (security-audit-0.53.0 NB-3).
+                        let still: bool = tx.query_row(
+                            "SELECT EXISTS (SELECT 1 FROM email_mailboxes WHERE email_id = ?1 AND mailbox_id = ?2)
+                               AND NOT EXISTS (SELECT 1 FROM email_keywords WHERE email_id = ?1 AND keyword = '$junk')",
+                            params![email_id, mailbox],
+                            |row| row.get(0),
+                        )?;
+                        if still {
+                            items.extend(insert_mail_item(tx, account_id, source_id, email_id)?);
+                        }
+                    }
+                    if items.is_empty() {
+                        return Ok((0, None));
+                    }
+                    let modseq = next_modseq(tx, account_id)?;
+                    for &id in &items {
+                        record_change(tx, account_id, modseq, "NewsItem", id, "created")?;
+                    }
+                    Ok((items.len(), Some(modseq)))
+                })
+                .await?;
+            if let Some(modseq) = modseq {
+                self.notify_change(account_id, modseq);
+            }
+            count += added;
         }
         Ok(count)
     }

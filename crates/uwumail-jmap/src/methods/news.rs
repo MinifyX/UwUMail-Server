@@ -271,27 +271,40 @@ async fn create_mail_source(ctx: &Ctx<'_>, object: &Map<String, Value>) -> Resul
     Ok(id)
 }
 
-/// The mail already there that a new newsletter source takes joins it, by the bar delivery uses:
-/// an authenticated From, never Junk (docs/news.md). A failure leaves the mail where it was.
+/// Accounts whose mail already there is being sorted into a new newsletter source right now.
+static SORTING: Mutex<Option<HashSet<i64>>> = Mutex::new(None);
+
+/// The Inbox mail already there that a new newsletter source takes joins it, by the bar delivery
+/// uses: an authenticated From, never Junk (docs/news.md). One run per account at a time; a source
+/// made while one runs takes only new mail (security-audit-0.53.0 NB-1). A failure leaves the
+/// mail where it was.
 async fn sort_backlog(ctx: &Ctx<'_>, source_id: i64) {
-    let store = &ctx.jmap.store;
     let account_id = ctx.account.id;
-    let backlog = match store.newsletter_backlog(account_id, source_id).await {
-        Ok(backlog) => backlog,
-        Err(err) => return tracing::warn!(account = account_id, %err, "reading mail for a newsletter source failed"),
-    };
+    let first = SORTING.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashSet::new).insert(account_id);
+    if !first {
+        return;
+    }
+    let store = &ctx.jmap.store;
     let hostname = ctx.jmap.smtp.hostname().to_owned();
-    // The headers are the sender's text, read off the async runtime (security review SPAM-4).
-    let ids = tokio::task::spawn_blocking(move || {
-        backlog
-            .into_iter()
-            .filter(|(record, head)| uwumail_assist::from_authentic(record, head, &hostname))
-            .map(|(record, _)| record.id)
-            .collect()
-    })
-    .await
-    .unwrap_or_default();
-    if let Err(err) = store.add_newsletter_backlog(account_id, source_id, ids).await {
+    let result = async {
+        let Some((rule, backlog)) = store.newsletter_backlog(account_id, source_id).await? else { return Ok(0) };
+        // The headers are the sender's text, read off the async runtime (security review SPAM-4).
+        let ids = tokio::task::spawn_blocking(move || {
+            backlog
+                .into_iter()
+                .filter(|(record, head)| rule.takes(head) && uwumail_assist::from_authentic(record, head, &hostname))
+                .map(|(record, _)| record.id)
+                .collect()
+        })
+        .await
+        .unwrap_or_default();
+        store.add_newsletter_backlog(account_id, source_id, ids).await
+    }
+    .await;
+    if let Some(running) = SORTING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        running.remove(&account_id);
+    }
+    if let Err(err) = result {
         tracing::warn!(account = account_id, %err, "sorting mail into a newsletter source failed");
     }
 }
