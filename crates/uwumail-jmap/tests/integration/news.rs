@@ -366,3 +366,62 @@ async fn newsletters_are_read_as_their_mail() {
     let changed = call(&server, "NewsItem/changes", json!({ "accountId": account, "sinceState": news_state })).await;
     assert_eq!(changed["destroyed"], json!([item]));
 }
+
+/// Marking a sender as a newsletter takes the mail already there too (docs/news.md): only what
+/// arrived authenticated through this server's SMTP, never Junk, and without announcing old mail.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_newsletter_source_takes_the_mail_already_there() {
+    let server = server().await;
+    switch_on(&server, 500);
+    let account = server.account_id(MINI).await;
+    let mini = server.id(MINI).await;
+    let stored = |from: &str, results: &str, role: uwumail_store::MailboxRole| {
+        let raw = format!(
+            "Received: from mx.example.net by mail.example.org (UwUMail) with ESMTPS id abc; Mon, 30 Nov 2026 10:00:00 +0000\n\
+             Authentication-Results: mail.example.org; {results}\n\
+             From: Shop <{from}>\nTo: mini@example.org\nSubject: Angebote\n\nDiese Woche.\n"
+        );
+        let request = uwumail_store::IngestRequest {
+            account_id: mini,
+            raw: raw.replace('\n', "\r\n").into_bytes(),
+            mailboxes: vec![uwumail_store::MailboxTarget::Role(role)],
+            keywords: vec![],
+            received_at: None,
+        };
+        let store = server.store.clone();
+        async move { store.ingest_marked(request, true).await.unwrap().id }
+    };
+    let pass = "spf=pass smtp.mailfrom=news.shop.test; dkim=pass header.d=news.shop.test; dmarc=pass header.from=news.shop.test";
+    let fail = "spf=fail smtp.mailfrom=news.shop.test; dkim=none; dmarc=fail header.from=news.shop.test";
+    use uwumail_store::MailboxRole::{Inbox, Junk};
+    let older = stored("letter@news.shop.test", pass, Inbox).await;
+    let forged = stored("letter@news.shop.test", fail, Inbox).await;
+    let junk = stored("letter@news.shop.test", pass, Junk).await;
+    let other = stored("friend@shop.test", pass, Inbox).await;
+    let unsigned = server.deliver(MINI, "From: letter@news.shop.test\nTo: mini@example.org\nSubject: Hi\n\nHi\n").await;
+
+    let mut announced = server.store.subscribe_news_notifications();
+    let matcher = json!({ "type": "sender", "value": "letter@news.shop.test" });
+    let set = call(
+        &server,
+        "NewsSource/set",
+        json!({ "accountId": account, "create": { "m": { "kind": "mail", "matcher": matcher, "notify": true } } }),
+    )
+    .await;
+    let source: i64 = set["created"]["m"]["id"].as_str().unwrap_or_else(|| panic!("{set}"))[2..].parse().unwrap();
+
+    let items = server.store.query_news_items(mini, uwumail_store::NewsItemFilter::default()).await.unwrap();
+    let items = server.store.news_items(mini, items).await.unwrap();
+    assert_eq!(items.iter().map(|i| (i.source_id, i.email_id)).collect::<Vec<_>>(), vec![(source, Some(older))]);
+    assert!(announced.try_recv().is_err(), "old mail is not announced");
+    let newsletter = server.store.newsletter_mailbox(mini).await.unwrap();
+    let filed: Vec<i64> = server.store.emails_in_mailbox(newsletter, 50).await.unwrap().iter().map(|e| e.id).collect();
+    assert_eq!(filed, vec![older], "only the authenticated mail moved");
+    let inbox = server.store.mailboxes(mini).await.unwrap().into_iter().find(|m| m.role == Some(Inbox)).unwrap().id;
+    let left: Vec<i64> = server.store.emails_in_mailbox(inbox, 50).await.unwrap().iter().map(|e| e.id).collect();
+    for id in [forged, other, unsigned[1..].parse().unwrap()] {
+        assert!(left.contains(&id), "{id} stays in the inbox");
+    }
+    let junk_box = server.store.mailboxes(mini).await.unwrap().into_iter().find(|m| m.role == Some(Junk)).unwrap().id;
+    assert_eq!(server.store.emails_in_mailbox(junk_box, 50).await.unwrap()[0].id, junk, "Junk stays Junk");
+}

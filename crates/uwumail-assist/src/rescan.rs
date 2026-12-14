@@ -74,12 +74,23 @@ pub const LOGO_GATE_BYTES: usize = 64 * 1024;
 /// The [`LogoGate`] of a stored mail. Only its header block is read; one that does not end within
 /// the first 64 KiB allows nothing.
 pub fn logo_gate(record: &EmailRecord, raw: &[u8], hostname: &str) -> LogoGate {
+    head_authentication(record, raw, hostname).map(|auth| logo_gate_of(&auth)).unwrap_or_default()
+}
+
+/// Whether this server's own verdict in the header block of `raw` backs the From of `record`: the
+/// bar a newsletter is sorted by at delivery ([`crate::spam::authentic`], docs/news.md).
+pub fn from_authentic(record: &EmailRecord, raw: &[u8], hostname: &str) -> bool {
+    head_authentication(record, raw, hostname).is_some_and(|auth| crate::spam::authentic(&auth))
+}
+
+/// This server's verdicts from the header block within the first [`LOGO_GATE_BYTES`] of `raw`.
+fn head_authentication(record: &EmailRecord, raw: &[u8], hostname: &str) -> Option<AuthenticationSignals> {
     let head = &raw[..raw.len().min(LOGO_GATE_BYTES)];
     let lf = head.windows(2).position(|pair| pair == b"\n\n");
     let crlf = head.windows(4).position(|four| four == b"\r\n\r\n").map(|at| at + 2);
-    let Some(end) = lf.into_iter().chain(crlf).min() else { return LogoGate::default() };
+    let end = lf.into_iter().chain(crlf).min()?;
     let mail = MailText::read(record, &head[..end + 2], 0);
-    logo_gate_of(&authentication(delivered_headers(record, &mail.headers), Some(hostname), &record.from))
+    Some(authentication(delivered_headers(record, &mail.headers), Some(hostname), &record.from))
 }
 
 /// [`logo_gate`] from the results already read.

@@ -266,7 +266,34 @@ async fn create_mail_source(ctx: &Ctx<'_>, object: &Map<String, Value>) -> Resul
     let rule = rule.checked().map_err(|_| bad())?;
     let settings = apply_source(object, NewsSourceSettings::default())?;
     check_room(ctx).await?;
-    ctx.jmap.store.create_news_mail_source(ctx.account.id, rule, settings).await.map_err(refused)
+    let id = ctx.jmap.store.create_news_mail_source(ctx.account.id, rule, settings).await.map_err(refused)?;
+    sort_backlog(ctx, id).await;
+    Ok(id)
+}
+
+/// The mail already there that a new newsletter source takes joins it, by the bar delivery uses:
+/// an authenticated From, never Junk (docs/news.md). A failure leaves the mail where it was.
+async fn sort_backlog(ctx: &Ctx<'_>, source_id: i64) {
+    let store = &ctx.jmap.store;
+    let account_id = ctx.account.id;
+    let backlog = match store.newsletter_backlog(account_id, source_id).await {
+        Ok(backlog) => backlog,
+        Err(err) => return tracing::warn!(account = account_id, %err, "reading mail for a newsletter source failed"),
+    };
+    let hostname = ctx.jmap.smtp.hostname().to_owned();
+    // The headers are the sender's text, read off the async runtime (security review SPAM-4).
+    let ids = tokio::task::spawn_blocking(move || {
+        backlog
+            .into_iter()
+            .filter(|(record, head)| uwumail_assist::from_authentic(record, head, &hostname))
+            .map(|(record, _)| record.id)
+            .collect()
+    })
+    .await
+    .unwrap_or_default();
+    if let Err(err) = store.add_newsletter_backlog(account_id, source_id, ids).await {
+        tracing::warn!(account = account_id, %err, "sorting mail into a newsletter source failed");
+    }
 }
 
 /// The matchers a newsletter source could have for one of the person's mails, the narrowest
