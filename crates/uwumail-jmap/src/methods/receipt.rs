@@ -415,34 +415,45 @@ fn csv(field: &str) -> String {
 /// A name safe as a file name in a ZIP: no path characters, no control characters, no leading
 /// dots, at most `max` characters.
 fn clean_name(text: &str, max: usize) -> String {
-    let cleaned: String =
-        text.chars()
-            .map(|c| {
-                if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
-                    '_'
-                } else {
-                    c
-                }
-            })
-            .collect();
+    let cleaned: String = text
+        .chars()
+        .map(|c| {
+            // Also the marks that turn text around, so `…_fdp.exe` can't pass for a PDF (RC-5).
+            if c.is_control()
+                || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+                || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
     let cleaned = cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace());
     cleaned.chars().take(max).collect::<String>().trim_end().to_owned()
 }
 
 /// File names that are unique in one ZIP (compared without case): `_2`, `_3` … for more.
 #[derive(Default)]
-struct Names(HashSet<String>);
+struct Names {
+    used: HashSet<String>,
+    /// The next number to try per name, so many files of one name do not try all again (RC-4).
+    next: HashMap<String, usize>,
+}
 
 impl Names {
     fn take(&mut self, stem: &str, extension: &str) -> String {
         let room = MAX_FILE_NAME_CHARS - extension.chars().count() - 1;
         let base = clean_name(stem, room);
         let base = if base.is_empty() { "Beleg".to_owned() } else { base };
-        for n in 1usize.. {
+        let key = format!("{base}.{extension}").to_lowercase();
+        let start = self.next.get(&key).copied().unwrap_or(1);
+        for n in start.. {
             let suffix = if n == 1 { String::new() } else { format!("_{n}") };
             let stem: String = base.chars().take(room - suffix.chars().count()).collect();
             let name = format!("{stem}{suffix}.{extension}");
-            if self.0.insert(name.to_lowercase()) {
+            if self.used.insert(name.to_lowercase()) {
+                self.next.insert(key, n + 1);
                 return name;
             }
         }
@@ -679,6 +690,7 @@ mod tests {
         assert_eq!(csv("a;b"), "\"a;b\"");
         assert_eq!(clean_name("../../etc/passwd", 100), "_.._etc_passwd");
         assert_eq!(clean_name("..\\x:y", 100), "_x_y");
+        assert_eq!(clean_name("Shop\u{202e}fdp.exe", 100), "Shop_fdp.exe");
         let mut names = Names::default();
         assert_eq!(names.take("2026-12-12_Shop_26,00EUR", "pdf"), "2026-12-12_Shop_26,00EUR.pdf");
         assert_eq!(names.take("2026-12-12_Shop_26,00EUR", "pdf"), "2026-12-12_Shop_26,00EUR_2.pdf");

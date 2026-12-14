@@ -308,11 +308,16 @@ async fn a_business_receipt_no_longer_business_lets_its_deleted_mail_go() {
     let account = server.account_id(MINI).await;
     let invoice = deliver(&server, INVOICE).await;
     let id = query(&server, &account, json!(null)).await[0].as_str().unwrap().to_owned();
+    let mini = server.id(MINI).await;
+    let used = || async { server.store.account_by_id(mini).await.unwrap().unwrap().used_bytes };
+    let with_mail = used().await;
     call(&server, "Receipt/set", json!({ "accountId": account, "update": { &id: { "business": true } } })).await;
     call(&server, "Email/set", json!({ "accountId": account, "destroy": [invoice] })).await;
-    let mini = server.id(MINI).await;
+    // security-audit-0.52.0 RC-1: the kept message still counts against the quota.
+    assert_eq!(used().await, with_mail, "deleting a business receipt's mail frees nothing");
     let blob = server.store.receipts(mini, None).await.unwrap()[0].mails[0].blob.clone();
     call(&server, "Receipt/set", json!({ "accountId": account, "update": { &id: { "business": false } } })).await;
+    assert!(used().await < with_mail, "letting the message go gives its size back");
     server.store.collect_garbage(0).await.unwrap();
     assert!(server.store.blob(&blob).await.is_err());
     let receipt = &server.store.receipts(mini, None).await.unwrap()[0];
@@ -399,4 +404,59 @@ async fn whoever_sees_a_receipt_sees_it_on_the_shipment_and_gets_its_pdf() {
     let (status, bytes) = nyu_download().await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(bytes, b"%PDF-1.4\n");
+}
+
+/// security-audit-0.52.0 RC-1: a business receipt in the trash gives the kept message's size back
+/// when it is deleted for good.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_purged_business_receipt_gives_its_kept_mail_back_to_the_quota() {
+    let server = server().await;
+    let account = server.account_id(MINI).await;
+    let mini = server.id(MINI).await;
+    let used = || async { server.store.account_by_id(mini).await.unwrap().unwrap().used_bytes };
+    let empty = used().await;
+    let invoice = deliver(&server, INVOICE).await;
+    let id = query(&server, &account, json!(null)).await[0].as_str().unwrap().to_owned();
+    call(&server, "Receipt/set", json!({ "accountId": account, "update": { &id: { "business": true } } })).await;
+    call(&server, "Email/set", json!({ "accountId": account, "destroy": [invoice] })).await;
+    assert!(used().await > empty);
+    call(&server, "Receipt/set", json!({ "accountId": account, "destroy": [&id] })).await;
+    let later = NOON.max(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64)
+        + 31 * 86_400;
+    assert_eq!(server.store.purge_receipts(later).await.unwrap(), 1);
+    assert_eq!(used().await, empty);
+}
+
+/// security-audit-0.52.0 RC-2: a remembered payee is the payee of one sender; another that calls
+/// itself the same makes no business receipt.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remembered_payee_is_one_of_its_own_sender() {
+    let server = server().await;
+    let account = server.account_id(MINI).await;
+    deliver(&server, INVOICE).await;
+    let id = query(&server, &account, json!(null)).await[0].as_str().unwrap().to_owned();
+    let set = call(
+        &server,
+        "Receipt/set",
+        json!({ "accountId": account, "update": { &id: { "merchantRemembered": true } } }),
+    )
+    .await;
+    assert!(set["updated"].get(&id).is_some(), "{set}");
+    let next = |domain: &str, number: &str| {
+        INVOICE
+            .replace("rechnung@shop.example", &format!("rechnung@{domain}"))
+            .replace("invoice-1@shop.example", &format!("invoice-{number}@{domain}"))
+            .replace("RE-2026-0412", &format!("RE-2026-{number}"))
+            .replace("GEWA10000000001", &format!("GEWA2000000{number}"))
+    };
+    deliver(&server, &next("forged.example", "0413")).await;
+    deliver(&server, &next("mail.shop.example", "0414")).await;
+    let all = call(&server, "Receipt/get", json!({ "accountId": account, "ids": null })).await;
+    let business = |number: &str| {
+        all["list"].as_array().unwrap().iter().find(|r| r["invoiceRef"] == format!("RE-2026-{number}")).unwrap()
+            ["business"]
+            .clone()
+    };
+    assert_eq!(business("0413"), json!(false), "{all}");
+    assert_eq!(business("0414"), json!(true), "{all}");
 }

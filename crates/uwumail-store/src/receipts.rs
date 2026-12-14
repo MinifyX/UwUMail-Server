@@ -62,6 +62,8 @@ pub struct Receipt {
     pub purge_after: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
+    /// The registrable domain of its first mail's sender.
+    pub sender_domain: Option<String>,
 }
 
 /// A mail of a receipt; `email_id` is `None` once the mail itself was deleted.
@@ -166,8 +168,10 @@ fn keys_column(keys: &[String]) -> Option<String> {
     (!keys.is_empty()).then(|| format!(" {} ", keys.join(" ")))
 }
 
-/// Who a receipt was paid to, as „für Händler merken“ remembers them.
-fn merchant_key(payee: Option<&str>, address: Option<&str>) -> Option<String> {
+/// Who a receipt was paid to, as „für Händler merken“ remembers them: the payee's name with the
+/// domain that vouches for it (the payee address's, else the sender's). Any sender can call itself
+/// „Amazon“; only Amazon's domain makes its receipts business by themselves (RC-2).
+fn merchant_key(payee: Option<&str>, address: Option<&str>, sender_domain: Option<&str>) -> Option<String> {
     let words = |text: &str| {
         text.to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
@@ -175,7 +179,15 @@ fn merchant_key(payee: Option<&str>, address: Option<&str>) -> Option<String> {
             .collect::<Vec<_>>()
             .join(" ")
     };
-    payee.map(words).filter(|key| !key.is_empty()).or_else(|| address.map(str::to_lowercase))
+    let domain = address
+        .and_then(domain_of)
+        .and_then(|domain| crate::verification::registrable_domain(&domain))
+        .or_else(|| sender_domain.map(str::to_owned));
+    match (payee.map(words).filter(|key| !key.is_empty()), domain) {
+        (Some(name), Some(domain)) => Some(format!("{name} @{domain}")),
+        (Some(name), None) => Some(name),
+        (None, _) => address.map(str::to_lowercase),
+    }
 }
 
 fn domain_of(address: &str) -> Option<String> {
@@ -409,6 +421,7 @@ fn record_mail(
     received_at: i64,
     blob: &str,
     subject: &str,
+    sender_domain: Option<&str>,
     facts: &ReceiptFacts,
     documents: &[Document],
 ) -> Result<Option<i64>> {
@@ -467,7 +480,7 @@ fn record_mail(
                     payee = coalesce(payee, ?5), payee_address = coalesce(payee_address, ?6),
                     provider = coalesce(provider, ?7), transaction_id = coalesce(transaction_id, ?9),
                     order_ref = coalesce(order_ref, ?10), order_keys = coalesce(order_keys, ?11),
-                    invoice_ref = coalesce(invoice_ref, ?12)
+                    invoice_ref = coalesce(invoice_ref, ?12), sender_domain = coalesce(sender_domain, ?13)
                  WHERE id = ?1",
                 params![
                     id,
@@ -481,7 +494,8 @@ fn record_mail(
                     transaction,
                     order,
                     keys_text,
-                    invoice
+                    invoice,
+                    sender_domain
                 ],
             )?;
             (id, Some(before), false)
@@ -492,7 +506,7 @@ fn record_mail(
             if count >= MAX_PER_ACCOUNT {
                 return Ok(None);
             }
-            let business = merchant_key(payee.as_deref(), address.as_deref())
+            let business = merchant_key(payee.as_deref(), address.as_deref(), sender_domain)
                 .map(|key| remembered(tx, account_id, &key))
                 .transpose()?
                 .unwrap_or(false);
@@ -500,8 +514,8 @@ fn record_mail(
             tx.execute(
                 "INSERT INTO receipts (account_id, kind, amount_minor, currency, payee, payee_address, provider, method,
                                        transaction_id, order_ref, order_keys, invoice_ref, date, business,
-                                       created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)",
+                                       created_at, updated_at, sender_domain)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15, ?16)",
                 params![
                     account_id,
                     kind,
@@ -517,7 +531,8 @@ fn record_mail(
                     invoice,
                     day_of(facts, received_at, tz),
                     business,
-                    now
+                    now,
+                    sender_domain
                 ],
             )?;
             (tx.last_insert_rowid(), None, true)
@@ -566,6 +581,13 @@ fn delete(conn: &Connection, account_id: i64, id: i64) -> Result<i64> {
     }
     let shipment: Option<i64> =
         conn.query_row("SELECT shipment_id FROM receipts WHERE id = ?1", [id], |row| row.get(0)).optional()?.flatten();
+    // The kept messages of deleted mail no longer count against the quota (RC-1).
+    conn.execute(
+        "UPDATE accounts SET used_bytes = max(0, used_bytes - (SELECT coalesce(sum(kept_size), 0) FROM receipt_mails
+                                                               WHERE receipt_id = ?2 AND email_id IS NULL))
+         WHERE id = ?1",
+        params![account_id, id],
+    )?;
     conn.execute("DELETE FROM receipts WHERE id = ?1", [id])?;
     let modseq = next_modseq(conn, account_id)?;
     record_change(conn, account_id, modseq, "Receipt", id, "destroyed")?;
@@ -623,7 +645,7 @@ fn provider_name(id: &str) -> &str {
 const COLUMNS: &str = "r.id, r.kind, r.amount_minor, r.currency, r.payee, r.payee_address, r.provider, r.method,
     r.transaction_id, r.order_ref, r.invoice_ref, r.date, r.business,
     coalesce((SELECT s.merged_into FROM shipments s WHERE s.id = r.shipment_id), r.shipment_id),
-    r.trashed_at, r.purge_after, r.created_at, r.updated_at";
+    r.trashed_at, r.purge_after, r.created_at, r.updated_at, r.sender_domain";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Receipt> {
     Ok(Receipt {
@@ -648,6 +670,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Receipt> {
         purge_after: row.get(15)?,
         created_at: row.get(16)?,
         updated_at: row.get(17)?,
+        sender_domain: row.get(18)?,
     })
 }
 
@@ -749,8 +772,9 @@ fn load(conn: &Connection, account_id: i64, filter: &ReceiptFilter) -> Result<Ve
         }
     }
     for receipt in &mut receipts {
-        receipt.merchant_remembered = merchant_key(receipt.payee.as_deref(), receipt.payee_address.as_deref())
-            .is_some_and(|key| merchants.contains(&key));
+        receipt.merchant_remembered =
+            merchant_key(receipt.payee.as_deref(), receipt.payee_address.as_deref(), receipt.sender_domain.as_deref())
+                .is_some_and(|key| merchants.contains(&key));
     }
     Ok(receipts)
 }
@@ -808,18 +832,21 @@ impl Store {
         if !self.shipments_enabled(account_id).await? {
             return Ok(false);
         }
-        let mail: Option<(String, String, bool)> = self
+        let mail: Option<(String, String, bool, Option<String>)> = self
             .read(move |conn| {
                 Ok(conn
                     .query_row(
-                        "SELECT blob_hash, subject, has_attachment FROM emails WHERE id = ?1 AND account_id = ?2",
+                        "SELECT blob_hash, subject, has_attachment, json_extract(from_addr, '$[0].email')
+                         FROM emails WHERE id = ?1 AND account_id = ?2",
                         params![email_id, account_id],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                     )
                     .optional()?)
             })
             .await?;
-        let Some((blob, subject, attachments)) = mail else { return Ok(false) };
+        let Some((blob, subject, attachments, from)) = mail else { return Ok(false) };
+        let sender_domain =
+            from.as_deref().and_then(domain_of).and_then(|domain| crate::verification::registrable_domain(&domain));
         let documents = if attachments {
             let raw = raw.to_vec();
             tokio::task::spawn_blocking(move || documents_of(&raw))
@@ -829,7 +856,10 @@ impl Store {
             Vec::new()
         };
         let modseq = self
-            .write(move |tx| record_mail(tx, account_id, email_id, received_at, &blob, &subject, &facts, &documents))
+            .write(move |tx| {
+                let sender = sender_domain.as_deref();
+                record_mail(tx, account_id, email_id, received_at, &blob, &subject, sender, &facts, &documents)
+            })
             .await?;
         if let Some(modseq) = modseq {
             self.notify_change(account_id, modseq);
@@ -841,16 +871,18 @@ impl Store {
     pub async fn update_receipt(&self, account_id: i64, id: i64, update: ReceiptUpdate) -> Result<()> {
         let modseq = self
             .write(move |tx| {
-                let (payee, address, old_shipment): (Option<String>, Option<String>, Option<i64>) = tx
+                type Row = (Option<String>, Option<String>, Option<i64>, Option<String>);
+                let (payee, address, old_shipment, sender): Row = tx
                     .query_row(
-                        "SELECT payee, payee_address, shipment_id FROM receipts WHERE id = ?1 AND account_id = ?2",
+                        "SELECT payee, payee_address, shipment_id, sender_domain FROM receipts
+                         WHERE id = ?1 AND account_id = ?2",
                         params![id, account_id],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                     )
                     .optional()?
                     .ok_or_else(|| StoreError::NotFound(format!("receipt {id}")))?;
                 if let Some(remember) = update.merchant_remembered {
-                    let key = merchant_key(payee.as_deref(), address.as_deref())
+                    let key = merchant_key(payee.as_deref(), address.as_deref(), sender.as_deref())
                         .ok_or_else(|| StoreError::Invalid("the receipt names no payee to remember".into()))?;
                     if remember {
                         tx.execute(
@@ -868,14 +900,19 @@ impl Store {
                         )?;
                     }
                     // The other receipts of the payee show it, too.
-                    let others: Vec<(i64, Option<String>, Option<String>)> = {
-                        let mut stmt =
-                            tx.prepare("SELECT id, payee, payee_address FROM receipts WHERE account_id = ?1 AND id != ?2")?;
-                        stmt.query_map(params![account_id, id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-                            .collect::<rusqlite::Result<_>>()?
+                    type Payee = (i64, Option<String>, Option<String>, Option<String>);
+                    let others: Vec<Payee> = {
+                        let mut stmt = tx.prepare(
+                            "SELECT id, payee, payee_address, sender_domain FROM receipts WHERE account_id = ?1 AND id != ?2",
+                        )?;
+                        stmt.query_map(params![account_id, id], |row| {
+                            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                        })?
+                        .collect::<rusqlite::Result<_>>()?
                     };
-                    for (other, payee, address) in others {
-                        if merchant_key(payee.as_deref(), address.as_deref()).as_deref() == Some(key.as_str()) {
+                    for (other, payee, address, sender) in others {
+                        let theirs = merchant_key(payee.as_deref(), address.as_deref(), sender.as_deref());
+                        if theirs.as_deref() == Some(key.as_str()) {
                             changed(tx, account_id, other, "updated")?;
                         }
                     }
@@ -980,9 +1017,18 @@ mod tests {
 
     #[test]
     fn payees_are_remembered_by_their_words() {
-        assert_eq!(merchant_key(Some("Beispielhandel-Nord"), None).as_deref(), Some("beispielhandel nord"));
-        assert_eq!(merchant_key(None, Some("Paypal@Shop.example")).as_deref(), Some("paypal@shop.example"));
-        assert_eq!(merchant_key(Some("…"), None), None);
+        assert_eq!(merchant_key(Some("Beispielhandel-Nord"), None, None).as_deref(), Some("beispielhandel nord"));
+        assert_eq!(merchant_key(None, Some("Paypal@Shop.example"), None).as_deref(), Some("paypal@shop.example"));
+        assert_eq!(merchant_key(Some("…"), None, None), None);
+        // RC-2: the same name from another sender is another payee.
+        let shop = merchant_key(Some("Shop"), None, Some("shop.example"));
+        assert_eq!(shop.as_deref(), Some("shop @shop.example"));
+        assert_ne!(shop, merchant_key(Some("Shop"), None, Some("forged.example")));
+        assert_eq!(
+            merchant_key(Some("Shop"), Some("paypal@mail.shop.example"), Some("paypal.com")),
+            shop,
+            "the payee address vouches before the payment service"
+        );
         assert!(same_domain("mail.shop.example", "shop.example"));
         assert!(!same_domain("evilshop.example", "shop.example"));
     }

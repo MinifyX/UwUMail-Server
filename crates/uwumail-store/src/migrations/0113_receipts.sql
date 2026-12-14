@@ -15,6 +15,8 @@ CREATE TABLE receipts (
     order_ref       TEXT,
     order_keys      TEXT,
     invoice_ref     TEXT,
+    -- The registrable domain of the first mail's From: a remembered payee is one of this sender.
+    sender_domain   TEXT,
     date            TEXT NOT NULL,
     business        INTEGER NOT NULL DEFAULT 0,
     shipment_id     INTEGER REFERENCES shipments (id) ON DELETE SET NULL,
@@ -34,14 +36,16 @@ CREATE INDEX receipts_to_purge ON receipts (purge_after) WHERE purge_after IS NO
 
 -- A receipt's mails. A business receipt keeps the message blob while it lives, also when the mail
 -- goes (`email_id` is then null); any other receipt lets the mail go with it (`receipt_mails_release`),
--- so kept messages never get past the quota. Its PDF documents are parts of it.
+-- so kept messages never get past the quota. Its PDF documents are parts of it. `kept_size` is what
+-- the account's quota still counts for a kept message whose mail is gone.
 CREATE TABLE receipt_mails (
     id          INTEGER PRIMARY KEY,
     receipt_id  INTEGER NOT NULL REFERENCES receipts (id) ON DELETE CASCADE,
     email_id    INTEGER REFERENCES emails (id) ON DELETE SET NULL,
     blob_hash   TEXT NOT NULL REFERENCES blobs (hash),
     subject     TEXT,
-    received_at INTEGER NOT NULL
+    received_at INTEGER NOT NULL,
+    kept_size   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX receipt_mails_by_receipt ON receipt_mails (receipt_id);
 CREATE UNIQUE INDEX receipt_mails_by_email ON receipt_mails (email_id) WHERE email_id IS NOT NULL;
@@ -75,8 +79,16 @@ CREATE INDEX receipt_documents_by_email ON receipt_documents (email_id) WHERE em
 
 -- A mail is deleted: a receipt that is not business lets go of it and its PDFs (before the foreign
 -- key sets `email_id` to null). Its documents stay while another copy of the same message is there.
+-- A business receipt keeps the message, and the quota keeps counting it: deleting the mail frees
+-- nothing (security-audit-0.52.0 RC-1); the size is given back when the receipt lets it go.
 CREATE TRIGGER receipt_mails_release BEFORE DELETE ON emails
 BEGIN
+    UPDATE receipt_mails SET kept_size = OLD.size
+     WHERE email_id = OLD.id AND receipt_id IN (SELECT id FROM receipts WHERE business = 1);
+    UPDATE accounts SET used_bytes = used_bytes + OLD.size
+     WHERE id = OLD.account_id
+       AND EXISTS (SELECT 1 FROM receipt_mails m JOIN receipts r ON r.id = m.receipt_id
+                   WHERE m.email_id = OLD.id AND r.business = 1);
     DELETE FROM receipt_documents
      WHERE blob_hash = OLD.blob_hash
        AND receipt_id IN (SELECT m.receipt_id FROM receipt_mails m JOIN receipts r ON r.id = m.receipt_id
@@ -91,6 +103,9 @@ END;
 -- A receipt is no longer business: the messages of mail already deleted go, as they would have.
 CREATE TRIGGER receipts_release AFTER UPDATE OF business ON receipts WHEN OLD.business = 1 AND NEW.business = 0
 BEGIN
+    UPDATE accounts SET used_bytes = max(0, used_bytes - (SELECT coalesce(sum(kept_size), 0) FROM receipt_mails
+                                                          WHERE receipt_id = NEW.id AND email_id IS NULL))
+     WHERE id = NEW.account_id;
     DELETE FROM receipt_documents
      WHERE receipt_id = NEW.id
        AND NOT EXISTS (SELECT 1 FROM receipt_mails o

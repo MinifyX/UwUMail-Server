@@ -95,8 +95,9 @@ it is switched on again.
   `null`) is left alone by these rules. When the shipment is deleted, `shipmentId` becomes `null`.
 - A **business** receipt (also one in the trash) keeps its mails' message blobs and PDF
   attachments: deleting a mail (also emptying the trash, IMAP expunge) removes the mail as usual,
-  but the receipt still exports it. These blobs are released when the receipt itself goes, or when
-  it is no longer business.
+  but the receipt still exports it, and the message keeps counting against the account's quota
+  (`used_bytes`) as long as it is kept. These blobs, and their size in the quota, are released when
+  the receipt itself goes, or when it is no longer business.
 - Any **other** receipt lets go of a mail when the mail is deleted: the mail and its PDFs are gone
   (the blob counts against nobody's quota any more), the receipt stays with its own fields (amount,
   payee, numbers, date) but without that mail, its PDFs and its subject. Marking a receipt business
@@ -142,7 +143,9 @@ asked). `sort` by `date` (default, newest first) or `amount`. Unknown conditions
 
 - **create** is `forbidden`: receipts come from mail.
 - **update**: `business` (bool), `merchantRemembered` (bool: remember or forget the payee; payees
-  are remembered by their name in lower case, words only, else by the payee address; remembering
+  are remembered by their name in lower case, words only, together with the registrable domain of
+  the payee address or, without one, of the receipt's first sender, so another sender of the same
+  name is another payee; without a name by the payee address; remembering
   also marks this receipt business unless the same patch sets `business`; a receipt without payee is
   `invalidProperties`), `shipmentId` (a shipment the caller sees, or `null` to unlink),
   `restore: true` (back from the trash).
