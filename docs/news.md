@@ -84,11 +84,15 @@ every domain below it: `shop.example.com` takes `news.shop.example.com` too), or
   rule). Junk stays Junk and never becomes an item: spam is never news. A forged From is delivered
   as usual, Sieve included, so it cannot pass the person's rules by naming a newsletter's sender.
   Only SMTP delivery sorts this way; mail fetched from other accounts, imported or moved by hand stays where it lands.
-- **Mail already there**: creating a mail source (`NewsSource/set`) takes the person's mail that
-  came before by the same bar: the newest 2000 mails the rule matches (by their header), outside
-  Junk, Trash, Drafts and Sent, whose From this server's own `Authentication-Results` backs (only
-  mail its SMTP stored). Each moves to the Newsletter mailbox and becomes an item, without a
-  `NewsNotification` (it is not new). The rest stays where it is.
+- **Mail already there**: creating a mail source (`NewsSource/set`) takes the person's Inbox mail
+  that came before by the same bar: of the newest 2000 Inbox mails that are not `$junk` (for a
+  sender or domain rule: of those whose From fits), each the rule takes by its header, whose From
+  this server's own `Authentication-Results` backs (only mail its SMTP stored, header block within
+  16 KiB), leaves the Inbox for the Newsletter mailbox (other mailboxes it is in stay) and becomes
+  an item, without a `NewsNotification` (it is not new). One such run per account at a time; a
+  source made meanwhile takes only new mail. Archive and other folders are left alone, and
+  destroying the source leaves the mail in the Newsletter mailbox.
+- A domain rule needs a registrable domain (`shop.example`, not `com` or `co.uk`).
 - **The mailbox**: role `newsletter`, named "Newsletter", made at the first matching mail. A top-level
   folder named "Newsletter" (any case) without a role is taken over instead (the role set). IMAP shows
   it as a plain folder without a special-use flag; JMAP shows the role.
