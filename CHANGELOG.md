@@ -13,6 +13,25 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   `news.example.org/t/`). The session's `urn:uwumail:jmap:remote` capability tells the readers
   (`trackers`), and the synced user setting `blockTrackers` (`server`, `on`, `off`) is accepted
   (docs/jmap-remote.md, "Trackers"). Update the server before the webmail and the apps.
+- Spam filter rule check (*Regelprüfung*): the portal marks entries that do nothing or not what
+  they seem: superfluous, ineffective (overridden by a server or domain block), opposite overlaps
+  between an allow and a block, and duplicates. *Regeln* shows the hint per entry and a *Mit
+  Hinweis* chip. A person gets the same check for their own list over JMAP (`SenderList/findings`,
+  `SenderList/check`, docs/jmap-senders.md); server and domain entries are only named when they
+  override one's own.
+- Spam filter for admins over JMAP: `urn:uwumail:jmap:spamadmin` lets the apps manage the server's
+  and the domains' rules, the rule check and the spam settings, with the portal's validation and
+  change log (docs/jmap-spam-admin.md). Only for admins who logged in fully; app passwords and AI
+  assistant connections get `forbidden`.
+- Sender pictures: Apple contact photos are cut the way Contacts shows them (`X-ABCROP-RECTANGLE`)
+  instead of showing the whole photo. When the picture decoder is busy, cropping waits at most 2 s
+  and then shows the whole photo.
+- Webmail 0.53.0: tracker blocking in the reader and a setting for it, dark mode leaves photos and
+  pastel areas alone and recolours graphics without white corners, `>` quotes in text mail become
+  quote blocks (long ones folded), delete/archive/move/read/flag/labels change the lists at once,
+  and portrait contact photos sit in the middle of the avatar circle.
+- Security review: docs/security-audit-0.58.0.md (a person's rule check no longer checks all server
+  and domain rules against each other on every request).
 
 ## 0.57.1
 
