@@ -602,3 +602,42 @@ async fn a_shops_reply_to_gets_no_libravatar_picture() {
     let found = pictures.picture(mini, SHOP, &format!("&message={id}&local=1")).await;
     assert_eq!(found.status, StatusCode::NOT_FOUND, "the shop's people are not the service's");
 }
+
+/// docs/sender-logos.md: a sending service's own logo never stands for the shops it sends for; a
+/// mail that names no shop shows no picture. (Finding the shop: `pictures::tests`.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sending_services_mail_shows_its_shops_icon() {
+    const SERVICE: &str = "no-reply@sendcloud.com";
+    let mut net = FakeNet::default();
+    net.pages.insert("https://sendcloud.com/favicon.ico".into(), sample(256, 256, "png"));
+    let pictures = pictures(net).await;
+    let mini = "mini@example.org";
+    let mail = |name: &str, body: &str| {
+        format!(
+            "Received: from mx.sendcloud.com by mail.example.org (UwUMail) with ESMTPS id abc; Mon, 30 Nov 2026 10:00:00 +0000\n\
+             Authentication-Results: mail.example.org; spf=pass smtp.mailfrom=sendcloud.com; dkim=pass header.d=sendcloud.com; dmarc=pass header.from=sendcloud.com\n\
+             From: {name} <{SERVICE}>\nTo: mini@example.org\nSubject: Unterwegs\nContent-Type: text/html\n\n{body}\n"
+        )
+    };
+    let mut ids = Vec::new();
+    for raw in [
+        mail(
+            "Example®",
+            "<a href=\"https://example.shipping-portal.test/t\">Verfolgen</a> <a href=\"https://www.example.com/\">Shop</a>",
+        ),
+        mail("Example®", "<a href=\"https://other.example.net/\">Nothing of the shop</a>"),
+    ] {
+        let request = uwumail_store::IngestRequest {
+            account_id: pictures.server.id(mini).await,
+            raw: raw.replace('\n', "\r\n").into_bytes(),
+            mailboxes: vec![uwumail_store::MailboxTarget::Role(uwumail_store::MailboxRole::Inbox)],
+            keywords: vec![],
+            received_at: None,
+        };
+        ids.push(format!("e{}", pictures.server.store.ingest_marked(request, true).await.unwrap().id));
+    }
+    let found = pictures.picture(mini, SERVICE, &format!("&message={}", ids[0])).await;
+    assert_eq!(found.status, StatusCode::NOT_FOUND, "no shop named: no picture rather than the service's");
+    let found = pictures.picture(mini, SERVICE, "").await;
+    assert_eq!(found.status, StatusCode::NOT_FOUND, "the service's own logo never shows");
+}

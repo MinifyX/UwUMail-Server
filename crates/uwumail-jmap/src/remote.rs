@@ -177,12 +177,17 @@ pub async fn picture(
     }
     let logo_only = query.source.as_deref() == Some("logo");
     let offline = matches!(query.local.as_deref(), Some("1" | "true"));
-    let gate = match query.message.as_deref() {
-        Some(id) => Some(pictures::message_gate(&jmap.inner, owner.id, id, query.email.trim()).await),
-        None => None,
+    let (gate, instead) = match query.message.as_deref() {
+        Some(id) => {
+            let (gate, instead) = pictures::message_gate(&jmap.inner, owner.id, id, query.email.trim()).await;
+            (Some(gate), instead)
+        }
+        None => (None, None),
     };
-    let Some(found) = pictures::resolve(&jmap.inner, owner.id, query.email.trim(), logo_only, offline, gate).await
-    else {
+    // A sending service's mail shows its shop's logo, never a person's picture.
+    let logo_only = logo_only || instead.is_some();
+    let email = instead.as_deref().unwrap_or(query.email.trim());
+    let Some(found) = pictures::resolve(&jmap.inner, owner.id, email, logo_only, offline, gate).await else {
         let mut response = problem(StatusCode::NOT_FOUND, "No picture for this sender.");
         // A contact photo or a profile picture can come any time; a company logo is asked for once
         // a week anyway.

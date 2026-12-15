@@ -129,6 +129,10 @@ pub(crate) async fn resolve(
     if gate.is_some_and(|gate| !gate.bimi && !gate.website) {
         return None;
     }
+    // A sending service's own logo never stands for the shops it sends for.
+    if host(email).is_some_and(|host| sending_service(&host)) {
+        return None;
+    }
     let found = if offline { inner.pictures.cached(email) } else { inner.pictures.get(email).await };
     found
         .filter(|picture| {
@@ -147,46 +151,121 @@ pub(crate) async fn resolve(
 }
 
 /// Which company logos mail `id` (a JMAP email id) of the account lets `email` have, and whether its
-/// Libravatar picture may show (docs/sender-logos.md). Nothing for a mail the account doesn't have, or for an address that is
-/// neither the mail's From nor one of its Reply-To. A shop's address in Reply-To of a mail a sending
-/// service sent (the webmail's `pictureAddress`) gets its website icon (never BIMI) only when the
-/// service's own DKIM signature held: nothing else speaks for the mail. The person's picture needs the
-/// mail to pass DMARC or carry a DKIM signature aligned with its From, so never the shop's.
-pub(crate) async fn message_gate(inner: &Inner, account_id: i64, id: &str, email: &str) -> MailGate {
+/// Libravatar picture may show (docs/sender-logos.md), with the address to look up instead when
+/// `email` is a sending service's From: its shop ([`mail_brand`]), or none at all, so the service's
+/// own logo never stands for the shop. Nothing for a mail the account doesn't have, or for an address
+/// that is neither the mail's From nor its shop. A shop's address gets its website icon (never
+/// BIMI) only when the service's own DKIM signature held: nothing else speaks for the mail. The
+/// person's picture needs the mail to pass DMARC or carry a DKIM signature aligned with its From, so
+/// never the shop's.
+pub(crate) async fn message_gate(inner: &Inner, account_id: i64, id: &str, email: &str) -> (MailGate, Option<String>) {
+    let none = (MailGate::default(), None);
     let Some(id) = id.strip_prefix('e').and_then(|number| number.parse::<i64>().ok()) else {
-        return MailGate::default();
+        return none;
     };
-    let Ok(record) = inner.store.email(account_id, id).await else { return MailGate::default() };
-    let wanted = picture_domain(email);
-    if wanted.is_none() {
-        return MailGate::default();
+    let Ok(record) = inner.store.email(account_id, id).await else { return none };
+    let Some(from) = record.from.first() else { return none };
+    let mut email = email.trim().to_ascii_lowercase();
+    let mut instead = None;
+    if from.email.trim().eq_ignore_ascii_case(&email) && host(&from.email).is_some_and(|host| sending_service(&host)) {
+        let Some(shop) = mail_brand(inner, account_id, &record).await else { return none };
+        email = shop.clone();
+        instead = Some(shop);
     }
-    let brand = record.from.first().and_then(|from| picture_domain(&from.email)) != wanted;
-    // A shop's address in Reply-To only by the same rule the webmail and the app pick it with:
-    // the server decides, not the client (security-audit-0.51.0 SL-1).
-    if brand
-        && record.from.first().and_then(|from| brand_address(from, &record.reply_to))
-            != Some(email.trim().to_ascii_lowercase())
-    {
-        return MailGate::default();
+    let wanted = picture_domain(&email);
+    if wanted.is_none() {
+        return none;
+    }
+    let brand = picture_domain(&from.email) != wanted;
+    // A shop only by the server's own rule, never the client's (security-audit-0.51.0 SL-1).
+    if brand && instead.is_none() && brand_address(from, &record.reply_to) != Some(email.clone()) {
+        return none;
     }
     // Only this server's own verdict counts, which mail it did not deliver lacks; and only the
     // header block is read (security-audit-0.51.0 SL-3).
     if !record.smtp_delivered {
-        return MailGate::default();
+        return none;
     }
-    let Ok(raw) = inner.store.blob_prefix(&record.blob, LOGO_GATE_BYTES).await else { return MailGate::default() };
+    let Ok(raw) = inner.store.blob_prefix(&record.blob, LOGO_GATE_BYTES).await else { return none };
     let hostname = inner.smtp.hostname().to_owned();
     // The headers are the sender's text, read off the async runtime (security review SPAM-4).
     let gate = tokio::task::spawn_blocking(move || logo_gate(&record, &raw, &hostname)).await.unwrap_or_default();
     // The brand's BIMI logo stands for a verified trademark; the sending service's signature
-    // doesn't vouch for the brand, so a Reply-To brand gets the website icon at most
+    // doesn't vouch for the brand, so a shop gets the website icon at most
     // (security-audit-0.51.0 SL-1).
     if brand {
-        MailGate { logo: LogoGate { bimi: false, website: gate.website }, person: false }
+        (MailGate { logo: LogoGate { bimi: false, website: gate.website }, person: false }, instead)
     } else {
-        MailGate { logo: gate, person: gate.bimi || gate.website }
+        (MailGate { logo: gate, person: gate.bimi || gate.website }, instead)
     }
+}
+
+/// How much of a mail is read for its links.
+const BRAND_LINK_BYTES: usize = 256 * 1024;
+
+/// The shop behind a mail a sending service sent, as an address at its domain: its Reply-To
+/// ([`brand_address`]), else a link to a domain the sender's name carries, else the Reply-To of
+/// another mail of the same parcel (the shop's own order confirmation). None when nothing names it.
+async fn mail_brand(inner: &Inner, account_id: i64, record: &uwumail_store::EmailRecord) -> Option<String> {
+    let from = record.from.first()?;
+    if let Some(shop) = brand_address(from, &record.reply_to) {
+        return Some(shop);
+    }
+    let name = name_key(from);
+    if let Ok(raw) = inner.store.blob_prefix(&record.blob, BRAND_LINK_BYTES).await {
+        // The body is the sender's text, read off the async runtime.
+        let links =
+            tokio::task::spawn_blocking(move || uwumail_labels::Mail::parse(&raw).links).await.unwrap_or_default();
+        if let Some(shop) = link_shop(&links, &name) {
+            return Some(format!("shop@{shop}"));
+        }
+    }
+    for id in inner.store.shipment_sibling_mails(account_id, record.id).await.unwrap_or_default() {
+        let Ok(other) = inner.store.email(account_id, id).await else { continue };
+        if let Some(shop) = other.from.first().and_then(|from| brand_address(from, &other.reply_to)) {
+            return Some(shop);
+        }
+    }
+    None
+}
+
+/// The first link to a domain the sender's `name` (from [`name_key`]) carries.
+fn link_shop(links: &[String], name: &str) -> Option<String> {
+    links.iter().find_map(|link| shop_domain(link_host(link)?, name))
+}
+
+/// The host of an `http(s)` link, without user info or port.
+fn link_host(link: &str) -> Option<String> {
+    let rest = link.split_once("://")?.1;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?.split(':').next()?;
+    Some(host.trim_end_matches('.').to_ascii_lowercase())
+}
+
+/// The registrable domain of `host` when it is no sending service and its name is in the sender's
+/// `name` (from [`name_key`]): `fainz.de` for "fainz®".
+fn shop_domain(host: String, name: &str) -> Option<String> {
+    if sending_service(&host) {
+        return None;
+    }
+    let registrable = picture_domain(&format!("x@{host}")).filter(|domain| !sending_service(domain))?;
+    let label = registrable.split('.').next()?.replace('-', "");
+    (label.len() >= 3 && name.contains(&label)).then_some(registrable)
+}
+
+/// The sender's name in lower case letters and digits only, to find a shop's domain name in.
+fn name_key(from: &uwumail_store::EmailAddress) -> String {
+    from.name
+        .as_deref()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn host(email: &str) -> Option<String> {
+    email.trim().rsplit_once('@').map(|(_, host)| host.trim_end_matches('.').to_ascii_lowercase())
 }
 
 /// Services shops send through (`sending-services.txt`, the same list as the webmail's and the app's).
@@ -208,19 +287,10 @@ pub(crate) fn brand_address(
     from: &uwumail_store::EmailAddress,
     reply_to: &[uwumail_store::EmailAddress],
 ) -> Option<String> {
-    let host =
-        |email: &str| email.trim().rsplit_once('@').map(|(_, host)| host.trim_end_matches('.').to_ascii_lowercase());
     if !sending_service(&host(&from.email)?) {
         return None;
     }
-    let name: String = from
-        .name
-        .as_deref()
-        .unwrap_or_default()
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect();
+    let name = name_key(from);
     reply_to.iter().find_map(|address| {
         let domain = host(&address.email)?;
         // `picture_domain` leaves out mail providers and names that are not public domains.
@@ -425,6 +495,22 @@ pub async fn libravatar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_names_the_shop_when_the_senders_name_carries_its_domain() {
+        let links = |list: &[&str]| list.iter().map(|link| link.to_string()).collect::<Vec<_>>();
+        let name =
+            name_key(&uwumail_store::EmailAddress { name: Some("Example®".into()), email: "x@sendcloud.com".into() });
+        let shop = links(&[
+            "https://example.shipping-portal.test/t",
+            "https://cdn.sendcloud.com/a.png",
+            "https://user@www.example.com:443/shop?a=1",
+        ]);
+        assert_eq!(link_shop(&shop, &name).as_deref(), Some("example.com"));
+        assert_eq!(link_shop(&links(&["https://www.brand.example/"]), &name), None);
+        assert_eq!(link_shop(&links(&["https://example.sendcloud.com/"]), &name), None, "never the service");
+        assert_eq!(link_shop(&shop, ""), None, "no name, no shop");
+    }
 
     #[test]
     fn networks_are_counted_whole() {

@@ -33,6 +33,11 @@ company logo. A mail that allows neither asks nobody outside.
   name, no mail provider. Then the shop's website icon shows when the service's own DKIM signature
   held for its From domain; never its BIMI logo, since the service's signature doesn't vouch for
   the brand.
+  Asked for the service's own From with `message=`, the server finds the shop itself: the Reply-To
+  by that rule, else the first link in the mail to a domain the sender's name carries ("fainz®" and
+  `https://fainz.de/`), else the Reply-To of another mail of the same parcel (the shop's order
+  confirmation). Without a shop there is no picture; the clients show a parcel. A listed sending
+  service never gets its own logo.
 - **A person's Libravatar picture** comes from outside too, so for one mail it shows only when that
   mail passed DMARC or carries a DKIM signature aligned with its From (`bimi` or `website` above),
   and never for a shop's Reply-To address. Contact photos, people here and Faces (already DKIM-bound
