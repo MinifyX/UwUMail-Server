@@ -319,38 +319,38 @@ fn co_match(a: &Entry<'_>, b: &Entry<'_>) -> bool {
     }
 }
 
-/// Whether some address (exactly one '@') fits both globs: a walk through both at once.
+/// Whether some address (exactly one '@') fits both globs. Linear: a person's lists can hold a thousand
+/// patterns, and every allow is compared with every block.
 fn globs_meet(a: &str, b: &str) -> bool {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    let (n, m) = (a.len(), b.len());
-    let index = |i: usize, j: usize, at: usize| (i * (m + 1) + j) * 2 + at;
-    let mut seen = vec![false; (n + 1) * (m + 1) * 2];
-    let mut todo = vec![(0, 0, 0)];
-    while let Some((i, j, at)) = todo.pop() {
-        if at > 1 || seen[index(i, j, at)] {
-            continue;
+    let ats = |glob: &str| glob.matches('@').count();
+    match (ats(a), ats(b)) {
+        (x, y) if x > 1 || y > 1 => false,
+        (1, 1) if a.contains('*') && b.contains('*') => {
+            // The '@' of both is the address's one '@', so the parts on each side have to meet.
+            let ((a_local, a_domain), (b_local, b_domain)) =
+                (a.split_once('@').unwrap_or_default(), b.split_once('@').unwrap_or_default());
+            plain_globs_meet(a_local, b_local) && plain_globs_meet(a_domain, b_domain)
         }
-        seen[index(i, j, at)] = true;
-        if i == n && j == m && at == 1 {
-            return true;
-        }
-        let (x, y) = (a.get(i).copied(), b.get(j).copied());
-        let step = |c: char| at + usize::from(c == '@');
-        if x == Some('*') {
-            todo.push((i + 1, j, at));
-        }
-        if y == Some('*') {
-            todo.push((i, j + 1, at));
-        }
-        match (x, y) {
-            (Some('*'), Some('*')) => todo.push((i, j, at + 1)),
-            (Some('*'), Some(c)) => todo.push((i, j + 1, step(c))),
-            (Some(c), Some('*')) => todo.push((i + 1, j, step(c))),
-            (Some(c), Some(d)) if c == d => todo.push((i + 1, j + 1, step(c))),
-            _ => {}
+        (x, _) if !a.contains('*') => x == 1 && pattern_matches(b, a),
+        (_, y) if !b.contains('*') => y == 1 && pattern_matches(a, b),
+        // At most one has an '@' and both a '*': the start of one, every middle part of both, an '@'
+        // when neither has one and the end of one, in this order, fit both.
+        _ => plain_globs_meet(a, b),
+    }
+}
+
+/// Whether some text fits both globs, which have no '@' a '*' would have to stand for.
+fn plain_globs_meet(a: &str, b: &str) -> bool {
+    match (a.contains('*'), b.contains('*')) {
+        (false, _) => pattern_matches(b, a),
+        (_, false) => pattern_matches(a, b),
+        _ => {
+            let (a_start, b_start) = (a.split('*').next().unwrap_or_default(), b.split('*').next().unwrap_or_default());
+            let (a_end, b_end) = (a.rsplit('*').next().unwrap_or_default(), b.rsplit('*').next().unwrap_or_default());
+            (a_start.starts_with(b_start) || b_start.starts_with(a_start))
+                && (a_end.ends_with(b_end) || b_end.ends_with(a_end))
         }
     }
-    false
 }
 
 /// How a rule ranks within its list, as `sender_lists` ranks: the narrower first, a block before an
@@ -396,6 +396,8 @@ struct ScopeIndex {
     /// Patterns and other mail entries without an anchor.
     loose: Vec<usize>,
     server: Vec<usize>,
+    /// Words and expressions by their text: for words the check only looks for the same one again.
+    words: HashMap<String, Vec<usize>>,
     /// Sender entries per list (allow, block), by rank.
     ranked: [Vec<(Key, usize)>; 2],
 }
@@ -444,7 +446,7 @@ impl<'a> Checker<'a> {
                     }
                 }
                 (Shape::Mail(_), None) => slot.loose.push(index),
-                (Shape::Word, _) => {}
+                (Shape::Word, _) => slot.words.entry(rule.value.clone()).or_default().push(index),
                 _ => slot.server.push(index),
             }
             if shape.dimension() < 2 {
@@ -483,9 +485,7 @@ impl<'a> Checker<'a> {
             (Shape::Mail(_), _, None) => {
                 found.extend(slot.all.iter().filter(|other| self.entries[**other].shape.dimension() == 0))
             }
-            (Shape::Word, ..) => {
-                found.extend(slot.all.iter().filter(|other| self.entries[**other].shape.dimension() == 2))
-            }
+            (Shape::Word, ..) => found.extend(slot.words.get(&entry.rule.value).into_iter().flatten()),
             _ => found.extend(&slot.server),
         }
         found.retain(|other| *other != index);
@@ -860,11 +860,12 @@ mod tests {
                 let witness = all.iter().any(|text| {
                     text.matches('@').count() == 1 && pattern_matches(wide, text) && pattern_matches(narrow, text)
                 });
-                assert!(!witness || globs_meet(wide, narrow), "{wide} and {narrow} meet");
+                assert_eq!(globs_meet(wide, narrow), witness, "{wide} and {narrow}");
             }
         }
         assert!(contains(&Shape::Mail(vec!["*nl-*".into()]), &Shape::Mail(vec!["*nl-konsumexperte*".into()])));
         assert!(!globs_meet("*@a.example", "*@b.example*"), "an address has one '@'");
+        assert!(!globs_meet("*nl@*", "*news@*") && globs_meet("*nl*", "*news@*") && !globs_meet("a@*@*", "*@*"));
     }
 
     /// Random lists in all three scopes: deleting what the check calls superfluous, one by one or all at
