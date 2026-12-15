@@ -885,6 +885,7 @@ fn record_mail(
     });
     let pickup = facts.pickup.as_ref().map(|pickup| pickup_of(pickup, received_at, tz));
     let mut last = None;
+    let first = targets.first().map(|(id, _)| *id);
     for (id, created) in targets {
         // Whoever knows a number could forge its end; only mail that proves its sender says so.
         if !created && !authenticated && status.is_done() {
@@ -939,6 +940,28 @@ fn record_mail(
             continue;
         }
         last = Some(changed(tx, account_id, id, if created { "created" } else { "updated" })?);
+    }
+    // One parcel can carry several orders (Amazon: the shipment of one order, the items of
+    // another): the other orders' cards go into this one, as `mergeIds` would. Only on the mail's
+    // first reading, so a card the person took out again stays out, and only from authenticated
+    // mail, as anyone can name an order number.
+    if let (true, true, Some(first)) = (seen.is_empty(), authenticated, first) {
+        let into = parent_of(tx, first)?.unwrap_or(first);
+        let mut stmt = tx.prepare_cached(
+            "SELECT id, merchant FROM shipments
+             WHERE account_id = ?1 AND order_ref = ?2 AND merged_into IS NULL AND id != ?3 ORDER BY id",
+        )?;
+        for order in &facts.more_orders {
+            let rows = stmt.query_map(params![account_id, order, into], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            for other in of_shop(rows.collect::<rusqlite::Result<_>>()?, false) {
+                tx.execute("UPDATE shipments SET merged_into = ?1 WHERE id = ?2", params![into, other])?;
+                tx.execute("UPDATE shipments SET merged_into = ?1 WHERE merged_into = ?2", params![into, other])?;
+                crate::receipts::shipment_moved(tx, account_id, other)?;
+                let modseq = next_modseq(tx, account_id)?;
+                record_change(tx, account_id, modseq, "Shipment", other, "destroyed")?;
+                last = Some(changed(tx, account_id, into, "updated")?);
+            }
+        }
     }
     // A shipment that came or moved on may be the one a receipt waits for.
     if last.is_some() {
@@ -1886,6 +1909,7 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
             expected: None,
             merchant: Some("Beispielshop".into()),
             order_ref: order.map(str::to_owned),
+            more_orders: Vec::new(),
             pickup: None,
             confidence: 0.9,
         }

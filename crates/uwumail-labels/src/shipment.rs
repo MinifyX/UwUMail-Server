@@ -294,6 +294,9 @@ pub struct ShipmentFacts {
     pub expected: Option<DateWindow>,
     pub merchant: Option<String>,
     pub order_ref: Option<String>,
+    /// Other Amazon orders the mail names: one parcel can carry several (the shipment of one order,
+    /// the items of another).
+    pub more_orders: Vec<String>,
     pub pickup: Option<Pickup>,
     pub confidence: f32,
 }
@@ -368,6 +371,12 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         .or_else(|| amazon_order(text))
         .or_else(|| order_number(subject))
         .or_else(|| order_number(text));
+    let mut more_orders: Vec<String> = Vec::new();
+    for order in amazon_orders(subject).chain(amazon_orders(text)) {
+        if more_orders.len() < MAX_NUMBERS && Some(&order) != order_ref.as_ref() && !more_orders.contains(&order) {
+            more_orders.push(order);
+        }
+    }
     // Bare digits count beside a second sign: a link to the carrier, the carrier as sender, or the
     // shop's order they belong to. Phishing copies real number formats.
     let vouched = !links.is_empty() || platform_vouches || carrier_sends || order_ref.is_some();
@@ -463,6 +472,7 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         status,
         expected,
         order_ref,
+        more_orders,
         pickup,
         confidence,
     })
@@ -1064,10 +1074,16 @@ fn pickup_of(folded: &str) -> Option<Pickup> {
 
 /// An Amazon order number, `123-1234567-1234567`, in `text`.
 pub(crate) fn amazon_order(text: &str) -> Option<String> {
+    amazon_orders(text).next()
+}
+
+/// Every Amazon order number in `text`, in order.
+fn amazon_orders(text: &str) -> impl Iterator<Item = String> + '_ {
     let bytes = text.as_bytes();
-    let digits =
-        |from: usize, count: usize| bytes.get(from..from + count).is_some_and(|run| run.iter().all(u8::is_ascii_digit));
-    (0..bytes.len().saturating_sub(18)).find_map(|start| {
+    let digits = move |from: usize, count: usize| {
+        bytes.get(from..from + count).is_some_and(|run| run.iter().all(u8::is_ascii_digit))
+    };
+    (0..bytes.len().saturating_sub(18)).filter_map(move |start| {
         let fits = (start == 0 || !bytes[start - 1].is_ascii_alphanumeric())
             && digits(start, 3)
             && bytes[start + 3] == b'-'

@@ -119,6 +119,7 @@ async fn order(server: &Server) -> String {
         expected: None,
         merchant: Some("Beispielhandel-Nord".into()),
         order_ref: Some("GEWA10000000001".into()),
+        more_orders: Vec::new(),
         pickup: None,
         confidence: 1.0,
     };

@@ -13,6 +13,10 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
 
 ## 0.58.0
 
+- Shipments: Amazon orders that arrive in one parcel become one card. When an Amazon mail names
+  other orders besides its own (the „In Zustellung“ mail shows one order's number and links the
+  other's tracker), those orders' cards are merged into the parcel's card, as a manual merge would;
+  taking one out again sticks. Authenticated mail only.
 - Tracking pixels: the webmail and the apps no longer fetch tracking pixels in mail (tiny or hidden
   pictures, and the open-pixel addresses of the big sending services). The stored mail is not changed
   and links are never touched. New settings under *VPN & proxy*: `egress.trackers` (the default for
