@@ -1,0 +1,36 @@
+[package]
+name = "uwudocs-link"
+description = "Filing mail and attachments into UwUDocs: its sealed API, as UwUDocs' own crates speak it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+# An in-process UwUDocs that takes files, for tests here and in other crates.
+fake = ["dep:axum"]
+
+[dependencies]
+axum = { workspace = true, optional = true }
+bytes.workspace = true
+# The same AEADs and HPKE suite as UwUDocs (crates/uwudocs-crypto).
+chacha20poly1305 = "0.11"
+data-encoding.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+hpke = { version = "0.15", default-features = false, features = ["alloc", "getrandom", "x25519", "hkdfsha2", "chacha"] }
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-rustls.workspace = true
+hyper-util.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+url.workspace = true
+webpki-roots.workspace = true
+zeroize = "1"
+
+[dev-dependencies]
+axum.workspace = true

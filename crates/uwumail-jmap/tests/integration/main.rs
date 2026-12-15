@@ -33,6 +33,7 @@ mod system_notice;
 mod tnef;
 mod tokens;
 mod unsubscribe;
+mod uwudocs;
 mod verification;
 mod web_push;
 mod websocket;

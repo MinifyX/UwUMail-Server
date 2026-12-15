@@ -7,4 +7,4 @@
 #
 # To move to a newer webmail: put its commit here, let CI build once, and say so in the changelog.
 repo=https://github.com/MinifyX/UwUMail-Webmail.git
-commit=44a0152ca6cb6184303356a3b98696fa6ea57e61
+commit=0677db3ad2e3d0af92c374a96ccf154e968fb424

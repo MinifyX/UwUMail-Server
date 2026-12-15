@@ -259,6 +259,7 @@ pub(crate) async fn receipt(
         if !sender.vouches_for(&parsed.0.from) {
             return Ok(());
         }
+        let subject = parsed.0.subject.clone();
         let found = tokio::task::spawn_blocking(move || {
             let mut mail = parsed.0.clone();
             mail.from_trusted = true;
@@ -270,7 +271,10 @@ pub(crate) async fn receipt(
             let received_at = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |since| since.as_secs() as i64);
-            ctx.store.record_receipt_mail(account_id, email_id, received_at, facts, message).await?;
+            if ctx.store.record_receipt_mail(account_id, email_id, received_at, facts, message).await? {
+                let store = ctx.store.clone();
+                crate::uwudocs::file_receipt(store, account_id, email_id, received_at, subject, message.to_vec());
+            }
         }
         Ok(())
     };

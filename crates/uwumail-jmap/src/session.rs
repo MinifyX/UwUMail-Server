@@ -77,6 +77,8 @@ pub const MCP: &str = "urn:uwumail:jmap:mcp";
 /// Our own extension: signatures per domain and the domains' company signatures
 /// (`SignatureSettings/get`, `SignatureSettings/set`, docs/jmap-signatures.md).
 pub const SIGNATURES: &str = "urn:uwumail:jmap:signatures";
+/// Our own extension: filing mail and attachments into the person's UwUDocs (docs/jmap-uwudocs.md).
+pub const UWUDOCS: &str = "urn:uwumail:jmap:uwudocs";
 /// The server's VAPID key for Web Push subscriptions (RFC 9749); see docs/jmap-push.md.
 pub const WEBPUSH_VAPID: &str = "urn:ietf:params:jmap:webpush-vapid";
 
@@ -195,6 +197,7 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             VERIFICATION: {},
             SHIPMENTS: {},
             RECEIPTS: {},
+            UWUDOCS: { "maxSizeFile": uwudocs_link::MAX_FILE },
             REMOTE: {
                 "imageUrl": format!("{base}/jmap/image/{{accountId}}?url={{url}}"),
                 "imageSizesUrl": format!("{base}/jmap/image/{{accountId}}/sizes"),
@@ -239,6 +242,7 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
                         "retentionYears": uwumail_store::RECEIPT_RETENTION_YEARS,
                         "exportFormats": ["csv", "zip"]
                     },
+                    UWUDOCS: {},
                     SENDERS: { "maxEntries": uwumail_store::SENDER_LIST_PERSONAL_LIMIT },
                     SUGGEST: { "maxLimit": crate::methods::MAX_SUGGESTIONS },
                     SIGNATURES: crate::methods::signatures::capability(),
@@ -273,7 +277,8 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             IMAGETEXT: account_id.clone(),
             VERIFICATION: account_id.clone(),
             SHIPMENTS: account_id.clone(),
-            RECEIPTS: account_id.clone()
+            RECEIPTS: account_id.clone(),
+            UWUDOCS: account_id.clone()
         },
         "username": account.login,
         "apiUrl": format!("{base}/jmap/api"),

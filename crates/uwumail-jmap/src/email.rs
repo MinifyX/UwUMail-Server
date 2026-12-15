@@ -340,6 +340,16 @@ pub fn blob_content(raw: &[u8], reference: &ids::BlobRef) -> Option<(Vec<u8>, St
     }
 }
 
+/// The file name a part of a stored message has, when it has one (for UwUDocs/send).
+pub fn part_name(raw: &[u8], reference: &ids::BlobRef) -> Option<String> {
+    let message = parse_message(raw)?;
+    match *reference {
+        ids::BlobRef::Whole(_) => None,
+        ids::BlobRef::Part(_, index) => message.parts.get(index)?.attachment_name().map(str::to_owned),
+        ids::BlobRef::Tnef(_, index, sub) => tnef::decode_part(&message, index)?.attachment(sub)?.name.clone(),
+    }
+}
+
 /// The content and media type of a part made of a winmail.dat part.
 fn tnef_content(decoded: &Decoded, sub: Sub) -> Option<(Vec<u8>, String)> {
     let body = &decoded.message.body;

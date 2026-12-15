@@ -14,6 +14,7 @@ uwumail-smtp.workspace = true
 uwumail-store.workspace = true
 uwumail-labels.workspace = true
 uwumail-news.workspace = true
+uwudocs-link.workspace = true
 
 ammonia.workspace = true
 # Web Push: message encryption (RFC 8291) and the server's VAPID signature (RFC 8292).
@@ -43,6 +44,7 @@ zip.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+uwudocs-link = { workspace = true, features = ["fake"] }
 uwumail-dav.workspace = true
 uwumail-tnef = { workspace = true, features = ["builder"] }
 tempfile.workspace = true

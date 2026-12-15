@@ -3,6 +3,17 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.57.0
+
+- UwUDocs: an account can be connected to its own UwUDocs with the pairing code UwUDocs shows
+  ("Mit UwUMail verbinden"). Then a mail or one of its attachments can be filed there by hand, and,
+  when switched on, receipts file their PDFs (or the whole mail) by themselves, each only once.
+  Files are sealed to the UwUDocs owner's intake key and sent in a request sealed to UwUDocs' pinned
+  key; the stored token can only add files. JMAP capability `urn:uwumail:jmap:uwudocs` with
+  `UwUDocs/get`, `/set` and `/send` (docs/jmap-uwudocs.md).
+- Webmail 0.51.0: "In UwUDocs ablegen" in the message menu and the attachment viewer, and a
+  UwUDocs section in the settings (migration 0115).
+
 ## 0.56.0
 
 - Parcels: tracking mail now goes to "Pakete" inside the Inbox (IMAP `INBOX/Pakete`), so other
