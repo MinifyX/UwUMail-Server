@@ -131,10 +131,17 @@ pub fn candidate(
 /// Every finding over these rules: an admin's whole set, or a person's own list with the server's and
 /// their domain's rules. Rules that ran out are left out.
 pub fn findings(rules: &[Rule], now: i64) -> Vec<Finding> {
+    findings_in(rules, now, |_| true)
+}
+
+/// [`findings`] about the rules of the scopes `wanted` takes only; the others are still compared with.
+fn findings_in(rules: &[Rule], now: i64, wanted: impl Fn(ListScope) -> bool) -> Vec<Finding> {
     let checker = Checker::new(rules.iter().collect(), now);
     let mut found = Vec::new();
     for index in 0..checker.entries.len() {
-        checker.about(index, &mut found);
+        if wanted(checker.entries[index].scope) {
+            checker.about(index, &mut found);
+        }
     }
     found
 }
@@ -174,19 +181,15 @@ pub async fn rules_for(store: &Store, owner: ListOwner, login: &str) -> Result<V
 /// What the check has to say for one view: everything for an admin; for a person only about their own
 /// rules, and of a server or domain rule only its value and scope.
 pub fn findings_for(rules: &[Rule], owner: ListOwner, now: i64) -> Vec<Finding> {
-    let found = findings(rules, now);
     match owner {
-        ListOwner::Admin => found,
+        ListOwner::Admin => findings(rules, now),
         ListOwner::Account(account) => {
             let own = ListScope::Account(account);
-            let mine = |finding: &Finding| {
-                rules.iter().any(|rule| {
-                    rule.rule_type == finding.rule_type && rule.id == finding.id && rule.scope.scope() == own
-                })
-            };
-            found
+            // Only about the person's own rules: the server's and the domain's are not checked against
+            // each other on every request a person makes.
+            findings_in(rules, now, |scope| scope == own)
                 .into_iter()
-                .filter(|finding| mine(finding) && finding.shown_to(own))
+                .filter(|finding| finding.shown_to(own))
                 .map(|f| f.redacted(own))
                 .collect()
         }
@@ -984,6 +987,15 @@ mod tests {
             }
             let (before, alias_before) = (decisions(&rules, "example.org"), decisions(&rules, "example.net"));
             let found = findings(&rules, 0);
+            let own = ListScope::Account(LENI);
+            let hers: Vec<Finding> = found
+                .iter()
+                .filter(|finding| {
+                    finding.shown_to(own) && rules.iter().any(|rule| rule.id == finding.id && rule.scope.scope() == own)
+                })
+                .map(|finding| finding.clone().redacted(own))
+                .collect();
+            assert_eq!(findings_for(&rules, ListOwner::Account(LENI), 0), hers, "a person's view {rules:#?}");
             for finding in &found {
                 let only = finding.removable() || finding.full == Some(true);
                 if !only {
