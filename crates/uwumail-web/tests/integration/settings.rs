@@ -341,7 +341,7 @@ async fn jmap_changes_the_spam_settings_like_the_page() {
             webmail: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
         },
     );
-    let access = web.jmap_spam_settings();
+    let access = web.jmap_spam_settings().expect("a server with a config file");
     let view = access.view().await.unwrap();
     assert!(view["values"].as_object().unwrap().contains_key("spam.junk_score"));
     assert!(!view["values"].as_object().unwrap().contains_key("tone.language"), "only the spam filter's");

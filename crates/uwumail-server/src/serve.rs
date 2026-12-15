@@ -281,7 +281,10 @@ pub async fn run(
         }))
     };
     // Admins change the spam filter settings over JMAP the way the portal does (docs/jmap-spam-admin.md).
-    let jmap = jmap.with_spam_settings(web.jmap_spam_settings());
+    let jmap = match web.jmap_spam_settings() {
+        Some(access) => jmap.with_spam_settings(access),
+        None => jmap,
+    };
     // Sending held back for the undo window or for later (EmailSubmission sendAt) is released here.
     tasks.spawn(jmap.clone().run_scheduled_sending(shutdown_rx.clone()));
     // Changes go out to the push subscriptions of browsers and phones (Web Push, docs/jmap-push.md).

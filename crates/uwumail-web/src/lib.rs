@@ -297,9 +297,10 @@ impl Web {
     }
 
     /// How admins read and change the spam filter settings over JMAP: through the page's own checks
-    /// and change log (`Jmap::with_spam_settings`).
-    pub fn jmap_spam_settings(&self) -> std::sync::Arc<dyn uwumail_jmap::SpamSettingsAccess> {
-        std::sync::Arc::new(routes::settings::JmapSpamSettings(self.clone()))
+    /// and change log (`Jmap::with_spam_settings`). `None` without a config file the portal can change.
+    pub fn jmap_spam_settings(&self) -> Option<std::sync::Arc<dyn uwumail_jmap::SpamSettingsAccess>> {
+        let access = std::sync::Arc::new(routes::settings::JmapSpamSettings(self.clone()));
+        self.settings().config.is_some().then_some(access as _)
     }
 
     /// Lets the portal manage AI assistants over MCP: ending sessions and undoing through `mcp`,
