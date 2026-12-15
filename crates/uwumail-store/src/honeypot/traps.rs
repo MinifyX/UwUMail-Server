@@ -11,6 +11,11 @@ use crate::{Result, Store, StoreError};
 pub const TRAP_BLOCK_SECS: i64 = 30 * 86_400;
 /// Entries one catch adds at most, links included: a message with a thousand links adds a few.
 const KEYS_PER_CATCH: usize = 12;
+/// Keys of one message looked up at most: far more than a catch adds, so filler links in front do
+/// not push a listed one out.
+const KEYS_PER_MATCH: usize = 200;
+/// Times one sending network teaches the spam filter through a trap per day.
+const LEARN_PER_NETWORK_DAY: i64 = 3;
 const VALUE_MAX: usize = 200;
 
 pub const TRAP_KINDS: [&str; 5] = ["network", "domain", "address", "link", "digest"];
@@ -62,14 +67,19 @@ fn known(conn: &Connection, senders: &[String]) -> rusqlite::Result<bool> {
     Ok(false)
 }
 
-fn usable(keys: Vec<TrapKey>) -> Vec<TrapKey> {
-    let mut keys: Vec<TrapKey> = keys
-        .into_iter()
-        .filter(|key| TRAP_KINDS.contains(&key.kind) && !key.value.is_empty() && key.value.len() <= VALUE_MAX)
-        .collect();
-    keys.dedup();
-    keys.truncate(KEYS_PER_CATCH);
-    keys
+fn usable(keys: Vec<TrapKey>, max: usize) -> Vec<TrapKey> {
+    let mut usable: Vec<TrapKey> = Vec::new();
+    for key in keys {
+        if usable.len() < max
+            && TRAP_KINDS.contains(&key.kind)
+            && !key.value.is_empty()
+            && key.value.len() <= VALUE_MAX
+            && !usable.contains(&key)
+        {
+            usable.push(key);
+        }
+    }
+    usable
 }
 
 pub(crate) fn note_sent(tx: &Transaction<'_>, addresses: &[String], at: i64) -> rusqlite::Result<()> {
@@ -84,20 +94,32 @@ pub(crate) fn note_sent(tx: &Transaction<'_>, addresses: &[String], at: i64) -> 
 }
 
 impl Store {
-    /// Notes what `trap` caught at `at`. Returns false, and notes nothing, when one of `senders`
-    /// (only a `From` its domain signed for: the rest is anybody's to forge) is somebody's contact
-    /// or correspondent: then the message is not learned from either.
-    pub async fn note_trap_catch(&self, trap: &str, senders: Vec<String>, keys: Vec<TrapKey>, at: i64) -> Result<bool> {
-        let (trap, keys) = (trap.to_lowercase(), usable(keys));
+    /// Notes what `traps` caught in one message from `network` (the sending /24 or /64, empty when
+    /// unknown) at `at`. Returns whether to learn the message as spam: false, and nothing noted, when
+    /// one of `senders` (only a `From` its domain signed for: the rest is anybody's to forge) is
+    /// somebody's contact or correspondent; false too once `network` taught the filter a few times
+    /// today.
+    pub async fn note_trap_catch(
+        &self,
+        traps: Vec<String>,
+        senders: Vec<String>,
+        keys: Vec<TrapKey>,
+        network: String,
+        at: i64,
+    ) -> Result<bool> {
+        let keys = usable(keys, KEYS_PER_CATCH);
         self.write(move |tx| {
             if known(tx, &senders)? {
                 return Ok(false);
             }
-            tx.execute(
-                "INSERT INTO trap_catches (trap, hits, last_at) VALUES (?1, 1, ?2)
-                 ON CONFLICT (trap) DO UPDATE SET hits = hits + 1, last_at = excluded.last_at",
-                params![trap, at],
-            )?;
+            for trap in &traps {
+                tx.execute(
+                    "INSERT INTO trap_catches (trap, hits, last_at) VALUES (lower(?1), 1, ?2)
+                     ON CONFLICT (trap) DO UPDATE SET hits = hits + 1, last_at = excluded.last_at",
+                    params![trap, at],
+                )?;
+            }
+            let trap = traps.first().map(|trap| trap.to_lowercase()).unwrap_or_default();
             for key in keys {
                 tx.execute(
                     "INSERT INTO trap_blocks (kind, value, trap, hits, since, until) VALUES (?1, ?2, ?3, 1, ?4, ?5)
@@ -105,8 +127,23 @@ impl Store {
                          until = max(until, excluded.until)",
                     params![key.kind, key.value, trap, at, at + TRAP_BLOCK_SECS],
                 )?;
+                if !network.is_empty() {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO trap_block_sources (kind, value, network) VALUES (?1, ?2, ?3)",
+                        params![key.kind, key.value, network],
+                    )?;
+                }
             }
-            Ok(true)
+            let day = at.div_euclid(86_400);
+            let count: i64 = tx.query_row(
+                "INSERT INTO trap_learned (network, day, count) VALUES (?1, ?2, 1)
+                 ON CONFLICT (network) DO UPDATE SET
+                     count = CASE WHEN day = excluded.day THEN count + 1 ELSE 1 END, day = excluded.day
+                 RETURNING count",
+                params![network, day],
+                |row| row.get(0),
+            )?;
+            Ok(count <= LEARN_PER_NETWORK_DAY)
         })
         .await
     }
@@ -114,7 +151,7 @@ impl Store {
     /// The first of `keys` a trap caught and that has not run out at `at`; nothing for a sender
     /// somebody here knows.
     pub async fn trap_listed(&self, senders: Vec<String>, keys: Vec<TrapKey>, at: i64) -> Result<Option<TrapKey>> {
-        let keys = usable(keys);
+        let keys = usable(keys, KEYS_PER_MATCH);
         if keys.is_empty() {
             return Ok(None);
         }
@@ -123,9 +160,12 @@ impl Store {
             for key in keys {
                 let listed = conn
                     .query_row(
-                        // Links and texts anybody can paste into one mail: only a repeat catch counts.
-                        "SELECT 1 FROM trap_blocks WHERE kind = ?1 AND value = ?2 AND until > ?3
-                           AND (hits >= 2 OR kind NOT IN ('link', 'digest'))",
+                        // Links, texts and signed sender domains anybody can put into a mail or a
+                        // sign-up form: they only count once two different networks were caught.
+                        "SELECT 1 FROM trap_blocks b WHERE kind = ?1 AND value = ?2 AND until > ?3
+                           AND (kind NOT IN ('link', 'digest', 'domain')
+                                OR (SELECT count(*) FROM trap_block_sources s
+                                    WHERE s.kind = b.kind AND s.value = b.value) >= 2)",
                         params![key.kind, key.value, at],
                         |_| Ok(()),
                     )
@@ -181,6 +221,7 @@ impl Store {
         }
         let (kind, value) = (kind.to_owned(), value.to_owned());
         self.write(move |tx| {
+            tx.execute("DELETE FROM trap_block_sources WHERE kind = ?1 AND value = ?2", params![kind, value])?;
             Ok(tx.execute("DELETE FROM trap_blocks WHERE kind = ?1 AND value = ?2", params![kind, value])? > 0)
         })
         .await
@@ -189,7 +230,17 @@ impl Store {
     /// Drops entries that ran out.
     pub async fn prune_trap_blocks(&self) -> Result<usize> {
         let at = crate::now();
-        self.write(move |tx| Ok(tx.execute("DELETE FROM trap_blocks WHERE until <= ?1", [at])?)).await
+        self.write(move |tx| {
+            let pruned = tx.execute("DELETE FROM trap_blocks WHERE until <= ?1", [at])?;
+            tx.execute(
+                "DELETE FROM trap_block_sources WHERE NOT EXISTS (SELECT 1 FROM trap_blocks b
+                     WHERE b.kind = trap_block_sources.kind AND b.value = trap_block_sources.value)",
+                [],
+            )?;
+            tx.execute("DELETE FROM trap_learned WHERE day < ?1", [at.div_euclid(86_400)])?;
+            Ok(pruned)
+        })
+        .await
     }
 }
 
@@ -201,21 +252,29 @@ mod tests {
         TrapKey { kind, value: value.into() }
     }
 
+    fn traps() -> Vec<String> {
+        vec!["trap@example.org".to_owned()]
+    }
+
+    fn net(n: u8) -> String {
+        format!("203.0.113.{n}/32")
+    }
+
     #[tokio::test]
     async fn a_catch_blocks_for_thirty_days_and_never_a_known_sender() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).await.unwrap();
         let at = 1_000_000;
         let spammer = vec!["bulk@spam.test".to_owned()];
-        let keys = vec![key("network", "203.0.113.0/24"), key("domain", "spam.test")];
-        assert!(store.note_trap_catch("trap@example.org", spammer.clone(), keys.clone(), at).await.unwrap());
+        let keys = vec![key("network", "203.0.113.0/24"), key("address", "bulk@spam.test")];
+        assert!(store.note_trap_catch(traps(), spammer.clone(), keys.clone(), net(1), at).await.unwrap());
 
-        let listed = store.trap_listed(vec![], vec![key("domain", "spam.test")], at + 60).await.unwrap();
-        assert_eq!(listed, Some(key("domain", "spam.test")));
+        let listed = store.trap_listed(vec![], vec![key("address", "bulk@spam.test")], at + 60).await.unwrap();
+        assert_eq!(listed, Some(key("address", "bulk@spam.test")));
         assert_eq!(store.trap_listed(vec![], keys.clone(), at + TRAP_BLOCK_SECS).await.unwrap(), None, "runs out");
 
         // A second catch later starts the 30 days over.
-        store.note_trap_catch("trap@example.org", spammer, keys.clone(), at + 86_400).await.unwrap();
+        store.note_trap_catch(traps(), spammer, keys.clone(), net(1), at + 86_400).await.unwrap();
         assert!(store.trap_listed(vec![], keys.clone(), at + TRAP_BLOCK_SECS).await.unwrap().is_some());
         let blocks = store.trap_blocks(at).await.unwrap();
         assert_eq!(blocks.len(), 2);
@@ -231,11 +290,50 @@ mod tests {
             })
             .await
             .unwrap();
-        assert!(!store.note_trap_catch("trap@example.org", vec![friend.clone()], keys.clone(), at).await.unwrap());
+        assert!(!store.note_trap_catch(traps(), vec![friend.clone()], keys.clone(), net(1), at).await.unwrap());
         assert_eq!(store.trap_listed(vec![friend], keys.clone(), at + 60).await.unwrap(), None);
 
-        assert!(store.delete_trap_block("domain", "spam.test").await.unwrap());
-        assert_eq!(store.trap_listed(vec![], vec![key("domain", "spam.test")], at + 60).await.unwrap(), None);
+        assert!(store.delete_trap_block("address", "bulk@spam.test").await.unwrap());
+        assert_eq!(store.trap_listed(vec![], vec![key("address", "bulk@spam.test")], at + 60).await.unwrap(), None);
         assert!(store.delete_trap_block("nonsense", "x").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn links_digests_and_domains_need_catches_from_two_networks() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        let at = 1_000_000;
+        let shared = vec![key("link", "shop.example.com"), key("digest", "abc"), key("domain", "shop.example.com")];
+        // One message to two traps, then a second one from the same network: still one source.
+        let two = vec!["trap@example.org".to_owned(), "trap2@example.org".to_owned()];
+        store.note_trap_catch(two, vec![], shared.clone(), net(1), at).await.unwrap();
+        store.note_trap_catch(traps(), vec![], shared.clone(), net(1), at + 1).await.unwrap();
+        for one in &shared {
+            assert_eq!(store.trap_listed(vec![], vec![one.clone()], at + 60).await.unwrap(), None, "{one:?}");
+        }
+        assert_eq!(store.trap_catches().await.unwrap().len(), 2, "each trap still counts its catch");
+
+        store.note_trap_catch(traps(), vec![], shared.clone(), net(2), at + 2).await.unwrap();
+        for one in &shared {
+            assert!(store.trap_listed(vec![], vec![one.clone()], at + 60).await.unwrap().is_some(), "{one:?}");
+        }
+        // Filler links in front do not push a listed key out of the lookup.
+        let mut filler: Vec<TrapKey> = (0..50).map(|n| key("link", &format!("filler{n}.example.net"))).collect();
+        filler.push(key("digest", "abc"));
+        assert_eq!(store.trap_listed(vec![], filler, at + 60).await.unwrap(), Some(key("digest", "abc")));
+    }
+
+    #[tokio::test]
+    async fn a_network_teaches_the_filter_a_few_times_a_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        let at = 1_000_000;
+        let learned = |at| store.note_trap_catch(traps(), vec![], vec![], net(1), at);
+        for n in 0..LEARN_PER_NETWORK_DAY {
+            assert!(learned(at + n).await.unwrap());
+        }
+        assert!(!learned(at + 10).await.unwrap());
+        assert!(store.note_trap_catch(traps(), vec![], vec![], net(2), at).await.unwrap(), "another network");
+        assert!(learned(at + 86_400).await.unwrap(), "the next day");
     }
 }

@@ -15,7 +15,7 @@ use crate::servercheck::is_private;
 
 /// Providers where a domain stands for millions of people: only the exact address is blocked there,
 /// even when the downloaded freemail list is off.
-const FREEMAIL: [&str; 16] = [
+const FREEMAIL: &[&str] = &[
     "gmail.com",
     "googlemail.com",
     "outlook.com",
@@ -27,11 +27,36 @@ const FREEMAIL: [&str; 16] = [
     "aol.com",
     "gmx.de",
     "gmx.net",
+    "gmx.at",
+    "gmx.ch",
     "web.de",
     "t-online.de",
     "proton.me",
     "protonmail.com",
     "mail.ru",
+    "outlook.de",
+    "hotmail.de",
+    "live.de",
+    "yahoo.de",
+    "ymail.com",
+    "posteo.de",
+    "posteo.net",
+    "mailbox.org",
+    "freenet.de",
+    "arcor.de",
+    "mail.de",
+    "email.de",
+    "online.de",
+    "vodafonemail.de",
+    "tutanota.com",
+    "tutanota.de",
+    "tuta.io",
+    "bluewin.ch",
+    "orange.fr",
+    "laposte.net",
+    "libero.it",
+    "yandex.ru",
+    "zoho.com",
 ];
 
 /// Link domains that turn up in spam and wanted mail alike; blocking one would bury half the inbox.
@@ -82,7 +107,7 @@ fn listed(set: &HashSet<String>, builtin: &[&str], domain: &str) -> bool {
 }
 
 /// What a message is recognised by: the sending network, the sender's domain (its address at a
-/// freemail provider), the link hosts and the text's digest. Never this server's own domains, a
+/// freemail provider), the text's digest and the link hosts. Never this server's own domains, a
 /// brand's own sites, or the network of mail that authenticated: that is a provider's or a mail
 /// service's, shared with everyone else sending through it.
 pub(crate) async fn keys(
@@ -107,15 +132,19 @@ pub(crate) async fn keys(
         if own(domain.to_owned()).await {
             continue;
         }
-        keys.push(if listed(&known.freemail, &FREEMAIL, domain) {
+        keys.push(if listed(&known.freemail, FREEMAIL, domain) {
             TrapKey { kind: "address", value: sender.clone() }
         } else {
             TrapKey { kind: "domain", value: domain.to_owned() }
         });
     }
+    // The digest before the links: a catch keeps 12 keys, and filler links must not push it out.
+    if let Some(digest) = digest(text) {
+        keys.push(TrapKey { kind: "digest", value: digest });
+    }
     for host in link_hosts {
         let host = host.to_lowercase();
-        if listed(&known.freemail, &FREEMAIL, &host)
+        if listed(&known.freemail, FREEMAIL, &host)
             || listed(&known.redirectors, &COMMON_LINKS, &host)
             || phishing::own_brand(&site(&host)).is_some()
             || own(host.clone()).await
@@ -123,9 +152,6 @@ pub(crate) async fn keys(
             continue;
         }
         keys.push(TrapKey { kind: "link", value: host });
-    }
-    if let Some(digest) = digest(text) {
-        keys.push(TrapKey { kind: "digest", value: digest });
     }
     keys.dedup();
     keys
@@ -153,9 +179,10 @@ mod tests {
     #[test]
     fn big_providers_and_common_links_are_recognised_with_subdomains() {
         let empty = HashSet::new();
-        assert!(listed(&empty, &FREEMAIL, "gmail.com"));
+        assert!(listed(&empty, FREEMAIL, "gmail.com"));
+        assert!(listed(&empty, FREEMAIL, "posteo.de"));
         assert!(listed(&empty, &COMMON_LINKS, "docs.google.com"));
         assert!(!listed(&empty, &COMMON_LINKS, "notgoogle.com"));
-        assert!(!listed(&empty, &FREEMAIL, "spam.test"));
+        assert!(!listed(&empty, FREEMAIL, "spam.test"));
     }
 }

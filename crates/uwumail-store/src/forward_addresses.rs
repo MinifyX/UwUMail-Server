@@ -77,6 +77,26 @@ fn split(address: &str) -> Result<(String, String)> {
 }
 
 impl Store {
+    /// Whether `address` (or its base without a `+tag`) is a mailbox, an alias, a forwarding address,
+    /// a group or a masked address of one of our domains. A catch-all does not count: a spam trap
+    /// may sit on a catch-all domain, never on an address somebody gets mail at.
+    pub async fn address_has_owner(&self, address: &str) -> Result<bool> {
+        let Ok((local, domain)) = normalize_address(address) else {
+            return Ok(false);
+        };
+        self.read(move |conn| {
+            let Some(id) = conn
+                .query_row("SELECT id FROM domains WHERE name = ?1", [&domain], |row| row.get::<_, i64>(0))
+                .optional()?
+            else {
+                return Ok(false);
+            };
+            let base = base_local_part(&local);
+            Ok(address_in_use(conn, &local, id)? || (base != local && address_in_use(conn, base, id)?))
+        })
+        .await
+    }
+
     /// The forwarding addresses of one domain, or of all of them.
     pub async fn forward_addresses(&self, domain: Option<String>) -> Result<Vec<ForwardAddress>> {
         self.read(move |conn| {
