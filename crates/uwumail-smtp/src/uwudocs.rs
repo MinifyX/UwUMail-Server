@@ -35,6 +35,7 @@ pub async fn file(
     mut head: IntakeHead,
     bytes: &[u8],
 ) -> Result<(), SendError> {
+    // Must match uwumail-jmap's ids::email / ids::part_blob.
     head.source = Some(match part {
         "mail" => format!("uwumail:e{email_id}"),
         part => format!("uwumail:e{email_id}/p{blob}_{part}"),

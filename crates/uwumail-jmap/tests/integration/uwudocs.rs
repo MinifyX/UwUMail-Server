@@ -115,6 +115,12 @@ async fn connect_and_file_a_mail_and_an_attachment() {
     let (kind, _) =
         error(&server, "UwUDocs/send", json!({ "accountId": account, "emailId": email, "blobId": blob })).await;
     assert_eq!(kind, "alreadyFiled");
+    // The same part spelled `_04` is still the same attachment.
+    let (head, part) = blob.rsplit_once('_').unwrap();
+    let padded = format!("{head}_0{part}");
+    let (kind, _) =
+        error(&server, "UwUDocs/send", json!({ "accountId": account, "emailId": email, "blobId": padded })).await;
+    assert_eq!(kind, "alreadyFiled");
     let again = json!({ "accountId": account, "emailId": email, "blobId": blob, "again": true });
     assert_eq!(call(&server, "UwUDocs/send", again).await.1["sent"], true);
     assert_eq!(docs.received().len(), 3);

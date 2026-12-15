@@ -83,6 +83,7 @@ pub async fn filed(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         .await?
         .into_iter()
         .map(|(email_id, part, blob, at)| {
+            // `part` is a part id as in ids::part_blob / ids::tnef_blob.
             let blob_id = (part != "mail").then(|| format!("p{blob}_{part}"));
             json!({ "emailId": ids::email(email_id), "blobId": blob_id, "filedAt": dates::format(at) })
         })
@@ -126,11 +127,19 @@ pub async fn send(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
             ("mail".to_owned(), head, raw)
         }
         Some(blob_id) => {
-            // Only a part of this very mail: its message blob vouches for the account.
-            let reference = ids::parse_blob(blob_id)
-                .filter(|r| !matches!(r, ids::BlobRef::Whole(_)) && *r.hash() == record.blob)
+            // Only a part of this very mail: its message blob vouches for the account. The part id
+            // comes from the parsed reference, so `_04` and `_4` are one part, as Email/get names it.
+            let (reference, part) = ids::parse_blob(blob_id)
+                .filter(|r| *r.hash() == record.blob)
+                .and_then(|r| {
+                    let part = match &r {
+                        ids::BlobRef::Part(_, n) => n.to_string(),
+                        ids::BlobRef::Tnef(_, index, sub) => uwumail_store::tnef::part_id(*index, *sub),
+                        ids::BlobRef::Whole(_) => return None,
+                    };
+                    Some((r, part))
+                })
                 .ok_or_else(|| MethodError::invalid_arguments("Diesen Anhang hat die Mail nicht."))?;
-            let part = blob_id.split_once('_').map_or_else(String::new, |(_, part)| part.to_owned());
             let found = tokio::task::spawn_blocking(move || {
                 let (bytes, content_type) = email::blob_content(&raw, &reference)?;
                 Some((bytes, content_type, email::part_name(&raw, &reference)))
@@ -149,6 +158,7 @@ pub async fn send(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
             (part, head, bytes)
         }
     };
+    // shortcut: check and filing are not atomic, two clicks at once may file twice; fine while it only duplicates in UwUDocs.
     if !again && store.uwudocs_sent(email_id, &part).await? {
         return Err(MethodError::new("alreadyFiled", "Das liegt schon in UwUDocs."));
     }
