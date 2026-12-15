@@ -30,6 +30,10 @@ pub struct IntakeHead {
     pub content_type: String,
     /// Unix seconds; for a mail when it arrived.
     pub created_at: i64,
+    /// Where it comes from, e.g. `uwumail:<emailId>/<blobId>`. Left out when unset, so UwUDocs
+    /// versions without the field read the head as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 pub fn frame(head: &[u8], body: &[u8]) -> Vec<u8> {
@@ -53,5 +57,13 @@ mod tests {
         assert_eq!(unframe(&f), Some((&b"{}"[..], &b"body"[..])));
         assert_eq!(unframe(&f[..5]), None);
         assert_eq!(unframe(&[0xff; 4]), None);
+    }
+
+    #[test]
+    fn intake_head_without_source_stays_as_before() {
+        let old = r#"{"filename":"a.pdf","content_type":"application/pdf","created_at":1}"#;
+        let head: IntakeHead = serde_json::from_str(old).unwrap();
+        assert_eq!(head.source, None);
+        assert_eq!(serde_json::to_string(&head).unwrap(), old);
     }
 }
