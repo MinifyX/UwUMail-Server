@@ -522,7 +522,9 @@ it does not run out sooner.
 Admins see the check over all scopes, people's lists included. Under *Mein
 Konto* a person sees hints for their own entries only, and of a server or
 domain entry just its value and whose list it is on. A person's domain here is
-the domain of their login. The same check is offered over JMAP
+the domain of their login. Since mail to an alias on another domain passes
+that domain's lists instead, only the server's blocks make a person's entry
+superfluous. The same check is offered over JMAP
 ([jmap-senders.md](jmap-senders.md), [jmap-spam-admin.md](jmap-spam-admin.md)).
 
 ## Word lists

@@ -509,7 +509,8 @@ impl<'a> Checker<'a> {
         match (scope, &rule.scope) {
             (ListScope::Account(_), RuleScope::Account { name, .. }) => {
                 // shortcut: a person's domain is the one of their login; mail to an alias on another
-                // domain meets that domain's lists instead.
+                // domain meets that domain's lists instead, so only the server makes a person's rule
+                // superfluous, while their domain's blocks are still named as overriding their allows.
                 let domain = name.rsplit_once('@').and_then(|(_, domain)| self.domains.get(domain));
                 domain.copied().into_iter().chain([ListScope::Server]).collect()
             }
@@ -561,8 +562,12 @@ impl<'a> Checker<'a> {
         }
         let above = self.above(entry.scope, entry.rule);
         // A block inside a server or domain block, which refuses first, unless an allow up there ranks higher.
+        // A person's mail can come in at an alias on another domain, past their login domain's lists:
+        // only the server's blocks refuse all of it.
+        let refuses_all =
+            |scope: &&ListScope| !matches!(entry.scope, ListScope::Account(_)) || **scope == ListScope::Server;
         if entry.block {
-            for scope in &above {
+            for scope in above.iter().filter(refuses_all) {
                 let wider = self.near(*scope, index).into_iter().map(|other| &self.entries[other]).find(|other| {
                     other.block
                         && contains(&other.shape, &entry.shape)
@@ -918,17 +923,16 @@ mod tests {
             hits: 0,
             last_hit_at: None,
         };
-        let decisions = |rules: &[Rule]| -> Vec<u8> {
+        // Mail to Leni's login domain, or to an alias on another domain that her domain's lists miss.
+        let decisions = |rules: &[Rule], domain: &str| -> Vec<u8> {
             let entries: Vec<_> = rules.iter().map(entry).collect();
             senders
                 .iter()
-                .map(|(sender, hosts)| {
-                    match Lists::of(entries.clone(), hosts.clone()).decide(sender, LENI, "example.org") {
-                        Decision::None => 0,
-                        Decision::Allow(_) => 1,
-                        Decision::Junk(_) => 2,
-                        Decision::Reject(_) => 3,
-                    }
+                .map(|(sender, hosts)| match Lists::of(entries.clone(), hosts.clone()).decide(sender, LENI, domain) {
+                    Decision::None => 0,
+                    Decision::Allow(_) => 1,
+                    Decision::Junk(_) => 2,
+                    Decision::Reject(_) => 3,
                 })
                 .collect()
         };
@@ -954,7 +958,7 @@ mod tests {
                     rules.push(rule);
                 }
             }
-            let before = decisions(&rules);
+            let (before, alias_before) = (decisions(&rules, "example.org"), decisions(&rules, "example.net"));
             let found = findings(&rules, 0);
             for finding in &found {
                 let only = finding.removable() || finding.full == Some(true);
@@ -963,14 +967,18 @@ mod tests {
                 }
                 checked += 1;
                 let without: Vec<Rule> = rules.iter().filter(|rule| rule.id != finding.id).cloned().collect();
-                assert_eq!(decisions(&without), before, "{finding:?} in {rules:#?}");
+                assert_eq!(decisions(&without, "example.org"), before, "{finding:?} in {rules:#?}");
+                if finding.removable() {
+                    assert_eq!(decisions(&without, "example.net"), alias_before, "alias: {finding:?} in {rules:#?}");
+                }
             }
             let cleaned: Vec<Rule> = rules
                 .iter()
                 .filter(|rule| !found.iter().any(|finding| finding.removable() && finding.id == rule.id))
                 .cloned()
                 .collect();
-            assert_eq!(decisions(&cleaned), before, "cleaning up {rules:#?}");
+            assert_eq!(decisions(&cleaned, "example.org"), before, "cleaning up {rules:#?}");
+            assert_eq!(decisions(&cleaned, "example.net"), alias_before, "cleaning up for an alias {rules:#?}");
         }
         assert!(checked > 100, "the random lists found too little to say much: {checked}");
     }

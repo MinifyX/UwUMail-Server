@@ -296,14 +296,14 @@ impl Web {
         self.inner.assist.get()
     }
 
-    /// Lets the portal manage AI assistants over MCP: ending sessions and undoing through `mcp`,
-    /// deciding approvals through `jmap`. Only the first call counts.
     /// How admins read and change the spam filter settings over JMAP: through the page's own checks
     /// and change log (`Jmap::with_spam_settings`).
     pub fn jmap_spam_settings(&self) -> std::sync::Arc<dyn uwumail_jmap::SpamSettingsAccess> {
         std::sync::Arc::new(routes::settings::JmapSpamSettings(self.clone()))
     }
 
+    /// Lets the portal manage AI assistants over MCP: ending sessions and undoing through `mcp`,
+    /// deciding approvals through `jmap`. Only the first call counts.
     pub fn set_mcp(&self, mcp: uwumail_mcp::Mcp, jmap: uwumail_jmap::Jmap) {
         let _ = self.inner.mcp.set((mcp, jmap));
     }
