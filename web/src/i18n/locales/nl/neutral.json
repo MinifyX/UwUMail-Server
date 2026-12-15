@@ -244,7 +244,9 @@
       "confirmText": "Alle opgeslagen pakketten worden verwijderd. Zet je het weer aan, dan worden alleen nieuwe mails en die van de laatste dagen gelezen.",
       "confirmOff": "Uitzetten en verwijderen",
       "lookupLabel": "Navragen bij de vervoerder",
-      "lookupDescription": "Vraagt de status bij de vervoerder op met alleen het trackingnummer. Links uit mail worden nooit geopend."
+      "lookupDescription": "Vraagt de status bij de vervoerder op met alleen het trackingnummer. Links uit mail worden nooit geopend.",
+      "archiveLabel": "Verzendmails archiveren",
+      "archiveDescription": "Verzendmails staan niet in de inbox maar bij het pakket. 30 dagen na bezorging blijven ze in het archief onder „Pakete”. Uit: dan gaan ze naar de prullenbak. Facturen blijven altijd."
     }
   },
   "admin": {

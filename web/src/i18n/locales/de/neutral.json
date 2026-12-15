@@ -244,7 +244,9 @@
       "confirmText": "Alle gespeicherten Pakete werden gelöscht. Wenn du es wieder einschaltest, werden nur neue Mails und die der letzten Tage gelesen.",
       "confirmOff": "Ausschalten und löschen",
       "lookupLabel": "Beim Paketdienst nachfragen",
-      "lookupDescription": "Fragt den Paketdienst nur mit der Sendungsnummer nach dem Stand. Links aus Mails werden nie geöffnet."
+      "lookupDescription": "Fragt den Paketdienst nur mit der Sendungsnummer nach dem Stand. Links aus Mails werden nie geöffnet.",
+      "archiveLabel": "Versand-Mails archivieren",
+      "archiveDescription": "Versand-Mails stehen nicht im Posteingang, sondern beim Paket. Ist es zugestellt, bleiben sie nach 30 Tagen im Archiv unter „Pakete“. Aus: Sie kommen dann in den Papierkorb. Rechnungen bleiben immer."
     }
   },
   "admin": {

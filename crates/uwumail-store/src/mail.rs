@@ -21,6 +21,9 @@ pub enum MailboxRole {
     /// Mail of the person's newsletter sources (docs/news.md). Made when first needed, never by
     /// default; IMAP shows it as a plain folder.
     Newsletter,
+    /// Mail that only tells where a parcel is, out of the Inbox and shown with its shipment
+    /// (docs/jmap-shipments.md, "Tracking mail"). Made inside the Archive when first needed.
+    Shipments,
 }
 
 impl MailboxRole {
@@ -43,15 +46,19 @@ impl MailboxRole {
             MailboxRole::Junk => "junk",
             MailboxRole::Trash => "trash",
             MailboxRole::Newsletter => "newsletter",
+            MailboxRole::Shipments => "shipments",
         }
     }
 
     pub fn parse(value: &str) -> Option<MailboxRole> {
-        MailboxRole::ALL.into_iter().chain([MailboxRole::Newsletter]).find(|role| role.as_str() == value)
+        MailboxRole::ALL
+            .into_iter()
+            .chain([MailboxRole::Newsletter, MailboxRole::Shipments])
+            .find(|role| role.as_str() == value)
     }
 
     /// Name used when the mailbox is created. Clients localize by role.
-    fn default_name(self) -> &'static str {
+    pub(crate) fn default_name(self) -> &'static str {
         match self {
             MailboxRole::Inbox => "Inbox",
             MailboxRole::Drafts => "Drafts",
@@ -60,6 +67,7 @@ impl MailboxRole {
             MailboxRole::Junk => "Junk",
             MailboxRole::Trash => "Trash",
             MailboxRole::Newsletter => "Newsletter",
+            MailboxRole::Shipments => "Pakete",
         }
     }
 }

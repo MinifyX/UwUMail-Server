@@ -46,18 +46,21 @@ async fn a_shipping_mail_is_followed_unless_switched_off() {
     }
 
     hand_in(&a, &dhl_mail("00340434161234567890")).await;
-    let inbox = a.wait_for_inbox("mini@a.test", 1).await;
+    let inbox = a.wait_for_mail("mini@a.test", 1).await;
     let shipments = store.shipments(mini, None).await.unwrap();
     assert_eq!(shipments.len(), 1);
     assert_eq!(shipments[0].number.as_deref(), Some("00340434161234567890"));
     assert_eq!(shipments[0].email_ids(), [inbox[0].id]);
+    assert!(a.inbox("mini@a.test").await.is_empty(), "tracking mail leaves the Inbox");
+    assert_eq!(a.mailbox("mini@a.test", MailboxRole::Shipments).await.len(), 1);
 
     let off = serde_json::json!({ "shipments": "off" }).as_object().unwrap().clone();
     store.update_preferences(mini, off).await.unwrap();
     assert!(store.shipments(mini, None).await.unwrap().is_empty());
     hand_in(&a, &dhl_mail("00340434161234567891")).await;
-    a.wait_for_inbox("mini@a.test", 2).await;
+    a.wait_for_mail("mini@a.test", 2).await;
     assert!(store.shipments(mini, None).await.unwrap().is_empty(), "nothing is kept while off");
+    assert_eq!(a.inbox("mini@a.test").await.len(), 1, "and its mail stays in the Inbox");
 }
 
 /// A shop mail from `tests/fixtures/shipments`, with CRLF line ends and dot-stuffed for DATA.
@@ -90,11 +93,11 @@ async fn a_shops_order_and_its_parcel_are_one_shipment() {
     }
 
     hand_in_from(&a, "store+1@g.shopifyemail.com", &fixture("shopify-abandoned-cart")).await;
-    a.wait_for_inbox("mini@a.test", 1).await;
+    a.wait_for_mail("mini@a.test", 1).await;
     assert!(store.shipments(mini, None).await.unwrap().is_empty(), "a cart reminder is no order");
 
     hand_in_from(&a, "store+1@t.shopifyemail.com", &fixture("shopify-order-confirmed")).await;
-    a.wait_for_inbox("mini@a.test", 2).await;
+    a.wait_for_mail("mini@a.test", 2).await;
     let shipments = store.shipments(mini, None).await.unwrap();
     assert_eq!(shipments.len(), 1, "{shipments:?}");
     assert_eq!(shipments[0].status, ShipmentStatus::Ordered);
@@ -102,7 +105,7 @@ async fn a_shops_order_and_its_parcel_are_one_shipment() {
     assert_eq!(shipments[0].number, None);
 
     hand_in_from(&a, "no-reply@sendcloud.com", &fixture("sendcloud-ready-for-shipment")).await;
-    a.wait_for_inbox("mini@a.test", 3).await;
+    a.wait_for_mail("mini@a.test", 3).await;
     let shipments = store.shipments(mini, None).await.unwrap();
     assert_eq!(shipments.len(), 1, "{shipments:?}");
     let parcel = &shipments[0];
@@ -148,7 +151,7 @@ async fn a_fake_shipping_mail_is_junk_and_no_shipment() {
     assert!(reply.starts_with("451"), "{reply}");
     let reply = crate::flow::relay_message_from_outside(&a, doubted).await;
     assert!(reply.starts_with("250"), "{reply}");
-    a.wait_for_inbox("mini@a.test", 1).await;
+    a.wait_for_mail("mini@a.test", 1).await;
     assert!(store.shipments(mini, None).await.unwrap().is_empty());
 }
 
@@ -200,7 +203,7 @@ async fn parcels_are_asked_of_their_carrier_on_a_schedule_until_they_arrive() {
         a.smtp.dns_cache().pin_no_txt(name);
     }
     hand_in(&a, &dhl_mail("00340434169999000001")).await;
-    a.wait_for_inbox("mini@a.test", 1).await;
+    a.wait_for_mail("mini@a.test", 1).await;
     let id = store.shipments(mini, None).await.unwrap()[0].id;
     let fake = with_carriers(&a);
     let parcels = a.smtp.parcels();
@@ -254,7 +257,7 @@ async fn a_refresh_waits_five_minutes_and_says_what_the_carrier_said() {
         a.smtp.dns_cache().pin_no_txt(name);
     }
     hand_in(&a, &dhl_mail("00340434169999000002")).await;
-    a.wait_for_inbox("mini@a.test", 1).await;
+    a.wait_for_mail("mini@a.test", 1).await;
     let id = store.shipments(mini, None).await.unwrap()[0].id;
     let parcels = a.smtp.parcels();
     // Without a key, nobody is asked about DHL parcels.
@@ -315,7 +318,7 @@ async fn a_doubtful_mail_about_an_unknown_parcel_goes_to_junk() {
     assert!(reply.starts_with("451"), "{reply}");
     let reply = relay_message_from_outside(&b, &fake_dhl("00340434169999000004")).await;
     assert!(reply.starts_with("250"), "{reply}");
-    b.wait_for_inbox("mini@a.test", 1).await;
+    b.wait_for_mail("mini@a.test", 1).await;
     while known.asked() < 1 {
         assert!(started.elapsed() < Duration::from_secs(20), "DHL was never asked");
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -358,11 +361,11 @@ async fn a_receipt_is_noted_at_delivery_and_joins_its_order() {
     }
 
     hand_in_from(&a, "service@unsigned.example", &paypal_receipt("service@unsigned.example", "136154FZ")).await;
-    a.wait_for_inbox("mini@a.test", 1).await;
+    a.wait_for_mail("mini@a.test", 1).await;
     assert!(store.receipts(mini, None).await.unwrap().is_empty(), "nothing vouches for the sender");
 
     hand_in_from(&a, "service@paypal.example", &paypal_receipt("service@paypal.example", "136154FZ")).await;
-    let inbox = a.wait_for_inbox("mini@a.test", 2).await;
+    let inbox = a.wait_for_mail("mini@a.test", 2).await;
     let receipts = store.receipts(mini, None).await.unwrap();
     assert_eq!(receipts.len(), 1, "{receipts:?}");
     assert_eq!((receipts[0].amount_minor, receipts[0].provider.as_deref()), (2600, Some("paypal")));
@@ -371,7 +374,7 @@ async fn a_receipt_is_noted_at_delivery_and_joins_its_order() {
     assert_eq!(receipts[0].shipment_id, None);
 
     hand_in_from(&a, "store+1@t.shopifyemail.com", &fixture("shopify-order-confirmed")).await;
-    a.wait_for_inbox("mini@a.test", 3).await;
+    a.wait_for_mail("mini@a.test", 3).await;
     let shipments = store.shipments(mini, None).await.unwrap();
     assert_eq!(shipments.len(), 1);
     let receipts = store.receipts(mini, None).await.unwrap();

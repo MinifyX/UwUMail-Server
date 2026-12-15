@@ -332,6 +332,10 @@ async fn whoever_may_read_the_mailbox_sees_its_shipments() {
     let inbox = mailboxes.iter().find(|m| m.role == Some(MailboxRole::Inbox)).unwrap().id;
     let archive = mailboxes.iter().find(|m| m.role == Some(MailboxRole::Archive)).unwrap().id;
 
+    // Shared first: tracking mail in a shared Inbox stays there for whoever shares it.
+    let share_read = json!([["Mailbox/set", { "accountId": account, "update": {
+        format!("m{inbox}"): { format!("shareWith/{nyu}"): "read" } } }, "0"]]);
+    server.api_using(MINI, &MAIL, share_read).await;
     // One parcel from a mail in the inbox, one from a mail moved to the archive.
     let first = deliver(&server, SHIPPED).await;
     let private = SHIPPED.replace("00340434161234567890", "JJD000390007777777777").replace("shipped-1", "shipped-2");

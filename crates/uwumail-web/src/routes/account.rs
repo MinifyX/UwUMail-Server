@@ -53,6 +53,7 @@ const PREFERENCES: &[(&str, &[&str])] = &[
     // Parcels found in mail (docs/jmap-shipments.md); off deletes the ones found.
     ("shipments", &["on", "off"]),
     ("shipmentLookup", &["on", "off"]),
+    ("shipmentArchive", &["on", "off"]),
     // Days News keeps an item nobody starred (docs/news.md); the server applies it.
     ("newsRetentionDays", &["7", "14", "30", "60", "90", "180", "365"]),
     // Admins only: the calm view with just the traffic light, or everything (docs/admin-alerts.md).

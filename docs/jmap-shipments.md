@@ -144,6 +144,22 @@ seen only by the owner.
   shipments.
 - What a person deleted stays away, see `destroy` below.
 
+### Tracking mail
+
+A mail in the Inbox that makes or moves a shipment leaves the Inbox for the
+mailbox with role `shipments` ("Pakete" inside the Archive, made when first
+needed; IMAP shows it as a plain folder). Apps show it with its shipment
+(`emailId` of the events). A mail with a receipt (docs/jmap-receipts.md) stays
+where it is, and so does a mail the person already filed elsewhere.
+
+- When the shipment goes (see the 30 and 60 days above) and the preference
+  `shipmentArchive` is `"off"`, its tracking mails without a receipt go to the
+  Trash. `"on"`, the default, keeps them in the Archive.
+- Tracking mail in a shared Inbox stays there, so whoever shares it keeps
+  seeing the parcel.
+- `destroy` ("no parcel") puts the shipment's tracking mails back into the
+  Inbox.
+
 ### Where an entry comes from
 
 Each event says in `source` who told of it, and `emailId` names the mail for

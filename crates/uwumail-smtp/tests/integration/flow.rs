@@ -141,6 +141,26 @@ impl TestServer {
         }
     }
 
+    /// [`TestServer::wait_for_inbox`] counting the tracking mailbox too, where shipping mail goes.
+    pub(crate) async fn wait_for_mail(&self, login: &str, count: usize) -> Vec<EmailSummary> {
+        let started = Instant::now();
+        loop {
+            let store = self.smtp.store();
+            let account = store.account(login).await.unwrap().unwrap();
+            let mut emails = Vec::new();
+            for mailbox in store.mailboxes(account.id).await.unwrap() {
+                if matches!(mailbox.role, Some(MailboxRole::Inbox | MailboxRole::Shipments)) {
+                    emails.extend(store.emails_in_mailbox(mailbox.id, 50).await.unwrap());
+                }
+            }
+            if emails.len() >= count {
+                return emails;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "{login} has {} of {count} emails", emails.len());
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     /// How often `stat` was counted for the statistics since the server started.
     fn counted(&self, stat: Stat) -> u64 {
         self.smtp.store().stats().since_start().into_iter().find(|(counted, _)| *counted == stat).unwrap().1
