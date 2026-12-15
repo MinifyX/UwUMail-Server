@@ -3,6 +3,14 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- UwUDocs: what went to UwUDocs is remembered for clients. `UwUDocs/filed {emailIds?}` lists it
+  (`{emailId, blobId, filedAt}`), `UwUDocs/send` refuses something filed already with
+  `alreadyFiled` unless `again: true`, and `UwUDocs/get` also gives UwUDocs' public `serverKey` so
+  the apps can reach UwUDocs themselves. Each file now tells UwUDocs where it comes from
+  (`source`, `uwumail:<emailId>/<blobId>`; older UwUDocs ignore it) (docs/jmap-uwudocs.md).
+
 ## 0.58.0
 
 - Tracking pixels: the webmail and the apps no longer fetch tracking pixels in mail (tiny or hidden

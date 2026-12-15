@@ -3,7 +3,7 @@
 
 use rusqlite::{OptionalExtension, params};
 
-use crate::{Result, Store, now};
+use crate::{BlobHash, Result, Store, now};
 
 /// The connection, with the intake token opened.
 #[derive(Clone)]
@@ -114,6 +114,28 @@ impl Store {
                 params![email_id, part],
                 |row| row.get(0),
             )?)
+        })
+        .await
+    }
+
+    /// What of the account's mails went to UwUDocs, all or of the given mails: mail id, part (`mail`
+    /// for all of it), the mail's message blob and when.
+    pub async fn uwudocs_filed(
+        &self,
+        account_id: i64,
+        email_ids: Option<Vec<i64>>,
+    ) -> Result<Vec<(i64, String, BlobHash, i64)>> {
+        let ids = email_ids.map(|ids| serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into()));
+        self.read(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT s.email_id, s.part, e.blob_hash, s.sent_at FROM uwudocs_sent s JOIN emails e ON e.id = s.email_id
+                 WHERE e.account_id = ?1 AND (?2 IS NULL OR s.email_id IN (SELECT value FROM json_each(?2)))
+                 ORDER BY s.email_id, s.part",
+            )?;
+            let rows = stmt.query_map(params![account_id, ids], |row| {
+                Ok((row.get(0)?, row.get(1)?, BlobHash(row.get(2)?), row.get(3)?))
+            })?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
         .await
     }

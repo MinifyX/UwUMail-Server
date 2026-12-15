@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 pub use uwudocs_link::{IntakeHead, SendError};
-use uwumail_store::{Store, UwuDocsLink};
+use uwumail_store::{BlobHash, Store, UwuDocsLink};
 
 /// Waits before the tries of filing a receipt by itself.
 const RETRIES: [Duration; 3] = [Duration::ZERO, Duration::from_secs(60), Duration::from_secs(600)];
@@ -22,16 +22,23 @@ pub fn mail_filename(subject: &str) -> String {
 }
 
 /// Sends one file over the connection and notes how it went (`part` is `mail` or the
-/// attachment's part).
+/// attachment's part, `blob` the mail's message blob). The head gets the source as JMAP ids:
+/// `uwumail:<emailId>` or `uwumail:<emailId>/<blobId>`.
+#[allow(clippy::too_many_arguments)]
 pub async fn file(
     store: &Store,
     account_id: i64,
     link: &UwuDocsLink,
     email_id: i64,
+    blob: &BlobHash,
     part: &str,
-    head: IntakeHead,
+    mut head: IntakeHead,
     bytes: &[u8],
 ) -> Result<(), SendError> {
+    head.source = Some(match part {
+        "mail" => format!("uwumail:e{email_id}"),
+        part => format!("uwumail:e{email_id}/p{blob}_{part}"),
+    });
     let keys = (uwudocs_link::key_from_hex(&link.server_key), uwudocs_link::key_from_hex(&link.intake_key));
     let result = match keys {
         (Some(server_key), Some(intake_key)) => {
@@ -78,12 +85,14 @@ pub async fn file_receipt_now(
     if !link.auto_receipts {
         return Ok(());
     }
+    let Some(record) = store.emails_by_ids(account_id, vec![email_id]).await?.pop() else { return Ok(()) };
     let documents = store.receipt_documents_of_email(email_id).await?;
     let files = if documents.is_empty() {
         let head = IntakeHead {
             filename: mail_filename(subject),
             content_type: "message/rfc822".into(),
             created_at: received_at,
+            source: None,
         };
         vec![("mail".to_owned(), head, message)]
     } else {
@@ -94,7 +103,12 @@ pub async fn file_receipt_now(
                 .filter_map(|(part, name)| {
                     let bytes = parsed.parts.get(usize::try_from(part).ok()?)?.contents().to_vec();
                     let filename = name.unwrap_or_else(|| "Beleg.pdf".into());
-                    let head = IntakeHead { filename, content_type: "application/pdf".into(), created_at: received_at };
+                    let head = IntakeHead {
+                        filename,
+                        content_type: "application/pdf".into(),
+                        created_at: received_at,
+                        source: None,
+                    };
                     Some((part.to_string(), head, bytes))
                 })
                 .collect()
@@ -108,7 +122,7 @@ pub async fn file_receipt_now(
         }
         for wait in RETRIES {
             tokio::time::sleep(wait).await;
-            match file(store, account_id, &link, email_id, &part, head.clone(), &bytes).await {
+            match file(store, account_id, &link, email_id, &record.blob, &part, head.clone(), &bytes).await {
                 Err(err) if err.is_temporary() => continue,
                 _ => break,
             }
