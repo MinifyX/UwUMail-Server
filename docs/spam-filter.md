@@ -514,7 +514,7 @@ it does not run out sooner.
   shows only those.
 - Saving a new or changed entry checks it first. A superfluous, ineffective or
   duplicate one gets a warning and has to be saved again (*Trotzdem speichern*);
-  an overlap is only shown.
+  an overlap is saved without a warning and shows up in *Regeln*.
 - *Aufräumen* lists every superfluous and duplicate entry and deletes them
   after a confirmation. *Rückgängig* in the message afterwards adds them again,
   but as new entries: their hit counts and dates start over.
