@@ -3,6 +3,11 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.57.1
+
+- Webmail 0.52.0: receipts on desktop in three columns: sum tiles, filters, the receipts by month
+  and the chosen one with its amount, data, source and PDF preview.
+
 ## 0.57.0
 
 - UwUDocs: an account can be connected to its own UwUDocs with the pairing code UwUDocs shows
