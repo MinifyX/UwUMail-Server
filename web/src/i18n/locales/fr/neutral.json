@@ -3837,6 +3837,8 @@
       "quickHint": "Adresse, domaine, adresse IP, nom d'hôte, motif avec * ou un mot",
       "quickWord": "Comme mot avec des points",
       "busiestTitle": "Règles les plus déclenchées",
+      "busiestAll": "Toutes",
+      "busiestFilter": "Quelles règles",
       "busiestEmpty": "Aucune règle n'a encore rien décidé. Les déclenchements sont comptés à partir de maintenant.",
       "howItWorks": "Ordre : un blocage pour le serveur ou le domaine passe toujours en premier ; puis la liste propre de la personne décide, puis celle du domaine, puis celle du serveur. Les mots ajoutent des points au score."
     },
