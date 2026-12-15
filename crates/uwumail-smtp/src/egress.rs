@@ -1811,6 +1811,17 @@ pub(crate) mod tests {
         assert!(!serde_json::to_string(&config).unwrap().contains("spamnet"));
     }
 
+    #[test]
+    fn enforcing_trackers_blocks_them_whatever_the_default_and_bad_patterns_are_refused() {
+        let egress = Egress::direct();
+        egress
+            .reconfigure(&EgressConfig { trackers: false, trackers_enforce: true, ..EgressConfig::default() })
+            .unwrap();
+        assert_eq!(*egress.trackers(), TrackerPolicy { block: true, enforced: true, extra: Vec::new() });
+        let bad = EgressConfig { trackers_extra: vec!["*".into()], ..EgressConfig::default() };
+        assert_eq!(Egress::check(&bad).unwrap_err(), "egress.trackers_extra: * is not a host or host/path");
+    }
+
     #[tokio::test]
     async fn each_kind_of_request_takes_the_proxy_only_when_told() {
         let (server, _) = pictures().await;
