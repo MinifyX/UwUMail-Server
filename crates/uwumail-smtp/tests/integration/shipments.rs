@@ -298,11 +298,18 @@ async fn a_doubtful_mail_about_an_unknown_parcel_goes_to_junk() {
         assert!(started.elapsed() < Duration::from_secs(20), "the mail never went to Junk, asked {}", fake.asked());
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let log = a.smtp.store().spam_log(uwumail_store::SpamLogFilter { limit: 10, ..Default::default() }).await.unwrap();
-    let entry = log
-        .iter()
-        .find(|entry| entry.hits.iter().any(|hit| hit.rule == "PARCEL_NUMBER_UNKNOWN"))
-        .unwrap_or_else(|| panic!("{log:#?} asked {}", fake.asked()));
+    // The move and its log entry are written one after the other: wait for the entry too.
+    let entry = loop {
+        let log =
+            a.smtp.store().spam_log(uwumail_store::SpamLogFilter { limit: 10, ..Default::default() }).await.unwrap();
+        if let Some(entry) =
+            log.iter().find(|entry| entry.hits.iter().any(|hit| hit.rule == "PARCEL_NUMBER_UNKNOWN")).cloned()
+        {
+            break entry;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "{log:#?} asked {}", fake.asked());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
     assert_eq!(entry.action, "junk");
     assert_eq!(entry.recipients[0].address, "mini@a.test");
 

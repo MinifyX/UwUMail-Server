@@ -68,6 +68,11 @@ impl Default for ClientInfo {
     }
 }
 
+/// Whether a credential in the form of [`Login::credential`] is a full login, not an app password.
+pub fn is_full_login(credential: &str) -> bool {
+    !credential.starts_with("app:")
+}
+
 /// Who logged in, and with what.
 #[derive(Debug, Clone)]
 pub struct Login {
@@ -82,6 +87,11 @@ pub struct Login {
 }
 
 impl Login {
+    /// Whether this is a full login (account password, webmail session, OAuth sign-in in the
+    /// browser) rather than an app password, which is kept on devices and may leak.
+    pub fn is_full(&self) -> bool {
+        is_full_login(&self.credential)
+    }
     fn password(account: Account) -> Login {
         Login { account, credential: uwumail_store::PUSH_CREDENTIAL_PASSWORD.to_owned(), scopes: ALL_SCOPES.to_vec() }
     }

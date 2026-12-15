@@ -10,7 +10,8 @@ see [spam-filter.md](spam-filter.md) for what the rules do and
 ## Capability
 
 `urn:uwumail:jmap:spamadmin` is in the session only for an account with the
-admin role: in `capabilities` (an empty object), in `primaryAccounts` and in
+admin role that logged in fully (account password, webmail session or an OAuth
+sign-in), never with an app password: in `capabilities` (an empty object), in `primaryAccounts` and in
 the account's `accountCapabilities`:
 
 ```json
@@ -25,8 +26,9 @@ the account's `accountCapabilities`:
 A client shows its spam filter pages only when the capability is there. Every
 method below answers `forbidden` for anyone who is not an admin, and for an
 admin calling it on someone else's (shared) account; it is checked on every
-call, not only in the session. Any credential of the admin can call it,
-including app passwords.
+call, not only in the session. App passwords get `forbidden` too: they are kept
+on devices and may leak, and the server's spam filter is not theirs to change.
+An admin's own sender list (`SenderList`) works with any credential.
 
 ## SpamRule
 

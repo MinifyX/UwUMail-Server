@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use uwumail_jmap::SpamSettingsAccess;
 use uwumail_store::{NewAccount, Role};
 
-use crate::common::{PASSWORD, args, server_with};
+use crate::common::{PASSWORD, args, basic, server_with};
 
 const SENDERS: &str = "urn:uwumail:jmap:senders";
 const SPAMADMIN: &str = "urn:uwumail:jmap:spamadmin";
@@ -179,4 +179,54 @@ async fn admins_look_after_the_spam_filter_and_people_check_their_own_list() {
     let set = args(&responses, 0, "SpamRule/set");
     assert_eq!(set["destroyed"].as_array().unwrap().len(), 1);
     assert_eq!(set["notDestroyed"]["l999999"]["type"], "notFound");
+}
+
+/// An admin's app password lives on a device and may leak: it never changes the server's spam filter.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_admins_app_password_does_not_reach_the_server_spam_filter() {
+    let server = server_with(|jmap| jmap.with_spam_settings(Arc::new(FakeSettings::default()))).await;
+    server
+        .store
+        .create_account(NewAccount {
+            address: "chef@example.org".into(),
+            display_name: "Chef".into(),
+            password: Some(PASSWORD.into()),
+            role: Role::Admin,
+            quota_bytes: 0,
+            protocols: None,
+        })
+        .await
+        .unwrap();
+    let chef = server.account_id("chef@example.org").await;
+    let app = server
+        .store
+        .create_app_password(
+            server.id("chef@example.org").await,
+            uwumail_store::NewAppPassword {
+                name: "Telefon".into(),
+                scopes: vec![uwumail_store::AppScope::Mail],
+                expires_at: None,
+            },
+        )
+        .await
+        .unwrap();
+    let (_, response) = server
+        .api_as(
+            &basic("chef@example.org", &app.secret),
+            &["urn:ietf:params:jmap:core", SPAMADMIN],
+            json!([
+                ["SpamRule/query", { "accountId": chef }, "0"],
+                ["SpamSettings/get", { "accountId": chef }, "1"],
+            ]),
+        )
+        .await;
+    let responses = response["methodResponses"].as_array().unwrap();
+    for (index, response) in responses.iter().enumerate() {
+        assert_eq!(response[0], "error", "{index}: {response}");
+        assert_eq!(response[1]["type"], "forbidden", "{index}: {response}");
+    }
+
+    // The full login still may.
+    let session = server.session_of("chef@example.org").await;
+    assert!(session["capabilities"].get(SPAMADMIN).is_some());
 }
