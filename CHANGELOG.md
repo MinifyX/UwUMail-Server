@@ -3,6 +3,13 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.55.0
+
+- Sender logos: mail a sending service such as Sendcloud sent shows its shop's website icon, found
+  through the Reply-To, a link to the shop's domain the sender's name carries, or another mail of
+  the same parcel; never the service's own logo (docs/sender-logos.md). Webmail 0.49.0: a parcel
+  instead of the blob when no shop is found.
+
 ## 0.54.0
 
 - Parcels: tracking mail leaves the Inbox. A mail that makes or moves a shipment goes to the new
