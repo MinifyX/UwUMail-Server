@@ -68,9 +68,10 @@ impl Default for ClientInfo {
     }
 }
 
-/// Whether a credential in the form of [`Login::credential`] is a full login, not an app password.
+/// Whether a credential in the form of [`Login::credential`] is a full login, not an app password
+/// or an AI assistant's connection (`mcp:`).
 pub fn is_full_login(credential: &str) -> bool {
-    !credential.starts_with("app:")
+    !credential.starts_with("app:") && !credential.starts_with("mcp:")
 }
 
 /// Who logged in, and with what.
@@ -493,8 +494,14 @@ impl Authenticator {
 
 #[cfg(test)]
 mod tests {
-    use super::{constant_time_eq, session_cookie};
+    use super::{constant_time_eq, is_full_login, session_cookie};
     use axum::http::{HeaderMap, HeaderValue, header};
+
+    #[test]
+    fn app_passwords_and_assistants_are_no_full_login() {
+        assert!(is_full_login("session:abc") && is_full_login("oauth:3") && is_full_login("password"));
+        assert!(!is_full_login("app:3") && !is_full_login("mcp:3"));
+    }
 
     #[test]
     fn reads_the_cookie_the_transport_allows() {
