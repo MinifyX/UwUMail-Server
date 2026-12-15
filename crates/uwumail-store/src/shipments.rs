@@ -322,12 +322,10 @@ fn tracking_mails(conn: &Connection, id: i64) -> Result<Vec<i64>> {
     Ok(stmt.query_map([id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Moves a shipment's tracking mails out of the tracking mailbox into the one with `to`. Returns
-/// the modseq it used, if it moved any.
-fn move_tracking_mails(tx: &Transaction<'_>, account_id: i64, id: i64, to: MailboxRole) -> Result<Option<i64>> {
-    let (Some(from), Some(to)) =
-        (role_mailbox(tx, account_id, MailboxRole::Shipments)?, role_mailbox(tx, account_id, to)?)
-    else {
+/// Moves a shipment's tracking mails out of the tracking mailbox into `to`. Returns the modseq it
+/// used, if it moved any.
+fn move_tracking_mails(tx: &Transaction<'_>, account_id: i64, id: i64, to: Option<i64>) -> Result<Option<i64>> {
+    let (Some(from), Some(to)) = (role_mailbox(tx, account_id, MailboxRole::Shipments)?, to) else {
         return Ok(None);
     };
     let mut batch = Batch { by_hand: false, by_server: true, ..Batch::new(account_id) };
@@ -336,6 +334,25 @@ fn move_tracking_mails(tx: &Transaction<'_>, account_id: i64, id: i64, to: Mailb
         update_one(tx, &mut batch, &EmailUpdate { id: email, mailboxes, ..Default::default() })?;
     }
     Ok(batch.modseq)
+}
+
+/// The folder "Pakete" in the Archive that keeps tracking mail once its parcel is gone; made when
+/// first needed. Returns its id and, when it was made, the modseq.
+fn archive_folder(tx: &Transaction<'_>, account_id: i64) -> Result<(Option<i64>, Option<i64>)> {
+    let Some(archive) = role_mailbox(tx, account_id, MailboxRole::Archive)? else { return Ok((None, None)) };
+    let name = MailboxRole::Shipments.default_name();
+    let found = tx
+        .query_row(
+            "SELECT id FROM mailboxes WHERE account_id = ?1 AND parent_id = ?2 AND name = ?3 COLLATE NOCASE",
+            params![account_id, archive, name],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if found.is_some() {
+        return Ok((found, None));
+    }
+    let (id, modseq) = crate::mutate::insert_mailbox(tx, account_id, name, Some(archive), None, 0, true)?;
+    Ok((Some(id), Some(modseq)))
 }
 
 fn parent_of(conn: &Connection, id: i64) -> Result<Option<i64>> {
@@ -1119,7 +1136,7 @@ impl Store {
     /// apps show it with its shipment (docs/jmap-shipments.md, "Tracking mail"). A mail with a
     /// receipt stays, and so does one the person already filed elsewhere or in a shared Inbox
     /// (whoever shares it would lose the parcel).
-    async fn hide_tracking_mail(&self, account_id: i64, email_id: i64) -> Result<()> {
+    async fn hide_tracking_mail(&self, account_id: i64, email_id: i64) -> Result<bool> {
         let inbox = self
             .read(move |conn| {
                 Ok(conn
@@ -1134,23 +1151,58 @@ impl Store {
                     .optional()?)
             })
             .await?;
-        let Some(inbox) = inbox else { return Ok(()) };
+        let Some(inbox) = inbox else { return Ok(false) };
         let target = self.tracking_mailbox(account_id).await?;
         let mailboxes = MailboxesChange::Patch(vec![(inbox, false), (target, true)]);
         self.update_emails_by_server(account_id, vec![EmailUpdate { id: email_id, mailboxes, ..Default::default() }])
             .await?
             .pop()
-            .unwrap_or(Ok(()))
+            .unwrap_or(Ok(()))?;
+        Ok(true)
     }
 
-    /// The person's tracking mailbox: the one with the role, else a folder "Pakete" in the Archive
-    /// without a role (which gets it), else a new one there.
+    /// Takes the tracking mail that came before tracking mail left the Inbox out of it, once per
+    /// account (the accounts are listed by migration 0114). Returns how many mails moved.
+    pub async fn hide_tracking_backlog(&self) -> Result<usize> {
+        let due: Vec<(i64, Vec<i64>)> = self
+            .read(|conn| {
+                let accounts: Vec<i64> = conn
+                    .prepare("SELECT account_id FROM shipment_mail_backlog LIMIT 50")?
+                    .query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let mut stmt = conn.prepare(
+                    "SELECT DISTINCT e.email_id FROM shipment_events e JOIN shipments s ON s.id = e.shipment_id
+                     WHERE s.account_id = ?1 AND e.email_id IS NOT NULL",
+                )?;
+                let mut due = Vec::with_capacity(accounts.len());
+                for account in accounts {
+                    let mails = stmt.query_map([account], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+                    due.push((account, mails));
+                }
+                Ok(due)
+            })
+            .await?;
+        let mut moved = 0;
+        for (account_id, mails) in due {
+            for email_id in mails {
+                moved += usize::from(self.hide_tracking_mail(account_id, email_id).await?);
+            }
+            self.write(move |tx| {
+                Ok(tx.execute("DELETE FROM shipment_mail_backlog WHERE account_id = ?1", [account_id])?)
+            })
+            .await?;
+        }
+        Ok(moved)
+    }
+
+    /// The person's tracking mailbox: the one with the role, else a folder "Pakete" in the Inbox
+    /// without a role (which gets it), else a new one there (IMAP: `INBOX/Pakete`).
     pub async fn tracking_mailbox(&self, account_id: i64) -> Result<i64> {
         let role = MailboxRole::Shipments;
-        // The mailbox found (with whether it has the role yet) and the Archive it goes in.
+        // The mailbox found (with whether it has the role yet) and the Inbox it goes in.
         type Found = (Option<(i64, bool)>, Option<i64>);
         let find = move |conn: &Connection| -> Result<Found> {
-            let archive = role_mailbox(conn, account_id, MailboxRole::Archive)?;
+            let archive = role_mailbox(conn, account_id, MailboxRole::Inbox)?;
             let found = conn
                 .query_row(
                     "SELECT id, role IS NOT NULL FROM mailboxes WHERE account_id = ?1
@@ -1402,7 +1454,8 @@ impl Store {
                     }
                 }
                 // No parcel after all: its mail is the person's again.
-                let moved = move_tracking_mails(tx, account_id, id, MailboxRole::Inbox)?;
+                let inbox = role_mailbox(tx, account_id, MailboxRole::Inbox)?;
+                let moved = move_tracking_mails(tx, account_id, id, inbox)?;
                 Ok((moved, destroy(tx, account_id, id)?))
             })
             .await?;
@@ -1489,11 +1542,19 @@ impl Store {
                 let mut gone = Vec::with_capacity(stale.len());
                 let mut moved = Vec::new();
                 for (id, account_id) in stale {
-                    // Without the archive, the tracking mail goes with its parcel; the Trash keeps
-                    // it a while longer.
-                    if !preference_on(tx, account_id, ARCHIVE_PREFERENCE)?
-                        && let Some(modseq) = move_tracking_mails(tx, account_id, id, MailboxRole::Trash)?
-                    {
+                    // With the archive, the tracking mail goes to Archive/Pakete; without, to the
+                    // Trash, which keeps it a while longer.
+                    let has_mail = !tracking_mails(tx, id)?.is_empty();
+                    let to = if !has_mail {
+                        None
+                    } else if preference_on(tx, account_id, ARCHIVE_PREFERENCE)? {
+                        let (folder, made) = archive_folder(tx, account_id)?;
+                        moved.extend(made.map(|modseq| (account_id, modseq)));
+                        folder
+                    } else {
+                        role_mailbox(tx, account_id, MailboxRole::Trash)?
+                    };
+                    if let Some(modseq) = move_tracking_mails(tx, account_id, id, to)? {
                         moved.push((account_id, modseq));
                     }
                     gone.push((account_id, destroy(tx, account_id, id)?));
@@ -2228,7 +2289,7 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
             .await
             .unwrap();
         let tracking = role(MailboxRole::Shipments).await;
-        assert_eq!(tracking.parent_id, Some(role(MailboxRole::Archive).await.id));
+        assert_eq!(tracking.parent_id, Some(inbox), "INBOX/Pakete");
         assert_eq!(store.email(account, kept).await.unwrap().mailbox_ids, vec![tracking.id]);
         // A mail with a receipt stays in the Inbox.
         let invoice = mail(&store, account).await;
@@ -2243,7 +2304,11 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
             .unwrap();
         assert_eq!(store.email(account, invoice).await.unwrap().mailbox_ids, vec![inbox]);
         assert_eq!(store.prune_shipments().await.unwrap(), 1);
-        assert_eq!(store.email(account, kept).await.unwrap().mailbox_ids, vec![tracking.id]);
+        let archive = role(MailboxRole::Archive).await.id;
+        let archived = store.mailboxes(account).await.unwrap();
+        let archived = archived.iter().find(|m| m.parent_id == Some(archive)).unwrap();
+        assert_eq!(archived.name, "Pakete");
+        assert_eq!(store.email(account, kept).await.unwrap().mailbox_ids, vec![archived.id], "Archive/Pakete");
         assert_eq!(store.email(account, invoice).await.unwrap().mailbox_ids, vec![inbox]);
 
         // Archive off: the Trash once the parcel goes.
@@ -2275,6 +2340,32 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         let id = store.shipments(account, None).await.unwrap()[0].id;
         store.destroy_shipment(account, id, false).await.unwrap();
         assert_eq!(store.email(account, wrong).await.unwrap().mailbox_ids, vec![inbox]);
+
+        // Earlier tracking mail, here put back by hand: the one-time look moves it once, then never.
+        let early = mail(&store, account).await;
+        store
+            .record_shipment_mail(
+                account,
+                early,
+                now(),
+                "Versandt".into(),
+                facts(&["00340434000000000004"], None, None),
+                true,
+            )
+            .await
+            .unwrap();
+        let back = EmailUpdate { id: early, mailboxes: MailboxesChange::Replace(vec![inbox]), ..Default::default() };
+        store.update_emails(account, vec![back.clone()]).await.unwrap();
+        assert_eq!(store.hide_tracking_backlog().await.unwrap(), 0, "only accounts from before");
+        // As migration 0114 lists the accounts there were.
+        store
+            .write(move |tx| Ok(tx.execute("INSERT INTO shipment_mail_backlog VALUES (?1)", [account])?))
+            .await
+            .unwrap();
+        assert_eq!(store.hide_tracking_backlog().await.unwrap(), 1);
+        assert_eq!(store.email(account, early).await.unwrap().mailbox_ids, vec![tracking.id]);
+        store.update_emails(account, vec![back]).await.unwrap();
+        assert_eq!(store.hide_tracking_backlog().await.unwrap(), 0, "once per account");
     }
 
     #[tokio::test]
