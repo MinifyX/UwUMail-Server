@@ -1620,3 +1620,42 @@ mod tests {
         assert_eq!(messages, import_messages(&lines, "Mini", chrono_tz::Tz::UTC).unwrap());
     }
 }
+
+#[cfg(test)]
+mod migration_tests {
+    /// The switch in migration 0116: accounts that use PRM keep it, the others start with it off.
+    #[tokio::test]
+    async fn prm_users_keep_prm_on() {
+        let (store, _dir) = crate::test_support::store().await;
+        store.create_domain("example.org").await.unwrap();
+        let mut ids = Vec::new();
+        for address in ["mini@example.org", "nyu@example.org"] {
+            let new = crate::NewAccount {
+                address: address.into(),
+                display_name: String::new(),
+                password: None,
+                role: crate::Role::User,
+                quota_bytes: 0,
+                protocols: None,
+            };
+            ids.push(store.create_account(new).await.unwrap().id);
+        }
+        let (mini, nyu) = (ids[0], ids[1]);
+        let sql = include_str!("../migrations/0116_prm_channels.sql");
+        let switch = &sql[sql.find("-- PRM is off by default").unwrap()..];
+        let switch = switch.to_owned();
+        store
+            .write(move |tx| {
+                tx.execute(
+                    "INSERT INTO prm_entries (account_id, kind, data, created_at, updated_at) VALUES (?1, 'note', '{}', 0, 0)",
+                    [mini],
+                )?;
+                tx.execute_batch(&switch)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert!(store.prm_enabled(mini).await.unwrap());
+        assert!(!store.prm_enabled(nyu).await.unwrap());
+    }
+}
