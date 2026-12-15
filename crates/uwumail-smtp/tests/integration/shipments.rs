@@ -117,7 +117,8 @@ async fn a_shops_order_and_its_parcel_are_one_shipment() {
 }
 
 /// Amazon delivers two orders in one parcel: its „In Zustellung“ mail names the one order and links
-/// the other's tracker. The two order cards become one, which the delivery mail then ends.
+/// the other's tracker. The two order cards become one; taken apart they stay apart, and a delivered
+/// parcel is never pulled into a later one.
 #[tokio::test(flavor = "multi_thread")]
 async fn amazon_orders_in_one_parcel_are_one_shipment() {
     let a = start("a.test", &["mini"], &[]).await;
@@ -151,11 +152,46 @@ async fn amazon_orders_in_one_parcel_are_one_shipment() {
     assert_eq!(parcel.status, ShipmentStatus::OutForDelivery);
     assert_eq!(parcel.email_ids().len(), 5);
 
-    hand_in_from(&a, "order-update@amazon.example", &fixture("amazon-combined-6-delivered")).await;
+    // Taken apart by the person, a later mail naming both orders leaves them apart.
+    let (card, other) = (parcel.id, parcel.merged[0].id);
+    let apart = uwumail_store::ShipmentUpdate { unmerge: vec![other], ..Default::default() };
+    store.update_shipment(mini, card, apart, None).await.unwrap();
+    let again = fixture("amazon-combined-5-out-for-delivery").replace("0102019a00000005", "0102019a00000007");
+    hand_in_from(&a, "shipment-tracking@amazon.example", &again).await;
     a.wait_for_mail("mini@a.test", 6).await;
+    assert_eq!(store.shipments(mini, None).await.unwrap().len(), 2, "apart stays apart");
+
+    hand_in_from(&a, "order-update@amazon.example", &fixture("amazon-combined-6-delivered")).await;
+    a.wait_for_mail("mini@a.test", 7).await;
     let shipments = store.shipments(mini, None).await.unwrap();
-    assert_eq!(shipments.len(), 1, "{shipments:?}");
-    assert_eq!(shipments[0].status, ShipmentStatus::Delivered);
+    let delivered = shipments.iter().find(|s| s.id == card).unwrap();
+    assert_eq!(delivered.status, ShipmentStatus::Delivered);
+
+    // A delivered parcel of an order is not pulled into a later parcel that links its tracker.
+    let (x, y, z) = ("303-5550101-0000001", "303-5550102-0000002", "303-5550103-0000003");
+    // Another item, so the quoted item in the subject does not tie it to the first order.
+    let item = |mail: String, subject: &str| {
+        let (head, rest) = mail.split_once("Subject:").unwrap();
+        let rest = &rest[rest.find("Message-ID:").unwrap()..];
+        format!("{head}Subject: {subject}\r\n{rest}").replace("Mundsp", "Zahnsp")
+    };
+    let ordered = fixture("amazon-combined-1-ordered").replace(x, z).replace("0102019a00000001", "0102019a00000008");
+    let ordered = item(ordered, "=?utf-8?q?Bestellt:_=E2=80=9EZahnseide...=E2=80=9C?=");
+    hand_in_from(&a, "bestellbestaetigung@amazon.example", &ordered).await;
+    a.wait_for_mail("mini@a.test", 8).await;
+    let later = fixture("amazon-combined-5-out-for-delivery")
+        .replace(x, "ORDER-X")
+        .replace(y, z)
+        .replace("ORDER-X", y)
+        .replace("0102019a00000005", "0102019a00000009");
+    let later = item(later, "=?utf-8?q?In_Zustellung:_=E2=80=9EZahnseide...=E2=80=9C?=");
+    hand_in_from(&a, "shipment-tracking@amazon.example", &later).await;
+    a.wait_for_mail("mini@a.test", 9).await;
+    let shipments = store.shipments(mini, None).await.unwrap();
+    assert_eq!(shipments.len(), 3, "{shipments:?}");
+    assert!(shipments.iter().all(|s| s.merged.is_empty()), "{shipments:?}");
+    let parcel = shipments.iter().find(|s| s.order_ref.as_deref() == Some(z)).unwrap();
+    assert_eq!(parcel.status, ShipmentStatus::OutForDelivery);
 }
 
 /// A fake shipping mail (unauthenticated, a fee, links to a third site) goes to Junk and is no

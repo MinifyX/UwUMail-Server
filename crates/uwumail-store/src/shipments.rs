@@ -672,6 +672,9 @@ fn replay(tx: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Other orders of one mail looked at for a shared parcel.
+const MAX_MORE_ORDERS: usize = 10;
+
 /// Puts what one mail tells into the account's shipments. Returns the last modseq it used, if any.
 #[allow(clippy::too_many_arguments)]
 fn record_mail(
@@ -942,25 +945,40 @@ fn record_mail(
         last = Some(changed(tx, account_id, id, if created { "created" } else { "updated" })?);
     }
     // One parcel can carry several orders (Amazon: the shipment of one order, the items of
-    // another): the other orders' cards go into this one, as `mergeIds` would. Only on the mail's
-    // first reading, so a card the person took out again stays out, and only from authenticated
-    // mail, as anyone can name an order number.
+    // another): the other order's one open card of the last 30 days goes into this one, as
+    // `mergeIds` would. Only on the mail's first reading, only from authenticated mail (anyone can
+    // name an order number), and never two cards the person took apart.
     if let (true, true, Some(first)) = (seen.is_empty(), authenticated, first) {
         let into = parent_of(tx, first)?.unwrap_or(first);
         let mut stmt = tx.prepare_cached(
             "SELECT id, merchant FROM shipments
-             WHERE account_id = ?1 AND order_ref = ?2 AND merged_into IS NULL AND id != ?3 ORDER BY id",
+             WHERE account_id = ?1 AND order_ref = ?2 AND merged_into IS NULL AND id != ?3
+               AND status NOT IN ('delivered', 'returned', 'cancelled') AND status_at >= ?4
+             ORDER BY id",
         )?;
-        for order in &facts.more_orders {
-            let rows = stmt.query_map(params![account_id, order, into], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            for other in of_shop(rows.collect::<rusqlite::Result<_>>()?, false) {
-                tx.execute("UPDATE shipments SET merged_into = ?1 WHERE id = ?2", params![into, other])?;
-                tx.execute("UPDATE shipments SET merged_into = ?1 WHERE merged_into = ?2", params![into, other])?;
-                crate::receipts::shipment_moved(tx, account_id, other)?;
-                let modseq = next_modseq(tx, account_id)?;
-                record_change(tx, account_id, modseq, "Shipment", other, "destroyed")?;
-                last = Some(changed(tx, account_id, into, "updated")?);
+        let mut merged = false;
+        for order in facts.more_orders.iter().take(MAX_MORE_ORDERS) {
+            if ignored(tx, account_id, "order", order)? {
+                continue;
             }
+            let rows = stmt.query_map(params![account_id, order, into, received_at - 30 * 86_400], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+            let [other] = of_shop(rows.collect::<rusqlite::Result<_>>()?, false)[..] else { continue };
+            if ignored(tx, account_id, "apart", &format!("{into}:{other}"))?
+                || ignored(tx, account_id, "apart", &format!("{other}:{into}"))?
+            {
+                continue;
+            }
+            tx.execute("UPDATE shipments SET merged_into = ?1 WHERE id = ?2", params![into, other])?;
+            tx.execute("UPDATE shipments SET merged_into = ?1 WHERE merged_into = ?2", params![into, other])?;
+            crate::receipts::shipment_moved(tx, account_id, other)?;
+            let modseq = next_modseq(tx, account_id)?;
+            record_change(tx, account_id, modseq, "Shipment", other, "destroyed")?;
+            merged = true;
+        }
+        if merged {
+            last = Some(changed(tx, account_id, into, "updated")?);
         }
     }
     // A shipment that came or moved on may be the one a receipt waits for.
@@ -1403,6 +1421,8 @@ impl Store {
                     }
                     changed(tx, account_id, other, "created")?;
                     crate::receipts::shipment_moved(tx, account_id, other)?;
+                    // Taken apart by the person: a later mail naming both orders does not merge them again.
+                    ignore(tx, account_id, "apart", &format!("{id}:{other}"))?;
                 }
                 if let Some(title) = &title {
                     tx.execute("UPDATE shipments SET title = ?2 WHERE id = ?1", params![id, title])?;

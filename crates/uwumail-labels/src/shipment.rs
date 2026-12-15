@@ -371,12 +371,6 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         .or_else(|| amazon_order(text))
         .or_else(|| order_number(subject))
         .or_else(|| order_number(text));
-    let mut more_orders: Vec<String> = Vec::new();
-    for order in amazon_orders(subject).chain(amazon_orders(text)) {
-        if more_orders.len() < MAX_NUMBERS && Some(&order) != order_ref.as_ref() && !more_orders.contains(&order) {
-            more_orders.push(order);
-        }
-    }
     // Bare digits count beside a second sign: a link to the carrier, the carrier as sender, or the
     // shop's order they belong to. Phishing copies real number formats.
     let vouched = !links.is_empty() || platform_vouches || carrier_sends || order_ref.is_some();
@@ -397,6 +391,38 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
     }
     no_card |= guessed;
 
+    // One parcel can carry several orders: Amazon's own mail about it then links another order's
+    // tracker. Only Amazon's authenticated mail about a parcel under way names them.
+    let mut more_orders: Vec<String> = Vec::new();
+    let amazon_sends = facts.authenticated && Carrier::of_host(mail.from_domain()) == Some(Carrier::AmazonLogistics);
+    let parcel_status = matches!(
+        status,
+        Some(
+            ShipmentStatus::Shipped
+                | ShipmentStatus::InTransit
+                | ShipmentStatus::OutForDelivery
+                | ShipmentStatus::DeliveryFailed
+                | ShipmentStatus::Delivered
+                | ShipmentStatus::ReadyForPickup
+        )
+    );
+    if amazon_sends && parcel_status {
+        for link in links.iter().filter(|link| link.carrier == Carrier::AmazonLogistics) {
+            let Some(parts) = Url::split(&link.url).filter(|parts| parts.path.contains("progress-tracker")) else {
+                continue;
+            };
+            let order = parts.query_pairs().find(|(key, _)| key.eq_ignore_ascii_case("orderId"));
+            if let Some(order) = order.and_then(|(_, value)| amazon_order(value))
+                && Some(&order) != order_ref.as_ref()
+                && !more_orders.contains(&order)
+            {
+                more_orders.push(order);
+                if more_orders.len() == MAX_NUMBERS {
+                    break;
+                }
+            }
+        }
+    }
     let order_subject = find_any(subject, ORDER_SUBJECT_WORDS).is_some() || find_any(subject, SHIPPING_WORDS).is_some();
     let mut confidence;
     if numbers.is_empty() {
@@ -1074,16 +1100,10 @@ fn pickup_of(folded: &str) -> Option<Pickup> {
 
 /// An Amazon order number, `123-1234567-1234567`, in `text`.
 pub(crate) fn amazon_order(text: &str) -> Option<String> {
-    amazon_orders(text).next()
-}
-
-/// Every Amazon order number in `text`, in order.
-fn amazon_orders(text: &str) -> impl Iterator<Item = String> + '_ {
     let bytes = text.as_bytes();
-    let digits = move |from: usize, count: usize| {
-        bytes.get(from..from + count).is_some_and(|run| run.iter().all(u8::is_ascii_digit))
-    };
-    (0..bytes.len().saturating_sub(18)).filter_map(move |start| {
+    let digits =
+        |from: usize, count: usize| bytes.get(from..from + count).is_some_and(|run| run.iter().all(u8::is_ascii_digit));
+    (0..bytes.len().saturating_sub(18)).find_map(|start| {
         let fits = (start == 0 || !bytes[start - 1].is_ascii_alphanumeric())
             && digits(start, 3)
             && bytes[start + 3] == b'-'
