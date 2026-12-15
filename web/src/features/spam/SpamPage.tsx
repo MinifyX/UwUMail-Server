@@ -1,4 +1,4 @@
-import { Button, Field, TextInput, Card, ICONS, Icon as SuiteIcon, cx, ProgressBar } from "@uwusuite/design";
+import { Button, Field, TextInput, Card, ICONS, Icon as SuiteIcon, cx, ProgressBar, Segmented } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -246,7 +246,10 @@ function Overview({ view, settings }: { view: AdminSpamView; settings: SettingsV
   const all = useQuery(rulesQuery("perPage=25"));
   const temporary = useQuery(rulesQuery("perPage=25&state=temporary"));
   const unused = useQuery(rulesQuery("perPage=25&state=stale"));
-  const top = useQuery(rulesQuery("perPage=25&sort=hits&desc=true"));
+  const [busiestList, setBusiestList] = useState<"all" | "allow" | "block">("all");
+  const top = useQuery(
+    rulesQuery(`perPage=25&sort=hits&desc=true${busiestList === "all" ? "" : `&list=${busiestList}`}`),
+  );
   const value = (key: string) => settings.settings.find((setting) => setting.key === key)?.value;
   const enabled = Boolean(value("spam.enabled"));
   const rulesPath = PATHS.rules;
@@ -306,13 +309,26 @@ function Overview({ view, settings }: { view: AdminSpamView; settings: SettingsV
           title={t("spam.overview.busiestTitle")}
           aside={
             <Link
-              to={rulesLink(rulesPath, { sort: "hits", desc: true })}
+              to={rulesLink(rulesPath, {
+                sort: "hits",
+                desc: true,
+                list: busiestList === "all" ? undefined : busiestList,
+              })}
               className="text-[13px] font-semibold text-accent-ink hover:underline"
             >
               {t("spam.overview.more")}
             </Link>
           }
         >
+          <Segmented<"all" | "allow" | "block">
+            label={t("spam.overview.busiestFilter")}
+            value={busiestList}
+            onChange={setBusiestList}
+            options={(["all", "allow", "block"] as const).map((value) => ({
+              value,
+              label: value === "all" ? t("spam.overview.busiestAll") : t(`spam.rules.effect.${value}`),
+            }))}
+          />
           {top.isPending ? (
             <Loading />
           ) : busiest.length === 0 ? (

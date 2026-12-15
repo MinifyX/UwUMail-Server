@@ -3776,6 +3776,8 @@
       "quickHint": "Adresse, Domain, IP-Adresse, Hostname, Muster mit * oder ein Wort",
       "quickWord": "Als Wort mit Punkten",
       "busiestTitle": "Regeln mit den meisten Treffern",
+      "busiestAll": "Alle",
+      "busiestFilter": "Welche Regeln",
       "busiestEmpty": "Noch hat keine Regel etwas entschieden. Treffer werden ab jetzt mitgezählt.",
       "howItWorks": "Reihenfolge: Eine Blockade für den Server oder die Domain gilt immer zuerst, danach entscheidet die eigene Liste einer Person, dann die der Domain, zuletzt die des Servers. Wörter geben Punkte, die zur Bewertung dazukommen."
     },

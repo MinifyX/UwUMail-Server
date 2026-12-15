@@ -3776,6 +3776,8 @@
       "quickHint": "Address, domain, IP address, host name, pattern with * or a word",
       "quickWord": "As a word with points",
       "busiestTitle": "Rules with the most hits",
+      "busiestAll": "All",
+      "busiestFilter": "Which rules",
       "busiestEmpty": "No rule has decided anything yet. Hits are counted from now on.",
       "howItWorks": "Order: a block for the server or the domain always comes first; then a person's own list decides, then the domain's, then the server's. Words add points to the score."
     },

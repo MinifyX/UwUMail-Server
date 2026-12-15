@@ -3776,6 +3776,8 @@
       "quickHint": "Adres, domein, IP-adres, hostnaam, patroon met * of een woord",
       "quickWord": "Als woord met punten",
       "busiestTitle": "Regels met de meeste treffers",
+      "busiestAll": "Alle",
+      "busiestFilter": "Welke regels",
       "busiestEmpty": "Nog geen enkele regel heeft iets beslist. Treffers worden vanaf nu geteld.",
       "howItWorks": "Volgorde: een blokkade voor de server of het domein gaat altijd voor; dan beslist de eigen lijst van een persoon, dan die van het domein, dan die van de server. Woorden tellen punten op bij de score."
     },
