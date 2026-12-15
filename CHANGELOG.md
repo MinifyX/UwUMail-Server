@@ -5,6 +5,16 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
 
 ## Unreleased
 
+- Spamfallen: Eine Mail zählt nur einmal, egal an wie viele Fallen sie ging. Links, Text und
+  signierte Absender-Domains landen erst auf der Sperrliste, wenn sie aus zwei verschiedenen Netzen
+  gefangen wurden. So kann niemand allein einen Shop sperren lassen, etwa indem er eine Falle dort
+  zum Newsletter anmeldet. Der Spamfilter lernt aus Fallen höchstens 3-mal am Tag pro Netz.
+- Spamfallen: Eine Falle kann keine echte Adresse mehr überschatten. Adressen, die schon Mail
+  bekommen (Postfach, Alias, Weiterleitung, Gruppe, maskierte Adresse) oder nicht auf einer eigenen
+  Domain liegen, werden als Falle abgelehnt, und eine später echte Adresse geht immer vor.
+- Spamfallen: Mehr Freemail-Anbieter (posteo.de, mailbox.org, freenet.de, outlook.de, yahoo.de,
+  gmx.at/gmx.ch u. a.) sind fest eingebaut, damit eine Falle dort nie den ganzen Anbieter sperrt.
+  Viele Füll-Links vor einem gesperrten Link oder Text verstecken ihn nicht mehr.
 - UwUDocs: what went to UwUDocs is remembered for clients. `UwUDocs/filed {emailIds?}` lists it
   (`{emailId, blobId, filedAt}`), `UwUDocs/send` refuses something filed already with
   `alreadyFiled` unless `again: true`, and `UwUDocs/get` also gives UwUDocs' public `serverKey` so

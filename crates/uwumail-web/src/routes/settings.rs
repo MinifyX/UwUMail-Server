@@ -136,6 +136,22 @@ pub async fn update(
 }
 
 /// Checks, applies, saves and logs changes by an admin; returns the new overlay.
+/// A spam trap is an address of ours nobody gets mail at: on another domain it never sees mail, and
+/// on somebody's address it would swallow theirs (docs/honeypot.md).
+async fn check_traps(web: &Web, changes: &Map<String, Value>) -> ApiResult<()> {
+    let traps = changes.get("spam.traps").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    for trap in traps {
+        let domain = trap.rsplit_once('@').map_or("", |(_, domain)| domain);
+        if !web.store().is_local_domain(domain).await? {
+            return Err(ApiError::Invalid(format!("spam.traps: {trap} is not on a domain of this server")));
+        }
+        if web.store().address_has_owner(trap).await? {
+            return Err(ApiError::Invalid(format!("spam.traps: {trap} already gets mail here")));
+        }
+    }
+    Ok(())
+}
+
 async fn apply_changes(
     web: &Web,
     account: &uwumail_store::Account,
@@ -143,6 +159,7 @@ async fn apply_changes(
     changes: &Map<String, Value>,
 ) -> ApiResult<Value> {
     let backend = backend(web)?;
+    check_traps(web, changes).await?;
     let mut overlay = load_overlay(web).await?;
     let details = merge_changes(backend, &mut overlay, changes)?;
     backend.apply(&overlay).map_err(|err| ApiError::Rule("settingsInvalid", err))?;
