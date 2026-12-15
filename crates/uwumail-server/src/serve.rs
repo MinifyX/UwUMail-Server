@@ -280,6 +280,8 @@ pub async fn run(
             Box::pin(async move { web.notify_app_password_created(&account, name, &ip).await })
         }))
     };
+    // Admins change the spam filter settings over JMAP the way the portal does (docs/jmap-spam-admin.md).
+    let jmap = jmap.with_spam_settings(web.jmap_spam_settings());
     // Sending held back for the undo window or for later (EmailSubmission sendAt) is released here.
     tasks.spawn(jmap.clone().run_scheduled_sending(shutdown_rx.clone()));
     // Changes go out to the push subscriptions of browsers and phones (Web Push, docs/jmap-push.md).

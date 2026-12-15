@@ -69,6 +69,24 @@ pub use methods::unsubscribe::UnsubscribeTransport;
 pub use push::MAX_PUSH_CONNECTIONS;
 pub use webpush::{PushMessage, PushTiming, PushTransport};
 
+/// The admin panel's spam filter settings (Spamfilter → Einstellungen) for `SpamSettings/get` and
+/// `/set` (docs/jmap-spam-admin.md). The portal checks, applies and logs them; the server hands in its
+/// way of doing so, so JMAP changes them exactly like the page.
+pub trait SpamSettingsAccess: Send + Sync + 'static {
+    /// `{ "values": { key: value }, "locked": [keys the config file holds], "specs": [...] }`.
+    fn view(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<serde_json::Value, String>> + Send + '_>>;
+    /// Changes some of them on behalf of `account` from address `ip`; an error is a JMAP SetError type
+    /// and its description.
+    fn change(
+        &self,
+        account: uwumail_store::Account,
+        ip: String,
+        changes: serde_json::Map<String, serde_json::Value>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), (&'static str, String)>> + Send + '_>>;
+}
+
 /// Tells a person that a program created an app password for their account at `/jmap/token`:
 /// account, the app password's name and the client's IP. The server hands in the portal's notice
 /// (a mail and the activity entry); without one only the activity entry is written.
@@ -127,6 +145,8 @@ pub(crate) struct Inner {
     pub push_connections: push::Connections,
     /// News feed lookups: the fetcher and each account's recent lookups.
     pub news: methods::news::NewsLookups,
+    /// The spam filter settings for admins, when the server handed in a way to change them.
+    pub spam_settings: Option<Arc<dyn SpamSettingsAccess>>,
 }
 
 /// Where remote pictures (`images`) and what OCR read in pictures (`ocr`) are kept: `cache/…` in the
@@ -174,6 +194,7 @@ impl Jmap {
                 backups: None,
                 push_connections: Default::default(),
                 news: Default::default(),
+                spam_settings: None,
             }),
         }
     }
@@ -251,6 +272,14 @@ impl Jmap {
                 async move { methods::image_text::texts_for_assist(&ocr, &store, account_id, email_id, how).await },
             )
         })
+    }
+
+    /// Lets admins read and change the spam filter settings over JMAP (`SpamSettings/get`, `/set`).
+    /// Called before the router is built.
+    pub fn with_spam_settings(self, access: Arc<dyn SpamSettingsAccess>) -> Jmap {
+        let inner =
+            Arc::into_inner(self.inner).expect("the settings are set before anything else holds the JMAP service");
+        Jmap { inner: Arc::new(Inner { spam_settings: Some(access), ..inner }) }
     }
 
     /// Offers the AI assistant (`urn:uwumail:jmap:assist`). Called before the router is built.

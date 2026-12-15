@@ -90,7 +90,7 @@ pub async fn handle(
                 .into_response();
         }
     };
-    match process(&jmap, login, value).await {
+    match process(&jmap, login, value, Some(client.ip)).await {
         Ok(response) => ([(header::CACHE_CONTROL, "no-cache, no-store")], Json(response)).into_response(),
         Err(err) => err.into_response(),
     }
@@ -99,7 +99,12 @@ pub async fn handle(
 /// Runs the method calls of one request object and returns the response object. Shared by
 /// `POST /jmap/api` and the WebSocket (RFC 8887). The login's credential is what push
 /// subscriptions belong to, and its scopes say whether calendars and contacts may be used.
-pub async fn process(jmap: &Jmap, login: Login, value: Value) -> Result<Value, RequestError> {
+pub async fn process(
+    jmap: &Jmap,
+    login: Login,
+    value: Value,
+    client_ip: Option<std::net::IpAddr>,
+) -> Result<Value, RequestError> {
     let request: Request = serde_json::from_value(value)
         .map_err(|err| RequestError::new(StatusCode::BAD_REQUEST, "notRequest", &err.to_string()))?;
     if let Some(unknown) = request.using.iter().find(|c| !methods::KNOWN_CAPABILITIES.contains(&c.as_str())) {
@@ -134,6 +139,7 @@ pub async fn process(jmap: &Jmap, login: Login, value: Value) -> Result<Value, R
     ctx.credential = Some(login.credential);
     ctx.may_use_dav = may_use_dav;
     ctx.masked_only = masked_only;
+    ctx.client_ip = client_ip;
     let mut responses: Vec<(String, Value, String)> = Vec::with_capacity(request.method_calls.len());
     let mut reference_budget = MAX_REFERENCED_BYTES;
 

@@ -32,10 +32,10 @@ impl Jmap {
         // What an assistant's calls make the server send says so: invitations and answers it
         // causes don't make their recipients "written to" (security-audit-0.42.0 MCP-9).
         if login.credential.starts_with("mcp:") {
-            let process = crate::api::process(self, login, request);
+            let process = crate::api::process(self, login, request, None);
             return uwumail_smtp::scheduling::by_assistant(process).await.map_err(|err| err.body);
         }
-        crate::api::process(self, login, request).await.map_err(|err| err.body)
+        crate::api::process(self, login, request, None).await.map_err(|err| err.body)
     }
 
     /// Says yes or no to an approval, as `McpApproval/set` does; for the portal. Answers the new

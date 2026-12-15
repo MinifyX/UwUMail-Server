@@ -28,7 +28,7 @@ pub enum ApiError {
 }
 
 impl ApiError {
-    fn parts(&self) -> (StatusCode, &'static str, String) {
+    pub(crate) fn parts(&self) -> (StatusCode, &'static str, String) {
         match self {
             ApiError::NotLoggedIn => (StatusCode::UNAUTHORIZED, "notLoggedIn", "Please log in.".into()),
             ApiError::Forbidden => (StatusCode::FORBIDDEN, "forbidden", "Only admins may do this.".into()),

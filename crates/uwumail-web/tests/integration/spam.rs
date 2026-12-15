@@ -361,3 +361,56 @@ async fn rules_are_one_table_for_admins_and_each_person() {
 fn items_of(page: &Value) -> Vec<Value> {
     page["rules"].as_array().unwrap().iter().map(|rule| json!({ "type": rule["type"], "id": rule["id"] })).collect()
 }
+
+#[tokio::test]
+async fn the_rule_check_finds_superfluous_and_overridden_rules() {
+    let (_dir, store, _ids) = server().await;
+    let app = router(&store);
+    let admin = login(&app, "chef@example.org").await;
+    let leni = login(&app, "leni@example.org").await;
+    let add = |list: &str, value: &str, scope: &str| json!({ "type": "sender", "list": list, "value": value, "scope": scope });
+    for body in [add("block", "spam.example.com", "server"), add("block", "*nl-*", "server")] {
+        assert_eq!(call(&app, "POST", "/api/admin/spam/rules", Some(body), Some(&admin)).await.0, StatusCode::CREATED);
+    }
+    for (list, value) in [("block", "x@spam.example.com"), ("allow", "boss@spam.example.com"), ("block", "*spam*")] {
+        let (status, body) =
+            call(&app, "POST", "/api/account/spam/rules", Some(add(list, value, "")), Some(&leni)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    let (_, page) = call(&app, "GET", "/api/account/spam/rules?hint=true", None, Some(&leni)).await;
+    assert_eq!((page["total"].as_i64(), page["hinted"].as_i64()), (Some(2), Some(2)), "{page}");
+    let findings = page["findings"].as_array().unwrap();
+    let ineffective = findings.iter().find(|finding| finding["kind"] == "ineffective").unwrap();
+    assert_eq!(ineffective["other"]["value"], "spam.example.com");
+    assert_eq!(ineffective["other"]["scope"]["type"], "server");
+    assert!(ineffective["other"].get("id").is_none(), "a person sees the server's rule's value and scope only");
+    assert!(findings.iter().any(|finding| finding["kind"] == "redundant"));
+
+    let (_, all) = call(&app, "GET", "/api/admin/spam/rules/findings", None, Some(&admin)).await;
+    assert_eq!(all["findings"].as_array().unwrap().len(), 2, "{all}");
+    assert_eq!(all["rules"].as_array().unwrap().len(), 2);
+    let (_, page) = call(&app, "GET", "/api/admin/spam/rules", None, Some(&admin)).await;
+    assert_eq!((page["total"].as_i64(), page["hinted"].as_i64()), (Some(5), Some(2)));
+
+    let new = json!({ "type": "sender", "list": "block", "value": "*NL-news*", "scope": "server" });
+    let (status, checked) = call(&app, "POST", "/api/admin/spam/rules/check", Some(new), Some(&admin)).await;
+    assert_eq!(status, StatusCode::OK, "{checked}");
+    assert_eq!(
+        (checked["findings"][0]["kind"].as_str(), checked["value"].as_str()),
+        (Some("redundant"), Some("*nl-news*"))
+    );
+    let again = json!({ "type": "sender", "list": "block", "value": "*spam*" });
+    let (_, checked) = call(&app, "POST", "/api/account/spam/rules/check", Some(again.clone()), Some(&leni)).await;
+    assert_eq!(checked["findings"][0]["kind"], "duplicate", "{checked}");
+    let own = page["rules"].as_array().unwrap().iter().find(|rule| rule["value"] == "*spam*").unwrap().clone();
+    let editing = json!({ "type": "sender", "list": "block", "value": "*spam*", "except": { "type": "sender", "id": own["id"] } });
+    let (_, checked) = call(&app, "POST", "/api/account/spam/rules/check", Some(editing), Some(&leni)).await;
+    assert_eq!(checked["findings"], json!([]), "the rule being edited is not its own duplicate");
+    let bad = json!({ "type": "sender", "value": "*a*" });
+    assert_eq!(
+        call(&app, "POST", "/api/account/spam/rules/check", Some(bad), Some(&leni)).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(call(&app, "GET", "/api/admin/spam/rules/findings", None, Some(&leni)).await.0, StatusCode::FORBIDDEN);
+}

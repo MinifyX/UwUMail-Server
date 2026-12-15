@@ -101,14 +101,26 @@ pub fn check_password(password: &str, login: &str) -> ApiResult<()> {
 
 /// Writes an admin's change to the change log. A failure is logged, but does not undo the change.
 pub async fn audit(web: &Web, session: &Session, action: &str, target: &str, details: Value) {
-    tracing::info!(admin = %session.account.login, action, target, "admin change");
+    audit_as(web, &session.account, session.client.ip.to_string(), action, target, details).await;
+}
+
+/// [`audit`] for a change that did not come through the portal, e.g. over JMAP.
+pub async fn audit_as(
+    web: &Web,
+    account: &uwumail_store::Account,
+    ip: String,
+    action: &str,
+    target: &str,
+    details: Value,
+) {
+    tracing::info!(admin = %account.login, action, target, "admin change");
     let entry = AuditEntry {
-        actor_id: Some(session.account.id),
-        actor: session.account.login.clone(),
+        actor_id: Some(account.id),
+        actor: account.login.clone(),
         action: action.into(),
         target: target.into(),
         details,
-        ip: session.client.ip.to_string(),
+        ip,
     };
     if let Err(err) = web.store().record_audit(entry).await {
         tracing::error!(%err, "writing the change log failed");

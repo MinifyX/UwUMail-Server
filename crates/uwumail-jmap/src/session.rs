@@ -74,6 +74,9 @@ pub const BACKUPS: &str = "urn:uwumail:jmap:backups";
 pub const PRM: &str = "urn:uwumail:jmap:prm";
 /// Approvals of AI assistants and their drafts (docs/jmap-mcp.md).
 pub const MCP: &str = "urn:uwumail:jmap:mcp";
+/// Our own extension, for server admins only: the server's and the domains' spam rules, the rule
+/// check and the spam filter settings (docs/jmap-spam-admin.md).
+pub const SPAMADMIN: &str = "urn:uwumail:jmap:spamadmin";
 /// Our own extension: signatures per domain and the domains' company signatures
 /// (`SignatureSettings/get`, `SignatureSettings/set`, docs/jmap-signatures.md).
 pub const SIGNATURES: &str = "urn:uwumail:jmap:signatures";
@@ -389,6 +392,15 @@ pub async fn handle(State(jmap): State<Jmap>, client: Option<Extension<ClientInf
             }
             document["accounts"][ids::account(account.id)]["accountCapabilities"][MASKED] =
                 masked_capability(&jmap.inner.store, account.id).await;
+            // The spam filter, for server admins (docs/jmap-spam-admin.md).
+            if account.role == uwumail_store::Role::Admin {
+                document["capabilities"][SPAMADMIN] = json!({});
+                document["accounts"][ids::account(account.id)]["accountCapabilities"][SPAMADMIN] = json!({
+                    "maxEntries": uwumail_store::SENDER_LIST_ADMIN_LIMIT,
+                    "settings": jmap.inner.spam_settings.is_some(),
+                });
+                document["primaryAccounts"][SPAMADMIN] = json!(ids::account(account.id));
+            }
             // Approvals of AI assistants (docs/jmap-mcp.md), for every person with a mailbox.
             if account.has_mailbox() && account.can_use_portal() {
                 let enabled = jmap.inner.store.mcp_allowed(&account).await.unwrap_or(false);
