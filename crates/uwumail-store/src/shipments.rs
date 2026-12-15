@@ -1441,6 +1441,23 @@ impl Store {
         .await
     }
 
+    /// The other mails of the shipments a mail told of (merged ones included), newest first, at
+    /// most 20: where a sending service's mail finds its shop (docs/sender-logos.md).
+    pub async fn shipment_sibling_mails(&self, account_id: i64, email_id: i64) -> Result<Vec<i64>> {
+        self.read(move |conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT DISTINCT e2.email_id FROM shipment_events e1
+                 JOIN shipments s1 ON s1.id = e1.shipment_id AND s1.account_id = ?1
+                 JOIN shipments s2 ON coalesce(s2.merged_into, s2.id) = coalesce(s1.merged_into, s1.id)
+                 JOIN shipment_events e2 ON e2.shipment_id = s2.id
+                 WHERE e1.email_id = ?2 AND e2.email_id IS NOT NULL AND e2.email_id != ?2
+                 ORDER BY e2.email_id DESC LIMIT 20",
+            )?;
+            Ok(stmt.query_map(params![account_id, email_id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+        })
+        .await
+    }
+
     /// Deletes delivered, returned and cancelled shipments after [`SHIPMENT_DONE_SECS`] and the
     /// others after [`SHIPMENT_STALE_SECS`] without news. Returns how many went.
     pub async fn prune_shipments(&self) -> Result<usize> {
