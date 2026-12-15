@@ -64,6 +64,8 @@ const MIRRORED: &[(&str, &str, Mirror)] = &[
     ("shipments", "shipments", Mirror::OnOff),
     // Asking carriers about them by number.
     ("shipmentLookup", "shipmentLookup", Mirror::OnOff),
+    // Tracking mail kept in the Archive once its parcel is gone, else trashed.
+    ("shipmentArchive", "shipmentArchive", Mirror::OnOff),
     // Days News keeps an item nobody starred (docs/news.md).
     ("newsRetentionDays", "newsRetentionDays", Mirror::Number),
 ];
@@ -384,6 +386,7 @@ pub fn validate_setting(key: &str, value: &Value) -> Result<(), SettingProblem> 
         | "verificationHeuristics"
         | "shipments"
         | "shipmentLookup"
+        | "shipmentArchive"
         | "linkConfirm"
         | "darkImages"
         | "assist.refineEvents"

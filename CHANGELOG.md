@@ -3,6 +3,15 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.54.0
+
+- Parcels: tracking mail leaves the Inbox. A mail that makes or moves a shipment goes to the new
+  folder "Pakete" inside the Archive (mailbox role `shipments`) and shows with its parcel. A mail
+  with a receipt stays. When the parcel goes (30 days after delivery), the new preference
+  `shipmentArchive` decides: on (default) keeps the mail in the Archive, off moves it to the Trash.
+  "No parcel" brings the mail back to the Inbox (docs/jmap-shipments.md, "Tracking mail").
+- Webmail 0.48.0 and portal: the switch "Versand-Mails archivieren".
+
 ## 0.53.0
 
 - News: marking a sender as a newsletter now also takes the mail already there: of the newest 2000

@@ -45,6 +45,7 @@ function ShipmentsSwitch() {
   const { t } = useT();
   const { on, save } = usePreference("shipments");
   const lookup = usePreference("shipmentLookup");
+  const archive = usePreference("shipmentArchive");
   // Offered only when the admin has turned the lookup on and at least one carrier can be asked.
   const lookupOffered = useSession().data?.features?.shipmentLookup === true;
   // Switching off deletes the parcels, so it is asked first.
@@ -66,6 +67,15 @@ function ShipmentsSwitch() {
           onChange={(next) => lookup.save.mutate(next)}
           label={t("account.shipments.lookupLabel")}
           description={t("account.shipments.lookupDescription")}
+        />
+      )}
+      {on && (
+        <Toggle
+          checked={archive.on}
+          disabled={archive.save.isPending}
+          onChange={(next) => archive.save.mutate(next)}
+          label={t("account.shipments.archiveLabel")}
+          description={t("account.shipments.archiveDescription")}
         />
       )}
       <Dialog

@@ -238,7 +238,9 @@
       "confirmText": "所有已保存的包裹都会被删除。重新开启后，只会读取新邮件和最近几天的邮件。",
       "confirmOff": "关闭并删除",
       "lookupLabel": "向承运商查询",
-      "lookupDescription": "仅用运单号向承运商查询状态。从不打开邮件中的链接。"
+      "lookupDescription": "仅用运单号向承运商查询状态。从不打开邮件中的链接。",
+      "archiveLabel": "归档物流邮件",
+      "archiveDescription": "物流邮件不在收件箱中显示，而是与包裹一起显示。送达 30 天后保留在归档的“Pakete”中。关闭：移至废纸篓。发票始终保留。"
     }
   },
   "admin": {

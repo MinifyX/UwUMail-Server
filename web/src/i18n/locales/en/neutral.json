@@ -244,7 +244,9 @@
       "confirmText": "All stored parcels are deleted. If you switch it on again, only new mail and that of the last days is read.",
       "confirmOff": "Switch off and delete",
       "lookupLabel": "Ask the carrier",
-      "lookupDescription": "Asks the carrier for the status using only the tracking number. Links in mail are never opened."
+      "lookupDescription": "Asks the carrier for the status using only the tracking number. Links in mail are never opened.",
+      "archiveLabel": "Archive shipping mail",
+      "archiveDescription": "Shipping mail stays out of the inbox and shows with its parcel. 30 days after delivery it stays in the Archive under “Pakete”. Off: it goes to the Trash then. Invoices always stay."
     }
   },
   "admin": {

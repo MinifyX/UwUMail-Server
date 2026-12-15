@@ -32,7 +32,7 @@ afterEach(cleanup);
 describe("ShipmentsCard", () => {
   it("is on unless switched off, and switches off only once that is confirmed", async () => {
     show();
-    const toggle = screen.getByRole("switch");
+    const toggle = screen.getAllByRole("switch")[0]!;
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(toggle);
     fireEvent.click(screen.getByRole("button", { name: "common.cancel", hidden: true }));
@@ -49,7 +49,7 @@ describe("ShipmentsCard", () => {
   it("switches on without asking", async () => {
     preferences = { shipments: "off" };
     show();
-    fireEvent.click(screen.getByRole("switch"));
+    fireEvent.click(screen.getAllByRole("switch")[0]!);
     await waitFor(() =>
       expect(api).toHaveBeenCalledWith("/api/account/preferences", { method: "PATCH", body: { shipments: "on" } }),
     );
@@ -58,7 +58,7 @@ describe("ShipmentsCard", () => {
   it("shows when it was switched off", () => {
     preferences = { shipments: "off" };
     show();
-    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+    expect(screen.getAllByRole("switch")[0]!.getAttribute("aria-checked")).toBe("false");
   });
 
   it("is gone when the admin switched parcels off for the server", () => {

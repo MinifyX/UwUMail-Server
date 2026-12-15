@@ -244,7 +244,9 @@
       "confirmText": "Tous les colis enregistrés seront supprimés. Si vous le réactivez, seuls les nouveaux e-mails et ceux des derniers jours seront lus.",
       "confirmOff": "Désactiver et supprimer",
       "lookupLabel": "Demander au transporteur",
-      "lookupDescription": "Demande l’état au transporteur avec le seul numéro de suivi. Les liens des e-mails ne sont jamais ouverts."
+      "lookupDescription": "Demande l’état au transporteur avec le seul numéro de suivi. Les liens des e-mails ne sont jamais ouverts.",
+      "archiveLabel": "Archiver les e-mails d’expédition",
+      "archiveDescription": "Les e-mails d’expédition quittent la boîte de réception et s’affichent avec le colis. 30 jours après la livraison, ils restent dans l’archive sous « Pakete ». Désactivé : ils vont alors à la corbeille. Les factures restent toujours."
     }
   },
   "admin": {

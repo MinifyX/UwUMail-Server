@@ -360,6 +360,10 @@ async fn whoever_sees_a_receipt_sees_it_on_the_shipment_and_gets_its_pdf() {
     let inbox = mailboxes.iter().find(|m| m.role == Some(MailboxRole::Inbox)).unwrap().id;
     let archive = mailboxes.iter().find(|m| m.role == Some(MailboxRole::Archive)).unwrap().id;
 
+    // Shared first: tracking mail in a shared Inbox stays there.
+    let share = json!([["Mailbox/set", { "accountId": account, "update": {
+        format!("m{inbox}"): { format!("shareWith/{nyu}"): "read" } } }, "0"]]);
+    server.api_using(MINI, &USING, share).await;
     let shipment = order(&server).await;
     let paypal = deliver(&server, PAYPAL).await;
     let invoice = deliver(&server, INVOICE).await;
@@ -372,9 +376,6 @@ async fn whoever_sees_a_receipt_sees_it_on_the_shipment_and_gets_its_pdf() {
             &paypal: { "mailboxIds": { format!("m{mailbox}"): true } } } }, "0"]])
     };
     server.api_using(MINI, &USING, move_paypal(archive)).await;
-    let share = json!([["Mailbox/set", { "accountId": account, "update": {
-        format!("m{inbox}"): { format!("shareWith/{nyu}"): "read" } } }, "0"]]);
-    server.api_using(MINI, &USING, share).await;
     let pdf = call(&server, "Receipt/get", json!({ "accountId": account, "ids": [&id] })).await["list"][0]["documents"]
         [0]["blobId"]
         .as_str()
