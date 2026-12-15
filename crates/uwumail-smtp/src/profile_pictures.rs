@@ -101,6 +101,8 @@ fn has_transparency(picture: &DynamicImage) -> bool {
     picture.color().has_alpha() && picture.to_rgba8().pixels().any(|pixel| pixel.0[3] < 255)
 }
 
+/// How long cropping a contact photo waits for its turn to decode.
+const CROP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Pictures decoded at once, for the whole server: one may take a few hundred MB while it is read,
 /// and uploads are rare enough to wait for each other.
 static DECODING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
@@ -118,7 +120,9 @@ pub async fn prepare_upload(bytes: Vec<u8>) -> Result<Prepared, PictureError> {
 /// bottom, width, height), at most [`STORED_SIZE`] wide. None when the photo can't be read or the
 /// crop leaves nothing of it.
 pub async fn crop_contact_photo(bytes: Vec<u8>, crop: [i64; 4]) -> Option<(Vec<u8>, &'static str)> {
-    let _permit = DECODING.acquire().await.ok()?;
+    // Every picture request crops anew: while others keep decoding busy, the whole photo is shown
+    // instead of queueing without end.
+    let _permit = tokio::time::timeout(CROP_WAIT, DECODING.acquire()).await.ok()?.ok()?;
     tokio::task::spawn_blocking(move || cropped(&bytes, crop)).await.ok()?
 }
 
@@ -419,6 +423,13 @@ mod tests {
             "only what is on the photo"
         );
         assert_eq!(cropped(&png, [500, 0, 100, 100]), None, "nothing of it");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cropping_does_not_queue_behind_busy_decoding() {
+        let busy = DECODING.acquire().await.unwrap();
+        assert_eq!(crop_contact_photo(sample(100, 100, "png"), [0, 0, 50, 50]).await, None);
+        drop(busy);
     }
 
     #[test]
