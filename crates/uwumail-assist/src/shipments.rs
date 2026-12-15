@@ -248,6 +248,7 @@ fn from_model(answer: &Value, mail: &Mail) -> Option<ShipmentFacts> {
         expected,
         merchant: merchant.map(str::to_string),
         order_ref,
+        more_orders: Vec::new(),
         pickup: None,
         confidence,
     })
