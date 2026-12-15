@@ -8,7 +8,9 @@ the server — or, with `[egress] proxy` set, a VPN
 
 Nothing in the message is rewritten. Whether its pictures are shown stays the
 reader's choice in the client; the client asks the server for each picture once
-it may show it, and never loads one from the sender directly.
+it may show it, and never loads one from the sender directly. Tracking pixels
+are not shown at all: the reader leaves them unfetched and keeps their space
+empty ([Trackers](#trackers)).
 
 ## Capability
 
@@ -19,7 +21,8 @@ it may show it, and never loads one from the sender directly.
   "imageUrl": "https://mail.example.com/jmap/image/{accountId}?url={url}",
   "imageSizesUrl": "https://mail.example.com/jmap/image/{accountId}/sizes",
   "pictureUrl": "https://mail.example.com/jmap/picture/{accountId}?email={email}",
-  "maxSizeImage": 10485760
+  "maxSizeImage": 10485760,
+  "trackers": { "block": true, "enforced": false, "extra": ["pixel.example.net"] }
 }
 ```
 
@@ -132,6 +135,43 @@ or `viewBox`. Asking fetches the pictures into the cache, and goes on after the
 size is told, so each picture itself is there right after. `400` for more than
 200 addresses or a body that is not like the above; the addresses count against
 the person's share like pictures.
+
+## Trackers
+
+A tracking pixel tells the sender that a message was opened even when the
+server fetches it. So the readers (webmail and apps) never fetch an `<img>`
+that is one, before anything is proxied or measured. The stored message stays
+as it came; links are never looked at, so no click is ever blocked.
+
+An `<img>` is a tracker when it is remote and it declares a size of at most
+2×2 pixels, is hidden (`hidden`, `display:none`, `visibility:hidden`,
+`opacity:0`, without a larger declared size), or its address matches a pattern:
+the built-in open-pixel paths of the big sending services (SendGrid, Mailchimp,
+Mandrill, Amazon SES, Salesforce, HubSpot, Substack, Customer.io, Brevo; the
+list is in `crates/uwumail-smtp/src/trackers.rs` and the readers' `trackers.ts`)
+or the admin's own.
+
+`trackers` in the capability:
+
+| Field | Meaning |
+| --- | --- |
+| `block` | The server's default (`egress.trackers`, on unless switched off). A person's `blockTrackers` setting ([jmap-settings.md](jmap-settings.md)) overrides it. |
+| `enforced` | `egress.trackers_enforce`: trackers are blocked for everyone, whatever a person chose. |
+| `extra` | `egress.trackers_extra`: the admin's patterns. The built-in ones are not sent. |
+
+A pattern is `host` or `host/path-prefix`, lowercase, without scheme, port,
+query or wildcards. The host matches itself and every name below it; `*` as
+the host matches any, and only with a path prefix of at least 3 characters. The
+prefix is compared with the address's raw path, case-sensitive; the query plays
+no part. Only `http` and `https` addresses match.
+
+While blocking is enforced, the server refuses trackers by these patterns too,
+before anything leaves it: `imageUrl` answers `403` "Tracker blocked.", and
+`imageSizesUrl` answers `{"url": …, "failed": true}` for them. Trackers in CSS
+(`background-image`) are only caught there.
+
+The session state changes when the admin changes any of this, so clients fetch
+the session again.
 
 ## HTTP/2 to the browser
 

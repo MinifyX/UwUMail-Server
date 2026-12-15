@@ -5,7 +5,9 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 
-use crate::common::{PASSWORD, basic, server};
+use uwumail_smtp::egress::{Egress, EgressConfig};
+
+use crate::common::{PASSWORD, basic, server, server_with};
 
 fn sizes(account: &str, login: &str, body: String) -> Request<Body> {
     Request::post(format!("/jmap/image/{account}/sizes"))
@@ -47,4 +49,59 @@ async fn sizes_are_told_line_by_line_and_only_for_the_web() {
     );
     let anonymous = Request::post(format!("/jmap/image/{account}/sizes")).body(Body::from(urls.to_string())).unwrap();
     assert_eq!(server.request(anonymous).await.0, StatusCode::UNAUTHORIZED);
+}
+
+fn picture(account: &str, url: &str) -> Request<Body> {
+    Request::get(format!("/jmap/image/{account}?url={url}"))
+        .header(header::AUTHORIZATION, basic("mini@example.org", PASSWORD))
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trackers_are_told_in_the_session_and_refused_while_enforced() {
+    let egress = Egress::direct();
+    let server = server_with({
+        let egress = egress.clone();
+        move |jmap| jmap.with_egress(egress)
+    })
+    .await;
+    let session = server.session_of("mini@example.org").await;
+    assert_eq!(
+        session["capabilities"]["urn:uwumail:jmap:remote"]["trackers"],
+        json!({ "block": true, "enforced": false, "extra": [] })
+    );
+    let account = server.account_id("mini@example.org").await;
+    // Refused before the egress is asked, so not even its name is looked up.
+    let tracker = "https://u1.ct.sendgrid.invalid/wf/open%3Fupn%3Dx";
+
+    egress
+        .reconfigure(&EgressConfig {
+            trackers_enforce: true,
+            trackers_extra: vec!["pixel.example.net".into()],
+            ..EgressConfig::default()
+        })
+        .unwrap();
+    let enforced = server.session_of("mini@example.org").await;
+    assert_eq!(
+        enforced["capabilities"]["urn:uwumail:jmap:remote"]["trackers"],
+        json!({ "block": true, "enforced": true, "extra": ["pixel.example.net"] })
+    );
+    assert_ne!(enforced["state"], session["state"], "clients learn the admin changed it");
+    let suffix = |state: &str| state.rsplit_once("-t").unwrap().1[..8].to_owned();
+    let (_, body) = server
+        .api_as(&basic("mini@example.org", PASSWORD), &["urn:ietf:params:jmap:core"], json!([["Core/echo", {}, "0"]]))
+        .await;
+    assert_eq!(suffix(body["sessionState"].as_str().unwrap()), suffix(enforced["state"].as_str().unwrap()));
+
+    let (status, body) = server.request(picture(&account, tracker)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["detail"], "Tracker blocked.");
+    let urls = json!({ "urls": ["https://pixel.example.net/a.gif"] });
+    let (status, body) = server.request(sizes(&account, "mini@example.org", urls.to_string())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        json!({ "url": "https://pixel.example.net/a.gif", "failed": true })
+    );
 }

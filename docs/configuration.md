@@ -225,6 +225,13 @@ may take on disk; when it is full the pictures asked for least lately go first,
 and `0` keeps nothing. How long a picture may take and how many each person
 fetches at a time is in [jmap-remote.md](jmap-remote.md#patience).
 
+Tracking pixels in mail are left unfetched by the readers
+([jmap-remote.md](jmap-remote.md#trackers)). `egress.trackers` (default `true`)
+is the default for everyone, which each person can change.
+`egress.trackers_enforce` (default `false`) blocks them for everyone, and the
+server then refuses to fetch them too. `egress.trackers_extra` adds the admin's
+own patterns, up to 100: `pixel.example.net` or `news.example.org/t/`.
+
 ```toml
 [egress]
 proxy = "http://gluetun:8888"
@@ -235,11 +242,15 @@ fetch = false
 image_cache_mb = 1024
 assist = false
 parcels = false
+trackers = true
+trackers_enforce = false
+trackers_extra = []
 ```
 
 As environment variables: `UWUMAIL_EGRESS__PROXY`, `UWUMAIL_EGRESS__FALLBACK`,
 `UWUMAIL_EGRESS__PICTURES`, `UWUMAIL_EGRESS__UPDATES`, `UWUMAIL_EGRESS__FETCH`,
-`UWUMAIL_EGRESS__IMAGE_CACHE_MB`, `UWUMAIL_EGRESS__ASSIST` and `UWUMAIL_EGRESS__PARCELS`.
+`UWUMAIL_EGRESS__IMAGE_CACHE_MB`, `UWUMAIL_EGRESS__ASSIST`, `UWUMAIL_EGRESS__PARCELS`,
+`UWUMAIL_EGRESS__TRACKERS` and `UWUMAIL_EGRESS__TRACKERS_ENFORCE`.
 What the config file or a non-empty variable sets is locked in the portal; the
 empty `UWUMAIL_EGRESS_PROXY=` and `UWUMAIL_EGRESS_FALLBACK=` that `compose.yaml`
 passes on leave them to the portal. A proxy login belongs in `.env` or the

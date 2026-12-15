@@ -123,6 +123,10 @@ pub const SETTINGS: &[SettingSpec] = &[
     spec("egress.fetch", SettingKind::Bool),
     // The shared cache of remote pictures in messages, in megabytes; 0 keeps none (docs/jmap-remote.md).
     spec("egress.image_cache_mb", SettingKind::Integer { min: 0, max: 102_400 }),
+    // Tracking pixels: readers leave them unfetched; enforced, the picture proxy refuses them too.
+    spec("egress.trackers", SettingKind::Bool),
+    spec("egress.trackers_enforce", SettingKind::Bool),
+    spec("egress.trackers_extra", SettingKind::List),
     spec("egress.assist", SettingKind::Bool),
     spec("egress.parcels", SettingKind::Bool),
     // Daily TLS reports (RFC 8460) to the domains mail went to, when they ask for them.
@@ -248,6 +252,16 @@ pub fn check_value(spec: &SettingSpec, value: &Value) -> Result<(), String> {
             value.as_array().into_iter().flatten().filter_map(Value::as_str).find(|trap| !is_one_address(trap))
     {
         return Err(format!("spam.traps: {bad} is not a single address"));
+    }
+    if spec.key == "egress.trackers_extra"
+        && let Some(bad) = value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .find(|pattern| uwumail_smtp::trackers::parse_pattern(pattern).is_err())
+    {
+        return Err(format!("egress.trackers_extra: {bad} is not a host or host/path"));
     }
     Ok(())
 }
@@ -386,6 +400,11 @@ mod tests {
         for catch_all in ["*@example.org", "@example.org", "example.org", "a@b@example.org", "x%@example.org"] {
             assert!(check_value(traps, &json!([catch_all])).is_err(), "{catch_all}");
         }
+        let trackers = spec_for("egress.trackers_extra").unwrap();
+        assert!(check_value(trackers, &json!(["pixel.example.net", "news.example.org/t/", "*/px/o"])).is_ok());
+        let error = check_value(trackers, &json!(["pixel.example.net", "*"])).unwrap_err();
+        assert_eq!(error, "egress.trackers_extra: * is not a host or host/path");
+        assert!(check_value(trackers, &json!(["https://pixel.example.net"])).is_err());
         assert!(spec_for("hostname").is_none(), "the host name stays in the config file");
     }
 }

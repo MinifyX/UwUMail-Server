@@ -831,6 +831,43 @@ function RoutesFields({ form, vpn }: { form: Form; vpn: VpnView }) {
         label={t("vpn.routes.imageCache")}
         hint={t("vpn.routes.imageCacheHint")}
       />
+      <ToggleField
+        form={form}
+        settingKey="egress.trackers"
+        label={t("vpn.routes.trackers")}
+        hint={t("vpn.routes.trackersHint")}
+      />
+      <ToggleField
+        form={form}
+        settingKey="egress.trackers_enforce"
+        label={t("vpn.routes.trackersEnforce")}
+        hint={t("vpn.routes.trackersEnforceHint")}
+      />
+      <Field
+        label={t("vpn.routes.trackersExtra")}
+        hint={form.locked("egress.trackers_extra") ? <LockedHint /> : t("vpn.routes.trackersExtraHint")}
+      >
+        {(id) => (
+          <textarea
+            id={id}
+            rows={2}
+            disabled={form.locked("egress.trackers_extra")}
+            autoComplete="off"
+            spellCheck={false}
+            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
+            value={((form.value("egress.trackers_extra") as string[] | null) ?? []).join("\n")}
+            onChange={(event) =>
+              form.set(
+                "egress.trackers_extra",
+                event.target.value
+                  .split(/\s+/)
+                  .map((line) => line.trim())
+                  .filter(Boolean),
+              )
+            }
+          />
+        )}
+      </Field>
       <Field
         label={t("vpn.routes.proxy")}
         hint={
@@ -910,6 +947,9 @@ export function VpnPage() {
           "egress.parcels",
           "egress.fallback",
           "egress.image_cache_mb",
+          "egress.trackers",
+          "egress.trackers_enforce",
+          "egress.trackers_extra",
           "egress.proxy",
         ]}
         onSaved={() => {
