@@ -127,6 +127,7 @@ is handed to the others.
 | `language` | `"system"`, `"de"`, `"en"`, `"fr"`, `"nl"`, `"ja"` or `"zh"` (Simplified Chinese) |
 | `conversations` | `true` or `false` |
 | `remoteImages` | `"ask"` or `"always"` |
+| `blockTrackers` | `"server"`, `"on"` or `"off"`: leave tracking pixels unfetched; `"server"` follows the server's default ([jmap-remote.md](jmap-remote.md#trackers)), ignored while the server enforces it |
 | `mailAppearance` | `"auto"`, `"light"` or `"dark"` |
 | `senderPictures` | `true` or `false` |
 | `undoSendSeconds` | `0`, `5`, `10`, `20` or `30`: how long a submission waits before it goes; the server applies it ([jmap-sending.md](jmap-sending.md)), 10 when not set |

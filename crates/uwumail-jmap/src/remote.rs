@@ -15,6 +15,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uwumail_smtp::egress::EgressError;
 use uwumail_smtp::remote_images::{MAX_URL_LENGTH, PictureError};
+use uwumail_smtp::trackers;
 
 use crate::auth::ClientInfo;
 use crate::{Jmap, ids, pictures};
@@ -26,6 +27,13 @@ pub const MAX_SIZES: usize = 200;
 fn problem(status: StatusCode, detail: &str) -> Response {
     let body = json!({ "type": "about:blank", "status": status.as_u16(), "detail": detail });
     (status, [(header::CONTENT_TYPE, "application/problem+json")], body.to_string()).into_response()
+}
+
+/// While the admin enforces blocking, the proxy never fetches a tracking pixel (docs/jmap-remote.md,
+/// "Trackers"); otherwise leaving it out is the reader's job.
+fn refused_tracker(jmap: &Jmap, url: &str) -> bool {
+    let policy = jmap.inner.egress.trackers();
+    policy.enforced && trackers::matches(url, &policy.extra)
 }
 
 #[derive(Deserialize)]
@@ -50,6 +58,9 @@ pub async fn image(
     }
     if query.url.len() > MAX_URL_LENGTH {
         return problem(StatusCode::BAD_REQUEST, "The picture's address is too long.");
+    }
+    if refused_tracker(&jmap, &query.url) {
+        return problem(StatusCode::FORBIDDEN, "Tracker blocked.");
     }
     let picture = match jmap.inner.remote_images.get(owner.id, &query.url).await {
         Ok(picture) => picture,
@@ -120,12 +131,15 @@ pub async fn sizes(
     urls.sort();
     urls.dedup();
     let images = jmap.inner.remote_images.clone();
+    let policy = jmap.inner.egress.trackers();
     let asking: FuturesUnordered<_> = urls
         .into_iter()
         .map(|url| {
             let images = images.clone();
+            let tracker = policy.enforced && trackers::matches(&url, &policy.extra);
             async move {
-                let line = match images.size(owner.id, &url).await {
+                let found = if tracker { Err(()) } else { images.size(owner.id, &url).await.map_err(drop) };
+                let line = match found {
                     Ok(Some(size)) => json!({ "url": url, "width": size.width, "height": size.height }),
                     Ok(None) => json!({ "url": url, "width": null, "height": null }),
                     Err(_) => json!({ "url": url, "failed": true }),

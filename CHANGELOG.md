@@ -3,6 +3,17 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.58.0
+
+- Tracking pixels: the webmail and the apps no longer fetch tracking pixels in mail (tiny or hidden
+  pictures, and the open-pixel addresses of the big sending services). The stored mail is not changed
+  and links are never touched. New settings under *VPN & proxy*: `egress.trackers` (the default for
+  everyone, on), `egress.trackers_enforce` (nobody can switch it off, and the picture proxy refuses
+  trackers too) and `egress.trackers_extra` (own patterns like `pixel.example.net` or
+  `news.example.org/t/`). The session's `urn:uwumail:jmap:remote` capability tells the readers
+  (`trackers`), and the synced user setting `blockTrackers` (`server`, `on`, `off`) is accepted
+  (docs/jmap-remote.md, "Trackers"). Update the server before the webmail and the apps.
+
 ## 0.57.0
 
 - UwUDocs: an account can be connected to its own UwUDocs with the pairing code UwUDocs shows

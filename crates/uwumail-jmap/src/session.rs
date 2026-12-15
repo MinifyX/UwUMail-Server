@@ -147,6 +147,15 @@ pub fn internal_state(domains: Option<&[String]>) -> String {
     format!("-i{}", hex::encode(&hash.finalize()[..4]))
 }
 
+/// The admin's tracker policy for readers (docs/jmap-remote.md, "Trackers") and the part of the
+/// session state that moves with it, so clients fetch the session again when the admin changes it.
+pub fn trackers(egress: &uwumail_smtp::egress::Egress) -> (Value, String) {
+    use sha2::{Digest, Sha256};
+    let policy = json!(*egress.trackers());
+    let hash = Sha256::digest(policy.to_string().as_bytes());
+    (policy, format!("-t{}", hex::encode(&hash[..4])))
+}
+
 /// What the account's MaskedEmail capability says (a UwUMail addition to Fastmail's extension):
 /// the domains it may make masked addresses on and the one a new one goes to without `domain`.
 pub async fn masked_capability(store: &uwumail_store::Store, account_id: i64) -> Value {
@@ -437,8 +446,10 @@ pub async fn handle(State(jmap): State<Jmap>, client: Option<Extension<ClientInf
             keep_shipments(&mut document, account.id, &all, switches.as_deref(), &carriers);
             let shipments_state = shipments_state(switches.as_deref());
             let news_state = add_news(&jmap.inner.store, &mut document, &account);
+            let (trackers, trackers_state) = trackers(&jmap.inner.egress);
+            document["capabilities"][REMOTE]["trackers"] = trackers;
             document["state"] = json!(format!(
-                "{}{}{internal_state}{masked_state}{shipments_state}{picture_state}{assist_state}{backups_state}{news_state}",
+                "{}{}{internal_state}{masked_state}{shipments_state}{trackers_state}{picture_state}{assist_state}{backups_state}{news_state}",
                 session_state(&account),
                 crate::sharing::state_suffix(&shared)
             ));

@@ -400,6 +400,7 @@ pub fn validate_setting(key: &str, value: &Value) -> Result<(), SettingProblem> 
             return crate::prm::validate_setting_value(value).map_err(|why| invalid(format!("{key} {why}")));
         }
         "remoteImages" => return one_of(key, value, &["ask", "always"]),
+        "blockTrackers" => return one_of(key, value, &["server", "on", "off"]),
         "assist.currency" => return one_of(key, value, &["EUR", "USD"]),
         "nyu.animations" => return one_of(key, value, &["on", "reduced", "off"]),
         "mailAppearance" => return one_of(key, value, &["auto", "light", "dark"]),
@@ -722,6 +723,7 @@ mod tests {
             ("language", json!("fr"), json!("klingon")),
             ("conversations", json!(true), json!("on")),
             ("remoteImages", json!("always"), json!("never")),
+            ("blockTrackers", json!("off"), json!("maybe")),
             ("mailAppearance", json!("auto"), json!("system")),
             ("senderPictures", json!(false), json!(0)),
             ("undoSendSeconds", json!(20), json!(15)),

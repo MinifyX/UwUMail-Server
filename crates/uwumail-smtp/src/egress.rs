@@ -40,6 +40,7 @@ use tokio::sync::Semaphore;
 use url::Url;
 
 use crate::fetch::{check_url, is_public};
+use crate::trackers::TrackerPolicy;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -84,6 +85,13 @@ pub struct EgressConfig {
     /// Asking parcel carriers where a parcel is (docs/jmap-shipments.md) takes the proxy. Off unless
     /// switched on: the carrier learns the number either way, never more.
     pub parcels: bool,
+    /// Readers leave tracking pixels in mail unfetched unless the person switches it off
+    /// (docs/jmap-remote.md, "Trackers"). On unless switched off.
+    pub trackers: bool,
+    /// Tracking pixels are never fetched, whatever a person chose; the picture proxy refuses them too.
+    pub trackers_enforce: bool,
+    /// The admin's tracker patterns on top of the built-in ones: `host` or `host/path-prefix`.
+    pub trackers_extra: Vec<String>,
 }
 
 impl Default for EgressConfig {
@@ -98,7 +106,18 @@ impl Default for EgressConfig {
             assist: false,
             _spamnet: None,
             parcels: false,
+            trackers: true,
+            trackers_enforce: false,
+            trackers_extra: Vec::new(),
         }
+    }
+}
+
+fn tracker_policy(config: &EgressConfig) -> TrackerPolicy {
+    TrackerPolicy {
+        block: config.trackers || config.trackers_enforce,
+        enforced: config.trackers_enforce,
+        extra: config.trackers_extra.clone(),
     }
 }
 
@@ -796,6 +815,8 @@ struct Setup {
     breaker: Arc<Breaker>,
     /// The most the cache of remote pictures may hold on disk, in bytes; 0 keeps nothing.
     image_cache_bytes: u64,
+    /// What readers and the picture proxy do with tracking pixels.
+    trackers: Arc<TrackerPolicy>,
 }
 
 /// How long connecting may take; shorter in tests.
@@ -896,7 +917,11 @@ impl Egress {
 
     /// Checks a configuration without putting it into effect.
     pub fn check(config: &EgressConfig) -> Result<(), String> {
-        Proxy::parse(&config.proxy).map(|_| ())
+        Proxy::parse(&config.proxy)?;
+        for pattern in &config.trackers_extra {
+            crate::trackers::parse_pattern(pattern).map_err(|why| format!("egress.trackers_extra: {why}"))?;
+        }
+        Ok(())
     }
 
     /// Straight from the server, for tools and tests that have no configuration.
@@ -964,6 +989,7 @@ impl Egress {
             unsubscribe: post.clone(),
             breaker,
             image_cache_bytes: EgressConfig::default().image_cache_mb * 1024 * 1024,
+            trackers: Arc::new(tracker_policy(&EgressConfig::default())),
         };
         Egress {
             shared: Arc::new(Shared {
@@ -1040,6 +1066,7 @@ impl Egress {
             routes,
             breaker,
             image_cache_bytes: config.image_cache_mb.saturating_mul(1024 * 1024),
+            trackers: Arc::new(tracker_policy(config)),
         };
         *self.shared.setup.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(setup);
         Ok(())
@@ -1052,6 +1079,11 @@ impl Egress {
     /// The most the cache of remote pictures may hold on disk, in bytes (`egress.image_cache_mb`).
     pub fn image_cache_limit(&self) -> u64 {
         self.setup().image_cache_bytes
+    }
+
+    /// What readers and the picture proxy do with tracking pixels (`egress.trackers*`).
+    pub fn trackers(&self) -> Arc<TrackerPolicy> {
+        self.setup().trackers.clone()
     }
 
     /// Whether requests leave through a proxy.

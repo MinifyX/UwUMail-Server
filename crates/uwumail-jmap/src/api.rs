@@ -180,8 +180,11 @@ pub async fn process(jmap: &Jmap, login: Login, value: Value) -> Result<Value, R
     };
     // And whether News is on (docs/news.md).
     let news = if masked_only { String::new() } else { session::news_state(&jmap.inner.store, &ctx.account) };
+    // And the admin's tracker policy (docs/jmap-remote.md, "Trackers"), where the session has it, so
+    // this stays a prefix of the session's state.
+    let trackers = if masked_only { String::new() } else { session::trackers(&jmap.inner.egress).1 };
     let state = format!(
-        "{}{}{internal}{masked}{shipments}{news}",
+        "{}{}{internal}{masked}{shipments}{trackers}{news}",
         session::session_state(&ctx.account),
         crate::sharing::state_suffix(&shared)
     );
