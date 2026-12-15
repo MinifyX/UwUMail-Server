@@ -156,11 +156,12 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # Test-only helpers
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "webpki-roots"] }
 
-# Thin LTO over 16 codegen units builds several times faster in CI than fat LTO over one, for a
-# difference at run time too small to notice in a mail server that mostly waits on the network.
+# No LTO across crates: thin LTO over the whole program redid the optimisation of every
+# dependency on each build (about 4.5 of 7 minutes in CI, cached dependencies or not). Each crate
+# is still optimised on its own; a mail server that mostly waits on the network won't notice.
 [profile.release]
 codegen-units = 16
-lto = "thin"
+lto = false
 opt-level = 3
 panic = "abort"
 strip = true

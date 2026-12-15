@@ -230,6 +230,8 @@ jobs:
           # The runner image is in the key: the cache built on ubuntu-26.04 still held the aws-lc
           # objects that crash without AVX, and a cache restored as a full match never rebuilds them.
           key: release-${{ matrix.arch }}-${{ matrix.runner }}
+          # Count up after changing [profile.release], see the test job.
+          prefix-key: v1-rust
       - name: Build
         run: cargo build --release --locked -p uwumail-server --target ${{ matrix.target }}
       - name: Collect the binary
