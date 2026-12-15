@@ -2693,6 +2693,24 @@ async fn a_decoy_login_sends_into_nowhere() {
     assert!(events.iter().any(|e| e.kind == "send" && e.protocol == "smtp"), "{events:?}");
 }
 
+/// A decoy session reads no message bigger than its 10 MB fake mailbox, whatever the server allows.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_decoy_session_takes_no_message_bigger_than_its_mailbox() {
+    use base64::Engine as _;
+    let config = SmtpConfig { require_tls_for_auth: false, ..SmtpConfig::default() };
+    assert!(config.max_message_size > uwumail_store::HONEYPOT_QUOTA_BYTES as usize);
+    let a = start_with("a.test", &["mini"], &[], config).await;
+    a.smtp.store().add_honeypot_decoy("admin@example.net", "en").await.unwrap();
+
+    let mut session = RawSession::connect(a.submission).await;
+    session.command("EHLO client.test").await;
+    let plain = base64::engine::general_purpose::STANDARD.encode("\0admin@example.net\0anything");
+    assert!(session.command(&format!("AUTH PLAIN {plain}")).await.starts_with("235"));
+    let too_big = session.command("MAIL FROM:<admin@example.net> SIZE=20000000").await;
+    assert!(too_big.starts_with("552"), "{too_big}");
+    assert!(session.command("MAIL FROM:<admin@example.net> SIZE=2000").await.starts_with("250"));
+}
+
 /// The honeypot's SMTP knows no name server: a lookup ends at once with nothing, never a query.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_honeypot_smtp_asks_no_name_server() {

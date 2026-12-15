@@ -746,6 +746,7 @@ impl Session {
                                     // Judged by the size the chunk announces, before any of it is read:
                                     // the buffer never holds more than the limit, as with DATA
                                     // (security-audit-0.8.0 T-1).
+                                    let max_size = self.message_limit(max_size);
                                     state = if !self.message_too_big && chunk_fits(self.message.len(), size, max_size) {
                                         State::Bdat(BdatReceiver::new(size, last))
                                     } else {
@@ -792,7 +793,7 @@ impl Session {
                             let message = std::mem::take(&mut self.message);
                             self.messages_ended += 1;
                             self.finish_message(message).await?;
-                        } else if self.message.len() > max_size {
+                        } else if self.message.len() > self.message_limit(max_size) {
                             self.message = Vec::new();
                             self.message_too_big = true;
                             state = State::DataDiscard(DummyDataReceiver::new_data(receiver));
@@ -1223,6 +1224,14 @@ impl Session {
         }
     }
 
+    /// The largest message this session reads: a decoy's fake mailbox holds no more anyway.
+    fn message_limit(&self, max_size: usize) -> usize {
+        match self.decoy {
+            Some(_) => max_size.min(uwumail_store::HONEYPOT_QUOTA_BYTES as usize),
+            None => max_size,
+        }
+    }
+
     async fn mail(&mut self, from: MailFrom<String>) -> std::io::Result<Next> {
         if self.helo.is_none() {
             self.error("503 5.5.1 Say EHLO first\r\n").await?;
@@ -1232,7 +1241,12 @@ impl Session {
             self.error("503 5.5.1 Nested MAIL command\r\n").await?;
             return Ok(Next::Continue);
         }
+        let max_size = self.message_limit(self.smtp.inner.live().smtp.max_message_size);
         if let Some(decoy) = &self.decoy {
+            if from.size > max_size {
+                self.error("552 5.3.4 Message too big\r\n").await?;
+                return Ok(Next::Continue);
+            }
             let address = from.address.trim().to_owned();
             if !address.eq_ignore_ascii_case(&decoy.account.login) {
                 let text = format!("553 5.7.1 You are not allowed to send as <{address}>\r\n");
@@ -1249,7 +1263,7 @@ impl Session {
         }
         let smtp = self.smtp.clone();
         let ctx = &smtp.inner;
-        if from.size > ctx.live().smtp.max_message_size {
+        if from.size > max_size {
             self.error("552 5.3.4 Message too big\r\n").await?;
             return Ok(Next::Continue);
         }

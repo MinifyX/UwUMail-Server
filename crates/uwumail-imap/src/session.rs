@@ -229,6 +229,14 @@ where
 
     /// How long the next command (or answer to a challenge) may take to arrive. Before logging
     /// in, also no longer than what is left of [`PRE_LOGIN_LIMIT`].
+    /// The largest APPEND a logged-in session takes; a decoy's fake mailbox holds no more anyway.
+    fn max_append(&self) -> usize {
+        match self.decoy {
+            Some(_) => self.imap.max_append.min(uwumail_store::HONEYPOT_QUOTA_BYTES as usize),
+            None => self.imap.max_append,
+        }
+    }
+
     fn read_limit(&self) -> Duration {
         if self.account.is_some() {
             return IDLE_CLIENT_TIMEOUT;
@@ -331,7 +339,7 @@ where
             // a user name and a password.
             let (limit, in_all) = match self.account {
                 None => (MAX_LITERAL_BEFORE_LOGIN, MAX_COMMAND_BEFORE_LOGIN),
-                Some(_) if is_append => (self.imap.max_append, self.imap.max_append + MAX_COMMAND),
+                Some(_) if is_append => (self.max_append(), self.max_append() + MAX_COMMAND),
                 Some(_) => (MAX_COMMAND, 2 * MAX_COMMAND),
             };
             if size > limit || command.len() + size > in_all {
@@ -424,7 +432,7 @@ where
         let result = match body {
             CommandBody::Capability => {
                 let capabilities = match self.account {
-                    Some(_) => capabilities_after_login(self.imap.max_append),
+                    Some(_) => capabilities_after_login(self.max_append()),
                     None => CAPABILITIES_BEFORE_LOGIN.to_owned(),
                 };
                 self.send(format!("* CAPABILITY {capabilities}\r\n").as_bytes()).await?;
@@ -695,7 +703,7 @@ where
                 self.changes = Some(self.store.subscribe_changes());
                 self.login = Some(LiveLogin::new(&account, credential));
                 self.account = Some(account);
-                let capabilities = capabilities_after_login(self.imap.max_append);
+                let capabilities = capabilities_after_login(self.max_append());
                 self.send(format!("{tag} OK [CAPABILITY {capabilities}] Logged in, hi\r\n").as_bytes()).await?;
                 Ok(Flow::Continue)
             }
@@ -708,7 +716,7 @@ where
                 self.decoy = Some(session);
                 self.changes = Some(self.store.subscribe_changes());
                 self.account = Some(account);
-                let capabilities = capabilities_after_login(self.imap.max_append);
+                let capabilities = capabilities_after_login(self.max_append());
                 self.send(format!("{tag} OK [CAPABILITY {capabilities}] Logged in, hi\r\n").as_bytes()).await?;
                 Ok(Flow::Continue)
             }
