@@ -114,6 +114,37 @@ pub async fn prepare_upload(bytes: Vec<u8>) -> Result<Prepared, PictureError> {
     tokio::task::spawn_blocking(move || prepare(&bytes)).await.map_err(|_| PictureError::Broken)?
 }
 
+/// A contact photo cut to the part Apple's Contacts shows (`crop`: x from the left, y from the
+/// bottom, width, height), at most [`STORED_SIZE`] wide. None when the photo can't be read or the
+/// crop leaves nothing of it.
+pub async fn crop_contact_photo(bytes: Vec<u8>, crop: [i64; 4]) -> Option<(Vec<u8>, &'static str)> {
+    let _permit = DECODING.acquire().await.ok()?;
+    tokio::task::spawn_blocking(move || cropped(&bytes, crop)).await.ok()?
+}
+
+fn cropped(bytes: &[u8], [x, y, width, height]: [i64; 4]) -> Option<(Vec<u8>, &'static str)> {
+    let picture = decode(bytes, MAX_DIMENSION).ok()?;
+    let (w, h) = (i64::from(picture.width()), i64::from(picture.height()));
+    let top = h - y - height;
+    // Zoomed out, Apple's crop reaches past the photo; only the part on it is kept.
+    let (left, right) = (x.max(0), (x + width).min(w));
+    let (top, bottom) = (top.max(0), (top + height).min(h));
+    if right <= left || bottom <= top {
+        return None;
+    }
+    let part = picture.crop_imm(left as u32, top as u32, (right - left) as u32, (bottom - top) as u32);
+    let part = if part.width().max(part.height()) > STORED_SIZE {
+        part.resize(STORED_SIZE, STORED_SIZE, FilterType::Lanczos3)
+    } else {
+        part
+    };
+    if has_transparency(&part) {
+        Some((encode_png(&part).ok()?, "image/png"))
+    } else {
+        Some((encode_jpeg(&part.to_rgb8()).ok()?, "image/jpeg"))
+    }
+}
+
 /// Turns an upload into the picture that is stored: decoded, the centre square cut out, scaled to
 /// at most [`STORED_SIZE`] and written anew — JPEG, or PNG when it has see-through parts. CPU-bound:
 /// callers run it on the blocking pool.
@@ -365,6 +396,30 @@ pub fn sample(width: u32, height: u32, format: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Apple counts y from the bottom: (0, 0) is the photo's lower part.
+    #[test]
+    fn contact_photos_are_cut_as_apple_chose() {
+        let photo =
+            RgbaImage::from_fn(100, 200, |_, y| image::Rgba(if y < 100 { [0, 0, 255, 255] } else { [255, 0, 0, 255] }));
+        let mut png = Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(photo).write_to(&mut png, ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+
+        let (bytes, media_type) = cropped(&png, [0, 0, 100, 100]).unwrap();
+        assert_eq!(media_type, "image/jpeg");
+        let part = image::load_from_memory(&bytes).unwrap().to_rgb8();
+        assert_eq!(part.dimensions(), (100, 100));
+        assert!(part.get_pixel(50, 50).0[0] > 200, "the lower, red half");
+
+        let (bytes, _) = cropped(&png, [-50, 150, 100, 100]).unwrap();
+        assert_eq!(
+            image::load_from_memory(&bytes).unwrap().to_rgb8().dimensions(),
+            (50, 50),
+            "only what is on the photo"
+        );
+        assert_eq!(cropped(&png, [500, 0, 100, 100]), None, "nothing of it");
+    }
 
     #[test]
     fn uploads_become_squares_of_at_most_512() {

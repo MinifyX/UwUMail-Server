@@ -149,7 +149,8 @@ picture that stands for one address, as the signed-in account sees it, or
 1. **The reader's own contact photo**: the first card with a photo and this
    address (the default address book first, then the others, then those shared
    with the reader). A photo carried in the card (`data:`, or vCard 3 base64)
-   is handed out as it is when it is a PNG, JPEG, GIF or WebP; one that is only
+   is handed out as it is when it is a PNG, JPEG, GIF or WebP, cut to the part
+   Apple's Contacts chose when the card says so (`X-ABCROP-RECTANGLE`); one that is only
    an `https:` link is fetched like a remote picture (same guards, egress and
    size limit, 20 seconds) and kept a day for that account.
 2. **Someone on this server**: a login, alias (with or without a `+tag`),
