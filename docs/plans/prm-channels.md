@@ -1,6 +1,6 @@
 # PRM 2: channels, bridges, signals and suggestions (plan)
 
-Status: plan, 15.12.2026. Nothing built yet. Builds on [prm.md](prm.md) (PRM 1, shipped in
+Status: contract draft, 15.12.2026. Nothing built yet. Builds on [prm.md](prm.md) (PRM 1, shipped in
 0.41). Mockups: private artifact "UwUMail Kontakte als PRM – Mockups" (round 3 shows the
 channel model). This file becomes the contract once the open questions in §16 are answered; if
 an implementation has to deviate, change this file in the same commit.
@@ -31,6 +31,11 @@ Decisions (Lorin, 15.12.2026):
 | Debts | Payment mails in **both** directions become suggestions (settle / subtract / ignore), a balance per person. |
 | Rhythm | Suggested at most once per person, after ≥ 4 real contacts, only in the weekly digest, with "don't suggest again". |
 | Settings | Every option on its own, plus presets per area and a few presets for all of UwUMail (§11). |
+| Off by default | PRM (1 and 2) is an add-on to the normal address book and **off** until the person switches it on (§11.1). |
+| Search | Contact search stays first-class with PRM on: a search field at the top of Kontakte, always. Chat messages are found **only in the profile**, never in the mail search. |
+| Chat view | A **full chat view** per conversation (read only), besides the excerpts in the timeline. |
+| Retention | Chat text never expires. |
+| Calls in chats | A one-to-one call in a chat service is a **call** signal (bridge sends `kind: "call"`). Group voice rooms are not tracked. |
 
 ## 2. Concepts
 
@@ -80,7 +85,7 @@ New capability `urn:uwumail:jmap:prmchannels`, given under the same condition as
 |---|---|---|
 | `PrmChannel` | get, changes, set | `set` create returns the bridge token **once** (`bridgeToken`), `rotateToken: true` makes a new one |
 | `PrmHandle` | get, changes, query, set | `set` only changes `contactId`, `ignored`; filter `unassigned: true` |
-| `PrmMessage` | get, query, changes | read only; query by `contactId`, `channelId`, `before`, `text` (FTS); sorted by `sentAt` |
+| `PrmMessage` | get, query, changes | read only; query by `contactId`, `channelId`, `conversationId`, `before`, `text` (FTS); sorted by `sentAt`. Used by the timeline excerpts, the full chat view and the search **inside a profile**. Not part of `Email/query` or the global search |
 | `PrmSignal` | query | per card, for the timeline ("WhatsApp · 14 messages" rows are grouped per channel and day by the client) |
 | `PrmPhotoSource` | get, set, `PrmPhotoSource/test` | secrets write-only |
 | `PrmPhotoPerson` | get, query, set | mapping like `PrmHandle` |
@@ -124,9 +129,14 @@ in any language is small.
   "text": "Schick mir die mal …",
   "attachments": [{ "kind": "image", "name": "IMG_0042.jpg", "size": 812345 }],
   "editedAt": null,
-  "deleted": false
+  "deleted": false,
+  "kind": "message"
 }
 ```
+
+- `kind`: `message` (default) or `call`. A call has `durationSeconds` and no `text`; it is stored
+  as a message row without text and gives a signal like a call in the built-in `call` channel.
+  Only one-to-one calls; group calls and voice rooms are never sent.
 
 - Idempotent on `(conversationRef, externalId)`: a resend with a newer `editedAt` updates the
   text, `deleted: true` blanks it and keeps the row as a signal.
@@ -275,6 +285,21 @@ last run:
 
 ## 11. Settings and presets
 
+### 11.1 PRM switch
+
+- One setting `prm.enabled`, **default `false`** for new accounts. Off means: Kontakte is the
+  plain address book (list, search, card, edit, groups), no Heute page, no PRM fields or tabs,
+  no PRM notifications, no bridges accepted (`/api/bridge/v1` answers 403 `prmDisabled`), no
+  AI runs. Data already stored is kept, not shown, and comes back when switched on.
+- Migration: accounts that already have PRM data (any `prm_entries` row or a `uwu*` card
+  property set) get `prm.enabled = true`, so nobody loses what they use today.
+- On: Kontakte gets the PRM pages, but the address book stays first: the search field sits at the
+  top of the Kontakte sidebar on every page ("Kontakte suchen", ⌘K / Ctrl+K), typing shows
+  matching cards at once, and "Alle Kontakte" is a normal alphabetical list with the PRM columns
+  as an option. A setting `prm.start` (`today` | `all`, default `today`) picks the start page.
+- The capability `urn:uwumail:jmap:prm` and `…:prmchannels` stay in the session either way; the
+  account entry gets `enabled: Boolean` so clients know what to show.
+
 - Every PRM 2 option is a setting of its own (`prm.*` keys, per account).
 - **Per area preset** ("Kontakte", later "Spam", "Pakete" …): `off | balanced | on | custom`.
   The preset is not stored as a value of its own: the server compares the area's settings with
@@ -334,6 +359,9 @@ separate plan.
 | Screen | Client (desktop + mobile) | Webmail |
 |---|---|---|
 | Heute | channel button per person (opens `link_template`), "Hab mich gemeldet", suggestions (payments, rhythm, "Wem gehört …?"), this week | same, desktop layout |
+| Kontakte (PRM off) | the plain address book as today | same |
+| Search | search field at the top of Kontakte on every page, ⌘K / Ctrl+K | same |
+| Chat view | full read-only chat per conversation, search inside it | same |
 | Profile | main button = most used channel; tags show "meist <Kanal>"; cheat sheet; timeline of signals grouped per channel and day, messages readable inline (read only) | same |
 | Capture | sheet with text / voice note, proposals to tick | text only |
 | Channels | list, create (name, icon, colour, link template), bridge token + status, per-channel "store text", delete | same |
@@ -358,9 +386,6 @@ separate plan.
 
 ## 16. Open questions
 
-- Should messages of a channel expire (e.g. keep text 1 year, signals forever)? Default now:
-  keep everything.
-- Search: do chat messages show up in the normal mail search, or only in the profile?
-- Can the person read a full conversation as a chat view, or only the timeline excerpts?
-- Group chats are ignored: should "we were both in a voice channel" (no messages) count via a
-  bridge as a signal without text later?
+None at the moment. Answered 15.12.2026: chat text never expires; chats are searched only in the
+profile; a full chat view exists; one-to-one calls in chat services count as calls, group voice
+rooms are not tracked; PRM is off by default (§11.1).
