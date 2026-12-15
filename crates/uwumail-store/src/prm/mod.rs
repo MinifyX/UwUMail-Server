@@ -8,13 +8,21 @@
 
 mod calendar;
 mod cards;
+mod channels;
 mod entries;
+pub mod presets;
 
 pub(crate) use calendar::{
     apply_setting, calendar_deleted, check_writable_name, follow_language, validate_setting_value,
 };
 pub use cards::is_card_property;
 pub(crate) use cards::{card_written, cards_gone, event_changed, mail_stored, write_card};
+pub use channels::{
+    BridgeChannel, CHANNEL_TYPE, HANDLE_TYPE, HandleFilter, ICONS as CHANNEL_ICONS, IngestResult, MAX_CALLS_PER_UPLOAD,
+    MAX_CHECK_IN_CONTACTS, MAX_CUSTOM_CHANNELS, MAX_HANDLES_PER_CHANNEL, MAX_IMPORT_LINES, MAX_MESSAGE_CHARS,
+    MAX_MESSAGES_PER_CALL, MAX_MESSAGES_PER_DAY, MESSAGE_TYPE, MessageFilter, MessageIn, ParsedLine, import_messages,
+    import_names, normalize_handle, parse_lines_v1, parse_message, parse_prefixed,
+};
 pub use entries::{KINDS as ENTRY_KINDS, MAX_QUERY_LIMIT as MAX_ENTRY_QUERY_LIMIT};
 
 use chrono::{DateTime, NaiveDate};

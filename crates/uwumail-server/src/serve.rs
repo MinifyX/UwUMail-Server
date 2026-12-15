@@ -296,9 +296,11 @@ pub async fn run(
     let mcp = uwumail_mcp::Mcp::new(jmap.clone());
     tasks.spawn(mcp.clone().run(shutdown_rx.clone()));
     web.set_mcp(mcp.clone(), jmap.clone());
-    // Logins that name a honeypot trap go to the fake mailbox instead (docs/honeypot.md).
+    // Logins that name a honeypot trap go to the fake mailbox instead (docs/honeypot.md). Bridge
+    // tokens are never passwords either (docs/bridge-api.md).
     let jmap = crate::honeypot::wrap(jmap.router().merge(dav.router()), store.clone(), &config.hostname, names)
-        .merge(mcp.router());
+        .merge(mcp.router())
+        .merge(jmap.bridge_router());
     tasks.spawn(web.clone().run_health_checks(shutdown_rx.clone()));
     let setup_code = web.open_setup().await;
     let gateway = gateway::GatewayManager::new(

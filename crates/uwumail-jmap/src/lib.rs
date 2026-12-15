@@ -29,6 +29,7 @@ mod assist_stream;
 pub mod auth;
 pub mod availability;
 mod blob;
+mod bridge;
 pub mod calendar_alerts;
 pub mod dates;
 mod email;
@@ -148,6 +149,8 @@ pub(crate) struct Inner {
     pub news: methods::news::NewsLookups,
     /// The spam filter settings for admins, when the server handed in a way to change them.
     pub spam_settings: Option<Arc<dyn SpamSettingsAccess>>,
+    /// Request counters of the Bridge API (docs/bridge-api.md).
+    pub bridge_limits: bridge::BridgeLimits,
 }
 
 /// Where remote pictures (`images`) and what OCR read in pictures (`ocr`) are kept: `cache/…` in the
@@ -196,6 +199,7 @@ impl Jmap {
                 push_connections: Default::default(),
                 news: Default::default(),
                 spam_settings: None,
+                bridge_limits: Default::default(),
             }),
         }
     }

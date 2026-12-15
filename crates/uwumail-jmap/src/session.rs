@@ -72,6 +72,8 @@ pub const ASSIST: &str = "urn:uwumail:jmap:assist";
 pub const BACKUPS: &str = "urn:uwumail:jmap:backups";
 /// Our own extension: private notes about people (docs/jmap-prm.md).
 pub const PRM: &str = "urn:uwumail:jmap:prm";
+/// PRM 2: channels, handles, chat messages and signals (docs/jmap-prm-channels.md).
+pub const PRMCHANNELS: &str = "urn:uwumail:jmap:prmchannels";
 /// Approvals of AI assistants and their drafts (docs/jmap-mcp.md).
 pub const MCP: &str = "urn:uwumail:jmap:mcp";
 /// Our own extension, for server admins only: the server's and the domains' spam rules, the rule
@@ -335,6 +337,17 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             "calendars": account.protocols.caldav
         });
         document["primaryAccounts"][PRM] = json!(account_id);
+        document["capabilities"][PRMCHANNELS] = json!({});
+        document["accounts"][&account_id]["accountCapabilities"][PRMCHANNELS] = json!({
+            "maxCustomChannels": uwumail_store::prm2::MAX_CUSTOM_CHANNELS,
+            "maxHandlesPerChannel": uwumail_store::prm2::MAX_HANDLES_PER_CHANNEL,
+            "maxMessagesPerCall": uwumail_store::prm2::MAX_MESSAGES_PER_CALL,
+            "maxMessageChars": uwumail_store::prm2::MAX_MESSAGE_CHARS,
+            "maxCallsPerUpload": uwumail_store::prm2::MAX_CALLS_PER_UPLOAD,
+            "icons": uwumail_store::prm2::CHANNEL_ICONS,
+            "importFormats": ["lines-v1"]
+        });
+        document["primaryAccounts"][PRMCHANNELS] = json!(account_id);
     }
     // Birthdays go from calendars into address books: both are needed.
     if account.protocols.caldav && account.protocols.carddav && may_use_dav {
@@ -402,6 +415,13 @@ pub async fn handle(State(jmap): State<Jmap>, client: Option<Extension<ClientInf
             }
             document["accounts"][ids::account(account.id)]["accountCapabilities"][MASKED] =
                 masked_capability(&jmap.inner.store, account.id).await;
+            // PRM is an add-on, off until switched on (docs/plans/prm-channels.md §11.1).
+            let own = &mut document["accounts"][ids::account(account.id)]["accountCapabilities"];
+            if own.get(PRM).is_some() {
+                let enabled = jmap.inner.store.prm_enabled(account.id).await.unwrap_or(false);
+                own[PRM]["enabled"] = json!(enabled);
+                own[PRMCHANNELS]["enabled"] = json!(enabled);
+            }
             // The spam filter, for server admins with a full login (docs/jmap-spam-admin.md).
             if account.role == uwumail_store::Role::Admin && full_login {
                 document["capabilities"][SPAMADMIN] = json!({});

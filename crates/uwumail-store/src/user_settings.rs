@@ -377,6 +377,9 @@ pub fn validate_setting(key: &str, value: &Value) -> Result<(), SettingProblem> 
     if value.to_string().len() > USER_SETTINGS_MAX_VALUE_SIZE {
         return Err(SettingProblem::TooLarge);
     }
+    if let Some(result) = crate::prm::presets::validate(key, value) {
+        return result.map_err(invalid);
+    }
     match key {
         "theme" => return one_of(key, value, &["system", "light", "dark"]),
         "tone" => return one_of(key, value, &["playful", "neutral"]),

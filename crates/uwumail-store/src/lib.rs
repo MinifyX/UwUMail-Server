@@ -226,6 +226,16 @@ pub use prm::{
     ENTRY_KINDS, ENTRY_TYPE as PRM_ENTRY_TYPE, MAX_CONTACTS_PER_ACTIVITY, MAX_ENTRIES, MAX_ENTRIES_PER_CARD,
     MAX_ENTRY_QUERY_LIMIT, is_card_property,
 };
+/// PRM 2: channels, handles, messages, signals and the settings presets (docs/jmap-prm-channels.md).
+pub mod prm2 {
+    pub use crate::prm::presets;
+    pub use crate::prm::{
+        BridgeChannel, CHANNEL_ICONS, CHANNEL_TYPE, HANDLE_TYPE, HandleFilter, IngestResult, MAX_CALLS_PER_UPLOAD,
+        MAX_CHECK_IN_CONTACTS, MAX_CUSTOM_CHANNELS, MAX_HANDLES_PER_CHANNEL, MAX_IMPORT_LINES, MAX_MESSAGE_CHARS,
+        MAX_MESSAGES_PER_CALL, MAX_MESSAGES_PER_DAY, MESSAGE_TYPE, MessageFilter, MessageIn, ParsedLine,
+        import_messages, import_names, normalize_handle, parse_lines_v1, parse_message, parse_prefixed,
+    };
+}
 pub use profile_pictures::{
     AddressPicture, GroupPicture, MAX_RECEIVED_FACES, NewPicture, PUBLIC_PICTURES_SETTING, PictureMeta, PictureOwner,
     PictureVisibility, ProfileSettings, ProfileUpdate, StoredPicture,

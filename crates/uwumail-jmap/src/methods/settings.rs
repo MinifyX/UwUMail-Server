@@ -2,13 +2,14 @@
 //! sync, one singleton per account like VacationResponse. See docs/jmap-settings.md.
 
 use serde_json::{Map, Value, json};
+use uwumail_store::prm2::presets;
 use uwumail_store::{SettingProblem, SettingsChange, StoreError, USER_SETTINGS_MAX_KEYS, validate_setting};
 
 use super::{Ctx, SetResponse, get_ids, if_in_state, pick, properties};
 use crate::error::{MethodError, MethodResult, SetError};
 
 const ID: &str = "singleton";
-const DEFAULTS: &[&str] = &["id", "values"];
+const DEFAULTS: &[&str] = &["id", "values", "presets"];
 
 pub async fn get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     let settings = ctx.jmap.store.user_settings(ctx.account.id).await?;
@@ -17,6 +18,9 @@ pub async fn get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         let mut object = Map::new();
         object.insert("id".into(), json!(ID));
         object.insert("values".into(), Value::Object(settings.values.clone()));
+        // Worked out, never stored (docs/jmap-settings.md#presets).
+        object.insert("presets".into(), presets::current(&settings.values));
+        object.insert("presetTable".into(), presets::table());
         pick(object, &properties)
     };
     let (list, not_found): (Vec<Value>, Vec<String>) = match get_ids(args)? {
@@ -134,6 +138,8 @@ fn validate_removal(key: &str) -> Result<(), SettingProblem> {
         "notify.quietHours" => json!({ "enabled": false, "from": "22:00", "to": "07:00", "days": [] }),
         "holidays" => json!({ "country": "DE", "region": null }),
         "prm.activitiesCalendar" | "prm.remindersCalendar" => json!("auto"),
+        "prm.start" => json!("today"),
+        "prm.ai.notes" | "prm.ai.chats" | "prm.ai.mail" | "prm.rhythm" => json!("off"),
         _ if key.starts_with("senderAppearance:") => json!("light"),
         _ if key.starts_with("signature:") => {
             json!({ "email": "", "name": "", "html": "", "forNew": false, "forReplies": false })
@@ -271,4 +277,26 @@ mod tests {
             (0..USER_SETTINGS_MAX_KEYS).map(|n| (format!("values/linkDomains:h{n}.example"), Value::Null)).collect();
         assert!(parse_patch(&fits).is_ok());
     }
+}
+
+/// `UserSettings/applyPreset`: writes every key of a preset in one write, for one area
+/// (`area: "contacts"`, presets `off`, `balanced`, `on`) or for all (`area` null, presets `quiet`,
+/// `balanced`, `all`).
+pub async fn apply_preset(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let area = match args.get("area") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(area)) => Some(area.as_str()),
+        Some(_) => return Err(MethodError::invalid_arguments("area must be a string or null")),
+    };
+    let preset = args.get("preset").and_then(Value::as_str).ok_or_else(|| MethodError::invalid_arguments("preset is required"))?;
+    let writes = presets::writes(area, preset).map_err(MethodError::invalid_arguments)?;
+    let store = &ctx.jmap.store;
+    let old_state = store.user_settings_state(ctx.account.id).await?;
+    let settings = store.update_user_settings(ctx.account.id, SettingsChange::Patch(writes), None).await?;
+    Ok(json!({
+        "accountId": ctx.account_id(),
+        "oldState": old_state,
+        "newState": settings.state,
+        "presets": presets::current(&settings.values),
+    }))
 }
