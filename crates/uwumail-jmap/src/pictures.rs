@@ -65,18 +65,27 @@ pub(crate) async fn resolve(
     let store = &inner.store;
     // a. The reader's own contact photo, even for a masked address: it is their own card.
     if !logo_only && let Some(card) = store.contact_card_with_photo(account_id, email).await.ok().flatten() {
-        match contact_photo(&card) {
-            Some(ContactPhoto::Inline(bytes)) => {
-                if let Some(media_type) = contact_photo_type(&bytes) {
-                    return Some(Found::Person { media_type: media_type.to_owned(), bytes });
+        let (photo, media_type, crop) = match contact_photo(&card) {
+            Some((ContactPhoto::Inline(bytes), crop)) => {
+                let media_type = contact_photo_type(&bytes);
+                (Some(bytes), media_type, crop)
+            }
+            Some((ContactPhoto::Remote(url), crop)) => {
+                match inner.avatars.linked_photo(account_id, &url, offline).await {
+                    Some(avatar) => (Some(avatar.bytes), Some(avatar.media_type), crop),
+                    None => (None, None, None),
                 }
             }
-            Some(ContactPhoto::Remote(url)) => {
-                if let Some(avatar) = inner.avatars.linked_photo(account_id, &url, offline).await {
-                    return Some(Found::Person { media_type: avatar.media_type.to_owned(), bytes: avatar.bytes });
-                }
+            None => (None, None, None),
+        };
+        if let (Some(bytes), Some(media_type)) = (photo, media_type) {
+            // Apple's Contacts keep the whole photo and say which part to show.
+            if let Some(crop) = crop
+                && let Some((bytes, media_type)) = profile_pictures::crop_contact_photo(bytes.clone(), crop).await
+            {
+                return Some(Found::Person { media_type: media_type.to_owned(), bytes });
             }
-            None => {}
+            return Some(Found::Person { media_type: media_type.to_owned(), bytes });
         }
     }
     // b. Someone here, when they let people here see their picture.

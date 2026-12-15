@@ -5,7 +5,7 @@
 //! goes takes its rows with it (foreign key).
 
 use calcard::common::Data;
-use calcard::vcard::{VCard, VCardProperty, VCardValue};
+use calcard::vcard::{VCard, VCardParameter, VCardParameterName, VCardParameterValue, VCardProperty, VCardValue};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::dav::{DavCollection, DavKind};
@@ -25,6 +25,24 @@ pub enum ContactPhoto {
     Inline(Vec<u8>),
     /// An `https:` address the photo is at.
     Remote(String),
+}
+
+/// The part of a card photo Apple's Contacts shows (`X-ABCROP-RECTANGLE=ABClipRect_1&x&y&w&h&…`),
+/// in the photo's pixels: x from the left, y from the bottom, then width and height.
+pub type PhotoCrop = [i64; 4];
+
+fn crop_of(params: &[VCardParameter]) -> Option<PhotoCrop> {
+    let value = params.iter().find_map(|param| match (&param.name, &param.value) {
+        (VCardParameterName::Other(name), VCardParameterValue::Text(value))
+            if name.eq_ignore_ascii_case("X-ABCROP-RECTANGLE") =>
+        {
+            Some(value)
+        }
+        _ => None,
+    })?;
+    let mut parts = value.split('&').skip(1).map(|part| part.trim().parse::<i32>().ok().map(i64::from));
+    let crop = [parts.next()??, parts.next()??, parts.next()??, parts.next()??];
+    (crop[2] > 0 && crop[3] > 0).then_some(crop)
 }
 
 /// Whether `haystack` names `needle`, which is uppercase ASCII, in any case.
@@ -50,8 +68,9 @@ fn photo_of(value: &VCardValue) -> Option<ContactPhoto> {
     }
 }
 
-/// The photo of a vCard: the first `PHOTO` that is carried in the card or at an `https:` address.
-pub fn contact_photo(content: &str) -> Option<ContactPhoto> {
+/// The photo of a vCard: the first `PHOTO` that is carried in the card or at an `https:` address,
+/// with the crop Apple's Contacts gave it.
+pub fn contact_photo(content: &str) -> Option<(ContactPhoto, Option<PhotoCrop>)> {
     if !mentions(content, "PHOTO") {
         return None;
     }
@@ -59,7 +78,7 @@ pub fn contact_photo(content: &str) -> Option<ContactPhoto> {
     card.entries
         .iter()
         .filter(|entry| entry.name == VCardProperty::Photo)
-        .find_map(|entry| entry.values.iter().find_map(photo_of))
+        .find_map(|entry| entry.values.iter().find_map(photo_of).map(|photo| (photo, crop_of(&entry.params))))
 }
 
 /// The addresses of a card, lowercase, and whether it has a photo.
@@ -244,16 +263,27 @@ mod tests {
         let v4 = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:a\r\nFN:Ami\r\nEMAIL:Ami@Example.org\r\n\
                   EMAIL;TYPE=work:mailto:ami@work.example\r\nPHOTO:data:image/png;base64,iVBORw0KGgo=\r\nEND:VCARD\r\n";
         assert_eq!(photo_emails(v4), ["ami@example.org", "ami@work.example"]);
-        assert!(matches!(contact_photo(v4), Some(ContactPhoto::Inline(bytes)) if bytes.starts_with(b"\x89PNG")));
+        assert!(
+            matches!(contact_photo(v4), Some((ContactPhoto::Inline(bytes), None)) if bytes.starts_with(b"\x89PNG"))
+        );
 
         let v3 = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:b\r\nFN:Nyu\r\nEMAIL:nyu@example.org\r\n\
                   PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQ\r\nEND:VCARD\r\n";
         assert_eq!(photo_emails(v3), ["nyu@example.org"]);
-        assert!(matches!(contact_photo(v3), Some(ContactPhoto::Inline(bytes)) if bytes.starts_with(&[0xff, 0xd8])));
+        assert!(
+            matches!(contact_photo(v3), Some((ContactPhoto::Inline(bytes), None)) if bytes.starts_with(&[0xff, 0xd8]))
+        );
 
         let linked = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:c\r\nFN:Mini\r\nEMAIL:mini@example.org\r\n\
                       PHOTO:https://pictures.example.org/mini.jpg\r\nEND:VCARD\r\n";
-        assert_eq!(contact_photo(linked), Some(ContactPhoto::Remote("https://pictures.example.org/mini.jpg".into())));
+        assert_eq!(
+            contact_photo(linked),
+            Some((ContactPhoto::Remote("https://pictures.example.org/mini.jpg".into()), None))
+        );
+
+        let apple = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:g\r\nFN:Ami\r\nEMAIL:ami@example.org\r\n\
+                     PHOTO;ENCODING=b;TYPE=JPEG;X-ABCROP-RECTANGLE=ABClipRect_1&0&280&720&720&pKHZ+/==:/9j/4AAQ\r\nEND:VCARD\r\n";
+        assert!(matches!(contact_photo(apple), Some((ContactPhoto::Inline(_), Some([0, 280, 720, 720])))));
 
         let plain_http = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:d\r\nFN:X\r\nEMAIL:x@example.org\r\n\
                           PHOTO:http://pictures.example.org/x.jpg\r\nEND:VCARD\r\n";

@@ -147,7 +147,7 @@ pub use calendar_subscriptions::{
     MAX_SUBSCRIPTION_INTERVAL_SECS, MIN_SUBSCRIPTION_INTERVAL_SECS, NewCalendarSubscription,
     SUBSCRIPTION_REFRESH_PAUSE_SECS, SubscriptionRun, shown_url,
 };
-pub use contact_photos::{ContactPhoto, contact_photo};
+pub use contact_photos::{ContactPhoto, PhotoCrop, contact_photo};
 pub use contacts::{ContactCardRecord, ContactCardWrite};
 pub use dav::{
     DAV_COLLECTIONS_PER_ACCOUNT, DAV_RESOURCE_MAX_BYTES, DAV_RESOURCES_PER_COLLECTION, DavChanges, DavCollection,
