@@ -3,6 +3,15 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.56.0
+
+- Parcels: tracking mail now goes to "Pakete" inside the Inbox (IMAP `INBOX/Pakete`), so other
+  mail apps sort it there too. Tracking mail that came before this release leaves the Inbox once
+  as well. With `shipmentArchive` on, mail of a parcel that is gone moves to the folder "Pakete"
+  in the Archive (migration 0114, docs/jmap-shipments.md).
+- Webmail 0.50.0: the parcel view on desktop in three columns: parcels, the chosen one with its
+  history, buttons and its mails, and the mail itself beside it.
+
 ## 0.55.0
 
 - Sender logos: mail a sending service such as Sendcloud sent shows its shop's website icon, found
