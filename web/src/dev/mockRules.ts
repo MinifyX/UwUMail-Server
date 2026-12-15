@@ -9,6 +9,9 @@ import type {
   NewRule,
   Rule,
   RuleChange,
+  RuleCheck,
+  RuleFinding,
+  RuleFindings,
   RuleKind,
   RuleListName,
   RuleScope,
@@ -144,6 +147,26 @@ function matches(rule: Rule, search: URLSearchParams): boolean {
   return true;
 }
 
+/** A stand-in for the rule check: a pattern inside a shorter one of the same list and scope. */
+function mockFindings(pool: Rule[]): RuleFinding[] {
+  const inner = (value: string) => value.replaceAll("*", "");
+  return pool.flatMap((rule) => {
+    if (rule.kind !== "pattern") return [];
+    const wider = pool.find(
+      (other) =>
+        other !== rule &&
+        other.kind === "pattern" &&
+        other.list === rule.list &&
+        scopeKey(other.scope) === scopeKey(rule.scope) &&
+        inner(other.value).length < inner(rule.value).length &&
+        inner(rule.value).includes(inner(other.value)),
+    );
+    return wider
+      ? [{ kind: "redundant" as const, type: rule.type, id: rule.id, other: { ...wider, scope: wider.scope } }]
+      : [];
+  });
+}
+
 function list(search: URLSearchParams, own: boolean): RulesView {
   const lists = (search.get("list") ?? "").split(",").filter(Boolean) as RuleListName[];
   const kinds = (search.get("kind") ?? "").split(",").filter(Boolean);
@@ -157,7 +180,11 @@ function list(search: URLSearchParams, own: boolean): RulesView {
     );
   const byKind = base.filter((rule) => !kinds.length || kinds.includes(rule.kind));
   const byList = base.filter((rule) => !lists.length || lists.includes(rule.list));
-  const found = byKind.filter((rule) => !lists.length || lists.includes(rule.list));
+  const findings = mockFindings(rules);
+  const hinted = (rule: Rule) => findings.some((finding) => finding.type === rule.type && finding.id === rule.id);
+  const found = byKind
+    .filter((rule) => !lists.length || lists.includes(rule.list))
+    .filter((rule) => search.get("hint") !== "true" || hinted(rule));
   const sort = search.get("sort") ?? "value";
   const desc = search.get("desc") === "true";
   const key = (rule: Rule): string | number =>
@@ -183,7 +210,25 @@ function list(search: URLSearchParams, own: boolean): RulesView {
     pageSizes: [25, 50, 100, 250],
     defaultPoints: 2.5,
     maxPoints: 10,
+    findings,
+    hinted: byKind.filter((rule) => !lists.length || lists.includes(rule.list)).filter(hinted).length,
   };
+}
+
+function allFindings(own: boolean): RuleFindings {
+  const pool = rules.filter((rule) => !own || scopeKey(rule.scope) === "account:mini@uwu.example");
+  const findings = mockFindings(pool);
+  return { findings, rules: pool.filter((rule) => findings.some((finding) => finding.id === rule.id)) };
+}
+
+function check(body: unknown): [number, RuleCheck] {
+  const draft = body as NewRule;
+  const value = draft.value.trim().toLowerCase();
+  const twin = rules.find((rule) => rule.value === value && scopeKey(rule.scope) === (draft.scope ?? "server"));
+  const findings: RuleFinding[] = twin
+    ? [{ kind: "duplicate", type: twin.type, id: 0, other: { ...twin, scope: twin.scope } }]
+    : [];
+  return [200, { findings, kind: twin?.kind ?? "pattern", value }];
 }
 
 function scopeOf(key: string | undefined): RuleScope | undefined {
@@ -399,6 +444,9 @@ export const ruleRoutes: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/account\/spam\/rules$/, (body) => create(body, true)],
   ["PATCH", /^\/api\/(?:admin|account)\/spam\/rules\/(sender|word)\/(\d+)$/, (body, params) => change(body, params)],
   ["POST", /^\/api\/(?:admin|account)\/spam\/rules\/bulk$/, (body) => bulk(body)],
+  ["GET", /^\/api\/admin\/spam\/rules\/findings$/, () => [200, allFindings(false)]],
+  ["GET", /^\/api\/account\/spam\/rules\/findings$/, () => [200, allFindings(true)]],
+  ["POST", /^\/api\/(?:admin|account)\/spam\/rules\/check$/, (body) => check(body)],
   ["POST", /^\/api\/admin\/spam\/rules\/import$/, (body) => importRules(body, false)],
   ["POST", /^\/api\/account\/spam\/rules\/import$/, (body) => importRules(body, true)],
   [

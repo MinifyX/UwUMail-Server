@@ -303,3 +303,58 @@ async fn a_stored_secret_does_not_follow_its_server_elsewhere() {
         call(&app, "PATCH", "/api/admin/settings", change(json!({ "auth.ldap.url": null })), &auth).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 }
+
+#[tokio::test]
+async fn jmap_changes_the_spam_settings_like_the_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).await.unwrap();
+    store.create_domain("example.org").await.unwrap();
+    let chef = store
+        .create_account(NewAccount {
+            address: "chef@example.org".into(),
+            display_name: String::new(),
+            password: Some("katzenpfote-123".into()),
+            role: Role::Admin,
+            quota_bytes: 0,
+            protocols: None,
+        })
+        .await
+        .unwrap();
+    let smtp_settings = SmtpSettings {
+        hostname: "mail.example.org".into(),
+        smtp: Default::default(),
+        spam: Default::default(),
+        delivery: Default::default(),
+        tone: Default::default(),
+        server_tls: None,
+    };
+    let server = Arc::new(FakeServer::default());
+    let web = Web::new(
+        Smtp::new(store.clone(), smtp_settings).unwrap(),
+        WebSettings {
+            hostname: "mail.example.org".into(),
+            started: Instant::now(),
+            logs: None,
+            loki: None,
+            config: Some(server.clone()),
+            certificate: None,
+            webmail: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        },
+    );
+    let access = web.jmap_spam_settings().expect("a server with a config file");
+    let view = access.view().await.unwrap();
+    assert!(view["values"].as_object().unwrap().contains_key("spam.junk_score"));
+    assert!(!view["values"].as_object().unwrap().contains_key("tone.language"), "only the spam filter's");
+
+    let change = |key: &str, value: Value| serde_json::Map::from_iter([(key.to_owned(), value)]);
+    let ip = "192.0.2.4".to_owned();
+    access.change(chef.clone(), ip.clone(), change("spam.junk_score", json!(7))).await.unwrap();
+    assert_eq!(get_path(server.applied.lock().unwrap().as_ref().unwrap(), "spam.junk_score"), Some(&json!(7)));
+    let (code, _) = access.change(chef.clone(), ip.clone(), change("tone.language", json!("en"))).await.unwrap_err();
+    assert_eq!(code, "invalidProperties", "nothing beyond the spam filter's settings");
+    let (code, _) =
+        access.change(chef.clone(), ip.clone(), change("spam.junk_score", json!("viel"))).await.unwrap_err();
+    assert_eq!(code, "invalidProperties", "the page's checks");
+    let log = store.audit_log(10, None).await.unwrap();
+    assert_eq!((log.len(), log[0].action.as_str(), log[0].ip.as_str()), (1, "settings.update", "192.0.2.4"));
+}

@@ -83,7 +83,7 @@ pub async fn handle(
     upgrade
         .protocols([SUBPROTOCOL])
         .max_message_size(MAX_REQUEST_BYTES)
-        .on_upgrade(move |socket| serve(jmap, login, socket, slot))
+        .on_upgrade(move |socket| serve(jmap, login, socket, slot, client.ip))
 }
 
 fn request_error(request_id: Option<&Value>, error: RequestError) -> Value {
@@ -109,7 +109,7 @@ async fn send(socket: &mut WebSocket, value: Value) -> bool {
 }
 
 /// Serves one connection, holding its `_slot` among the account's push connections until it ends.
-async fn serve(jmap: Jmap, login: Login, mut socket: WebSocket, _slot: Slot) {
+async fn serve(jmap: Jmap, login: Login, mut socket: WebSocket, _slot: Slot, client_ip: std::net::IpAddr) {
     let account_id = login.account.id;
     let live = login.live();
     let store = jmap.inner.store.clone();
@@ -149,7 +149,7 @@ async fn serve(jmap: Jmap, login: Login, mut socket: WebSocket, _slot: Slot) {
                             return close(socket).await;
                         };
                         let login = Login { account, ..login.clone() };
-                        match api::process(&jmap, login, Value::Object(object)).await {
+                        match api::process(&jmap, login, Value::Object(object), Some(client_ip)).await {
                             Ok(Value::Object(mut response)) => {
                                 response.insert("@type".into(), json!("Response"));
                                 if let Some(id) = &request_id {

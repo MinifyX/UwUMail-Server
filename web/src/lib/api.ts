@@ -1547,6 +1547,38 @@ export interface RulesView {
   pageSizes: number[];
   defaultPoints: number;
   maxPoints: number;
+  /** What the rule check found about the rules on this page. */
+  findings: RuleFinding[];
+  /** Rules with a finding, matching the other filters. */
+  hinted: number;
+}
+
+/**
+ * What the rule check found about a rule: inside another with the same effect (redundant), overridden
+ * by a server or domain block (ineffective), overlapping an opposite rule (conflict) or listed twice.
+ */
+export interface RuleFinding {
+  kind: "redundant" | "ineffective" | "conflict" | "duplicate";
+  type: RuleType;
+  /** 0 for a rule not saved yet. */
+  id: number;
+  /** For people, a server or domain rule shows only its value and scope. */
+  other: { type: RuleType; id?: number; list?: RuleListName; kind?: RuleKind; value: string; scope: RuleScope };
+  /** Ineffective: whether the block covers the whole rule. */
+  full?: boolean;
+  /** Conflict: whether this rule wins where the two overlap. */
+  wins?: boolean;
+}
+
+export interface RuleFindings {
+  findings: RuleFinding[];
+  rules: Rule[];
+}
+
+export interface RuleCheck {
+  findings: RuleFinding[];
+  kind: RuleKind;
+  value: string;
 }
 
 export interface RuleScopeCount {

@@ -494,6 +494,40 @@ uwumail-server spam senders [--account someone@example.org]
 uwumail-server spam unlist 12 [--account someone@example.org]
 ```
 
+### Rule check
+
+The portal checks the lists for entries that do not do what they seem to
+(*Regelprüfung*). It ranks and matches exactly like the decision above and only
+reports what it can prove; anything it cannot tell for sure it leaves alone.
+
+| Hint | Means |
+| --- | --- |
+| Superfluous (*Überflüssig*) | another entry with the same effect covers it and decides at least as early, e.g. `news@example.com` allowed in a list that already allows `example.com`, or a person blocking what the server blocks already. Deleting it changes nothing. |
+| Ineffective (*Wirkungslos*) | an allow that a block of the server or the domain overrides, fully or only partly (then the blocks are named) |
+| Opposite overlap (*Gegensätzliche Überschneidung*) | an allow and a block that overlap without one containing the other, such as `*newsletter*` blocked and `*@example.com` allowed; the hint says which one wins where they meet. At most five per entry. |
+| Duplicate (*Doppelt*) | the same entry twice in the same list; for word lists the only check, and only for exactly the same word or expression |
+
+Expired entries are left out, and an entry only counts as covering another if
+it does not run out sooner.
+
+- *Regeln* marks each affected entry with its hint, and the *Mit Hinweis* chip
+  shows only those.
+- Saving a new or changed entry checks it first. A superfluous, ineffective or
+  duplicate one gets a warning and has to be saved again (*Trotzdem speichern*);
+  an overlap is saved without a warning and shows up in *Regeln*.
+- *Aufräumen* lists every superfluous and duplicate entry and deletes them
+  after a confirmation. *Rückgängig* in the message afterwards adds them again,
+  but as new entries: their hit counts and dates start over.
+
+Admins see the check over all scopes, people's lists included. Under *Mein
+Konto* a person sees hints for their own entries only, and of a server or
+domain entry just its value and whose list it is on, and only when it overrides
+theirs; overlaps are only shown within their own list. A person's domain here is
+the domain of their login. Since mail to an alias on another domain passes
+that domain's lists instead, only the server's blocks make a person's entry
+superfluous. The same check is offered over JMAP
+([jmap-senders.md](jmap-senders.md), [jmap-spam-admin.md](jmap-spam-admin.md)).
+
 ## Word lists
 
 Words, phrases and regular expressions that make a message suspicious. Like

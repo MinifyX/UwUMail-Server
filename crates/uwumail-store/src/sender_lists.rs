@@ -62,7 +62,7 @@ impl SenderKind {
 }
 
 /// Whose list an entry is on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ListScope {
     Server,
     Domain(i64),

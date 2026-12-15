@@ -136,19 +136,24 @@ fn domain_of(address: &str) -> Option<&str> {
 /// How narrowly an entry names a sender: within one scope the narrowest match decides, so a listed
 /// address can be the exception to its listed domain. Patterns are the loosest, the longer the narrower.
 fn specificity(entry: &SenderListEntry) -> u32 {
+    specificity_of(entry.kind, &entry.value)
+}
+
+/// [`specificity`] of a kind and a stored value; the rule check (`rule_check`) ranks the same way.
+pub(crate) fn specificity_of(kind: SenderKind, value: &str) -> u32 {
     let labels = |name: &str| name.split('.').count() as u32;
-    match entry.kind {
+    match kind {
         SenderKind::Address => 400,
-        SenderKind::Host => entry.value.strip_prefix("*.").map_or(300, |parent| 200 + labels(parent)),
-        SenderKind::Ip => match entry.value.split_once('/') {
+        SenderKind::Host => value.strip_prefix("*.").map_or(300, |parent| 200 + labels(parent)),
+        SenderKind::Ip => match value.split_once('/') {
             None => 300,
             Some((address, prefix)) => {
                 let bits = prefix.parse::<u32>().unwrap_or(0);
                 200 + bits * 32 / if address.contains(':') { 128 } else { 32 }
             }
         },
-        SenderKind::Domain => 100 + labels(&entry.value),
-        SenderKind::Pattern => 1 + entry.value.chars().filter(|c| *c != '*').count().min(98) as u32,
+        SenderKind::Domain => 100 + labels(value),
+        SenderKind::Pattern => 1 + value.chars().filter(|c| *c != '*').count().min(98) as u32,
     }
 }
 

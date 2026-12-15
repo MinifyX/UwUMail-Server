@@ -2,12 +2,21 @@ import { Button, Field, Segmented, Select, TextInput, ICONS, Icon, Dialog } from
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { useT } from "@/i18n";
-import { api, type NewRule, type Rule, type RuleChange, type SenderKind } from "@/lib/api";
+import {
+  api,
+  type NewRule,
+  type Rule,
+  type RuleChange,
+  type RuleCheck,
+  type RuleFinding,
+  type SenderKind,
+} from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
 import { formatNumber } from "@/lib/format";
 import { guessSenderKind } from "../senders";
 import { ExpiryField } from "./ExpiryField";
 import { ScopePicker } from "./ScopePicker";
+import { findingText } from "./findings";
 import { scopeKey } from "./scope";
 
 const KINDS: SenderKind[] = ["address", "domain", "pattern", "ip", "host"];
@@ -90,9 +99,38 @@ export function RuleDialog({
     onSuccess: (saved) => onSaved(saved),
   });
 
-  const submit = (event: FormEvent) => {
+  // Before saving, the rule check says whether the rule would change nothing or be overridden; saving
+  // again with the same draft goes ahead anyway.
+  const draftKey = JSON.stringify([type, list, kind, value.trim(), scope, expiresAt]);
+  const [checked, setChecked] = useState<{ key: string; findings: RuleFinding[] } | null>(null);
+  const warnings = checked?.key === draftKey ? checked.findings : [];
+  const [checking, setChecking] = useState(false);
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    save.mutate();
+    if (checked?.key === draftKey) {
+      save.mutate();
+      return;
+    }
+    let found: RuleFinding[] = [];
+    setChecking(true);
+    try {
+      const body = {
+        type,
+        value,
+        expiresAt,
+        ...(type === "sender" ? { list, ...(kind !== "auto" ? { kind } : {}) } : {}),
+        ...(admin ? { scope } : {}),
+        ...(rule ? { except: { type: rule.type, id: rule.id } } : {}),
+      };
+      const result = await api<RuleCheck>(`${base}/rules/check`, { method: "POST", body });
+      found = result.findings.filter((finding) => finding.kind !== "conflict");
+    } catch {
+      // Saving says what is wrong with the value.
+    } finally {
+      setChecking(false);
+    }
+    if (found.length > 0) setChecked({ key: draftKey, findings: found });
+    else save.mutate();
   };
   const guessed = value.trim() ? guessSenderKind(value) : null;
   const formId = useId();
@@ -109,15 +147,19 @@ export function RuleDialog({
             type="submit"
             form={formId}
             variant="primary"
-            busy={save.isPending}
+            busy={save.isPending || checking}
             disabled={!value.trim() || pointsInvalid}
           >
-            {editing ? t("common.save") : t("spam.rules.dialog.add")}
+            {warnings.length > 0
+              ? t("spam.rules.check.saveAnyway")
+              : editing
+                ? t("common.save")
+                : t("spam.rules.dialog.add")}
           </Button>
         </>
       }
     >
-      <form id={formId} className="flex flex-col gap-4 px-6 pt-2 pb-6" onSubmit={submit}>
+      <form id={formId} className="flex flex-col gap-4 px-6 pt-2 pb-6" onSubmit={(event) => void submit(event)}>
         {!editing && (
           <Segmented<"sender" | "word">
             label={t("spam.rules.dialog.type")}
@@ -261,6 +303,23 @@ export function RuleDialog({
               </span>
             )}
           </p>
+        )}
+
+        {warnings.length > 0 && (
+          <div
+            role="alert"
+            className="flex gap-2 rounded-control bg-warning-tint px-3 py-2 text-[13px] text-warning-ink"
+          >
+            <Icon icon={ICONS.warning} className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <div className="flex flex-col gap-1">
+              <p className="font-semibold">{t("spam.rules.check.warning")}</p>
+              <ul className="flex flex-col gap-0.5">
+                {warnings.map((finding, index) => (
+                  <li key={index}>{findingText(finding, admin ? scope : "own", t)}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
         )}
 
         {save.isError && (

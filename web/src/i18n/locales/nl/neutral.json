@@ -3939,6 +3939,26 @@
         "allow": "Toegestaan",
         "block": "Geblokkeerd",
         "points": "Geeft punten"
+      },
+      "check": {
+        "filter": "Met opmerking",
+        "redundant": "valt onder {{other}}",
+        "duplicate": "dubbel: {{other}}",
+        "ineffective": "zonder effect: {{other}} blokkeert het",
+        "ineffectivePartly": "deels zonder effect: {{other}} blokkeert een deel",
+        "conflictWins": "overlapt met {{other}}, deze regel wint",
+        "conflictLoses": "overlapt met {{other}}, {{other}} wint",
+        "cleanup": "Opruimen",
+        "cleanupTitle": "Overbodige regels verwijderen ({{count}})?",
+        "cleanupHint": "Deze regels veranderen niets: elke regel valt onder een andere regel met hetzelfde effect of staat er dubbel. Ze worden samen verwijderd; met de melding daarna zet je ze terug.",
+        "cleanupConfirm": "Verwijderen",
+        "cleanupNone": "Niets op te ruimen: geen regel is overbodig.",
+        "cleanupDone": "Overbodige regels verwijderd: {{count}}",
+        "undo": "Ongedaan maken",
+        "restored": "De regels zijn terug.",
+        "restoreFailed": "Regels die niet terug konden: {{count}}",
+        "warning": "Deze regel zou weinig of niets veranderen:",
+        "saveAnyway": "Toch opslaan"
       }
     }
   },

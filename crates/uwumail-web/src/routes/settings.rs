@@ -5,7 +5,7 @@ use axum::extract::State;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::audit;
+use super::{audit, audit_as};
 use crate::Web;
 use crate::error::{ApiError, ApiResult};
 use crate::session::Admin;
@@ -131,14 +131,91 @@ pub async fn update(
     Admin(session): Admin,
     Json(request): Json<Changes>,
 ) -> ApiResult<Json<Value>> {
-    let backend = backend(&web)?;
-    let mut overlay = load_overlay(&web).await?;
-    let details = merge_changes(backend, &mut overlay, &request.changes)?;
+    let overlay = apply_changes(&web, &session.account, session.client.ip.to_string(), &request.changes).await?;
+    Ok(Json(view_json(&web, backend(&web)?, &overlay)?))
+}
 
+/// Checks, applies, saves and logs changes by an admin; returns the new overlay.
+async fn apply_changes(
+    web: &Web,
+    account: &uwumail_store::Account,
+    ip: String,
+    changes: &Map<String, Value>,
+) -> ApiResult<Value> {
+    let backend = backend(web)?;
+    let mut overlay = load_overlay(web).await?;
+    let details = merge_changes(backend, &mut overlay, changes)?;
     backend.apply(&overlay).map_err(|err| ApiError::Rule("settingsInvalid", err))?;
     crate::settings::save_overlay(web.store(), &overlay).await?;
-    audit(&web, &session, "settings.update", "", Value::Object(details)).await;
-    Ok(Json(view_json(&web, backend, &overlay)?))
+    audit_as(web, account, ip, "settings.update", "", Value::Object(details)).await;
+    Ok(overlay)
+}
+
+/// The settings of the portal's Spamfilter → Einstellungen tab (`SPAM_SETTING_KEYS` in
+/// web/src/features/settings/SettingsPage.tsx).
+pub const SPAM_SETTING_KEYS: &[&str] = &[
+    "spam.enabled",
+    "spam.blocklists",
+    "spam.uri_blocklists",
+    "spam.bayes",
+    "spam.junk_score",
+    "spam.greylist_score",
+    "spam.greylist_delay_secs",
+    "spam.greylist_hold",
+    "spam.reject_score",
+    "spam.traps",
+    "smtp.verify_senders",
+    "smtp.enforce_dmarc_reject",
+];
+
+/// The spam filter settings for admins over JMAP (`SpamSettings/get`, `/set`): the same checks,
+/// change log and effect as the page.
+pub struct JmapSpamSettings(pub Web);
+
+impl JmapSpamSettings {
+    async fn current(&self) -> ApiResult<Value> {
+        let backend = backend(&self.0)?;
+        let overlay = load_overlay(&self.0).await?;
+        let values = backend.view(&overlay).map_err(|_| ApiError::Internal)?;
+        let ours = values.iter().filter(|setting| SPAM_SETTING_KEYS.contains(&setting.key));
+        let mut shown = Map::new();
+        let mut locked = Vec::new();
+        for setting in ours {
+            shown.insert(setting.key.into(), setting.value.clone());
+            if setting.source == SettingSource::File {
+                locked.push(setting.key);
+            }
+        }
+        let specs: Vec<_> = SETTINGS.iter().filter(|spec| SPAM_SETTING_KEYS.contains(&spec.key)).collect();
+        Ok(json!({ "values": shown, "locked": locked, "specs": specs }))
+    }
+}
+
+impl uwumail_jmap::SpamSettingsAccess for JmapSpamSettings {
+    fn view(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send + '_>> {
+        Box::pin(async move { self.current().await.map_err(|err| err.parts().2) })
+    }
+
+    fn change(
+        &self,
+        account: uwumail_store::Account,
+        ip: String,
+        changes: Map<String, Value>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), (&'static str, String)>> + Send + '_>> {
+        Box::pin(async move {
+            if let Some(key) = changes.keys().find(|key| !SPAM_SETTING_KEYS.contains(&key.as_str())) {
+                return Err(("invalidProperties", format!("{key} is not a spam filter setting")));
+            }
+            let result = apply_changes(&self.0, &account, ip, &changes).await;
+            result.map(|_| ()).map_err(|err| match err {
+                ApiError::Invalid(message) => ("invalidProperties", message),
+                other => {
+                    let (_, code, message) = other.parts();
+                    (code, message)
+                }
+            })
+        })
+    }
 }
 
 /// Where a setting's value comes from right now, `None` on a server without settings.

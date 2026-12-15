@@ -5,7 +5,10 @@ import { LoadError } from "@/components/StatusViews";
 import { useT } from "@/i18n";
 import {
   api,
+  type NewRule,
   type Rule,
+  type RuleFinding,
+  type RuleFindings,
   type RuleKind,
   type RuleListName,
   type RuleSort,
@@ -16,12 +19,13 @@ import {
 import { useErrorText } from "@/lib/errors";
 import { formatDate, formatNumber, formatRelative } from "@/lib/format";
 import { navigate, usePath, useSearch } from "@/lib/router";
-import { toast } from "@/state/toasts";
+import { toast, toasts } from "@/state/toasts";
 import { ExpiryField } from "./ExpiryField";
 import { ImportDialog } from "./ImportDialog";
 import { RuleDialog, type RuleDraft } from "./RuleDialog";
 import { ScopePicker } from "./ScopePicker";
-import { scopeLabel } from "./scope";
+import { findingsOf, findingText, removable } from "./findings";
+import { scopeKey, scopeLabel } from "./scope";
 
 const LISTS: RuleListName[] = ["block", "allow", "points"];
 const SENDER_KINDS: RuleKind[] = ["address", "domain", "pattern", "ip", "host"];
@@ -36,6 +40,8 @@ interface Filters {
   lists: RuleListName[];
   kinds: RuleKind[];
   state: RuleState | "";
+  /** Only rules the rule check has something to say about. */
+  hint: boolean;
   sort: RuleSort;
   desc: boolean;
   page: number;
@@ -54,6 +60,7 @@ function readFilters(search: string): Filters {
     lists: list("list", LISTS),
     kinds: list("kind", [...SENDER_KINDS, ...WORD_KINDS]),
     state: state && STATES.includes(state) ? state : "",
+    hint: params.get("hint") === "1",
     sort: sort && SORTS.includes(sort) ? sort : "value",
     desc: params.get("desc") === "1",
     page: Math.max(0, Number(params.get("page") ?? 0) || 0),
@@ -68,6 +75,7 @@ function writeFilters(filters: Filters): string {
   if (filters.lists.length) params.set("list", filters.lists.join(","));
   if (filters.kinds.length) params.set("kind", filters.kinds.join(","));
   if (filters.state) params.set("state", filters.state);
+  if (filters.hint) params.set("hint", "1");
   if (filters.sort !== "value") params.set("sort", filters.sort);
   if (filters.desc) params.set("desc", "1");
   if (filters.page) params.set("page", String(filters.page));
@@ -84,6 +92,7 @@ function apiQuery(filters: Filters, admin: boolean): string {
   if (filters.lists.length) params.set("list", filters.lists.join(","));
   if (filters.kinds.length) params.set("kind", filters.kinds.join(","));
   if (filters.state) params.set("state", filters.state);
+  if (filters.hint) params.set("hint", "true");
   params.set("sort", filters.sort);
   if (filters.desc) params.set("desc", "true");
   params.set("page", String(filters.page));
@@ -92,6 +101,29 @@ function apiQuery(filters: Filters, admin: boolean): string {
 }
 
 const itemKey = (rule: Pick<Rule, "type" | "id">) => `${rule.type}:${rule.id}`;
+
+/** What the rule check found about a rule, in a few words each. */
+function Hints({ rule, findings }: { rule: Rule; findings: RuleFinding[] }) {
+  const { t } = useT();
+  const own = findingsOf(rule, findings);
+  if (own.length === 0) return null;
+  return (
+    <span className="mt-1 flex flex-wrap gap-1">
+      {own.map((finding, index) => (
+        <span
+          key={index}
+          className={cx(
+            "inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+            finding.kind === "conflict" ? "bg-canvas text-muted" : "bg-warning-tint text-warning-ink",
+          )}
+        >
+          <SuiteIcon icon={ICONS.info} className="size-3 shrink-0" aria-hidden />
+          <span className="truncate">{findingText(finding, scopeKey(rule.scope), t)}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
 
 function ListBadge({ list }: { list: RuleListName }) {
   const { t } = useT();
@@ -205,6 +237,61 @@ export function RulesPanel({ admin }: { admin: boolean }) {
     onError: (error) => toast(errorText(error), "error"),
   });
 
+  // Cleaning up: the superfluous and doubled rules, removed together after a look at the list, and put
+  // back by the toast's undo.
+  const [cleanup, setCleanup] = useState<{ rules: Rule[]; findings: RuleFinding[] } | null>(null);
+  const openCleanup = useMutation({
+    mutationFn: () => api<RuleFindings>(`${base}/rules/findings`),
+    onSuccess: ({ rules, findings }) => {
+      const gone = rules.filter((rule) => findingsOf(rule, findings).some(removable));
+      if (gone.length === 0) toast(t("spam.rules.check.cleanupNone"), "info");
+      else setCleanup({ rules: gone, findings });
+    },
+    onError: (error) => toast(errorText(error), "error"),
+  });
+  const restore = async (gone: Rule[]) => {
+    let failed = 0;
+    for (const rule of gone) {
+      const body: NewRule = {
+        type: rule.type,
+        value: rule.value,
+        note: rule.note,
+        expiresAt: rule.expiresAt,
+        ...(rule.type === "sender"
+          ? { list: rule.list === "allow" ? "allow" : "block", kind: rule.kind as NewRule["kind"] }
+          : { points: rule.points }),
+        ...(admin ? { scope: scopeKey(rule.scope) } : {}),
+      };
+      try {
+        await api<Rule>(`${base}/rules`, { method: "POST", body });
+      } catch {
+        failed++;
+      }
+    }
+    toast(
+      failed ? t("spam.rules.check.restoreFailed", { count: failed }) : t("spam.rules.check.restored"),
+      failed ? "error" : "success",
+    );
+    refresh();
+  };
+  const runCleanup = useMutation({
+    mutationFn: (gone: Rule[]) =>
+      api<RulesReport>(`${base}/rules/bulk`, {
+        method: "POST",
+        body: { action: "delete", items: gone.map((rule) => ({ type: rule.type, id: rule.id })) },
+      }),
+    onSuccess: (report, gone) => {
+      setCleanup(null);
+      setSelected(new Map());
+      toasts.show(t("spam.rules.check.cleanupDone", { count: report.changed }), {
+        tone: "success",
+        action: { label: t("spam.rules.check.undo"), run: () => void restore(gone) },
+      });
+      refresh();
+    },
+    onError: (error) => toast(errorText(error), "error"),
+  });
+
   const view = query.data;
   const rules = view?.rules ?? [];
   const pages = view ? Math.max(1, Math.ceil(view.total / view.perPage)) : 1;
@@ -237,7 +324,12 @@ export function RulesPanel({ admin }: { admin: boolean }) {
           ...(filters.lists.includes("points") ? WORD_KINDS : []),
         ];
   const filtered = Boolean(
-    filters.search || filters.lists.length || filters.kinds.length || filters.state || filters.scope !== "all",
+    filters.search ||
+    filters.lists.length ||
+    filters.kinds.length ||
+    filters.state ||
+    filters.hint ||
+    filters.scope !== "all",
   );
   const exportHref = `${base}/rules/export?${apiQuery({ ...filters, page: 0 }, admin)}`;
   const defaultScope =
@@ -256,6 +348,9 @@ export function RulesPanel({ admin }: { admin: boolean }) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button size="sm" icon={ICONS.review} busy={openCleanup.isPending} onClick={() => openCleanup.mutate()}>
+              {t("spam.rules.check.cleanup")}
+            </Button>
             <Button size="sm" icon={ICONS.upload} onClick={() => setImporting(true)}>
               {t("spam.rules.import.button")}
             </Button>
@@ -337,6 +432,10 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                 </span>
               </Pill>
             ))}
+            <Pill active={filters.hint} onClick={() => update({ hint: !filters.hint })}>
+              {t("spam.rules.check.filter")}
+              <span className="text-[12px] text-muted tabular-nums">{formatNumber(view?.hinted ?? 0, language)}</span>
+            </Pill>
           </div>
           {moreFilters && (
             <div className="flex flex-col gap-3 border-t border-hairline pt-3">
@@ -563,6 +662,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                                 .filter(Boolean)
                                 .join(" · ")}
                             </span>
+                            <Hints rule={rule} findings={view.findings} />
                           </button>
                         </td>
                         <td className="border-b border-hairline py-2 pr-3 max-sm:border-0 max-sm:py-0">
@@ -654,6 +754,7 @@ export function RulesPanel({ admin }: { admin: boolean }) {
                           .filter(Boolean)
                           .join(" · ")}
                       </span>
+                      <Hints rule={rule} findings={view.findings} />
                     </button>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
                       <ListBadge list={rule.list} />
@@ -800,6 +901,44 @@ export function RulesPanel({ admin }: { admin: boolean }) {
               onClick={() => bulkChange.mutate({ action: "expiry", expiresAt: bulkExpiry })}
             >
               {t("common.save")}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+      <Dialog
+        open={cleanup !== null}
+        onClose={() => setCleanup(null)}
+        title={t("spam.rules.check.cleanupTitle", { count: cleanup?.rules.length ?? 0 })}
+        width="md"
+      >
+        <div className="flex flex-col gap-4 px-6 pt-2 pb-6">
+          <p className="text-[13px] text-muted">{t("spam.rules.check.cleanupHint")}</p>
+          <ul className="flex max-h-80 flex-col overflow-y-auto rounded-control border border-hairline">
+            {cleanup?.rules.map((rule) => (
+              <li key={itemKey(rule)} className="border-b border-hairline px-3 py-2 last:border-b-0">
+                <code className="block text-[13px] font-semibold break-all">{rule.value}</code>
+                <span className="block text-[12px] text-muted">
+                  {[
+                    admin ? scopeLabel(rule.scope, t) : null,
+                    ...findingsOf(rule, cleanup.findings)
+                      .filter(removable)
+                      .map((finding) => findingText(finding, scopeKey(rule.scope), t)),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setCleanup(null)}>{t("common.cancel")}</Button>
+            <Button
+              variant="danger"
+              icon={ICONS.delete}
+              busy={runCleanup.isPending}
+              onClick={() => cleanup && runCleanup.mutate(cleanup.rules)}
+            >
+              {t("spam.rules.check.cleanupConfirm")}
             </Button>
           </div>
         </div>

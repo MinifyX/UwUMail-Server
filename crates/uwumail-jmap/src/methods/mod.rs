@@ -28,6 +28,7 @@ mod shipment;
 mod sieve;
 pub mod signatures;
 mod snippet;
+pub(crate) mod spam_admin;
 mod submission;
 mod suggest;
 mod thread;
@@ -45,8 +46,8 @@ use crate::api::requires;
 use crate::error::{MethodError, MethodResult};
 use crate::session::{
     ASSIST, AVAILABILITY, BACKUPS, BIRTHDAYS, CALENDARS, CALENDARS_PARSE, CONTACTS, CORE, IMAGETEXT, MAIL, MASKED, MCP,
-    NEWS, PRM, PROFILE, RECEIPTS, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SUBMISSION, SUGGEST, UNSUBSCRIBE,
-    UWUDOCS, VACATION, VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
+    NEWS, PRM, PROFILE, RECEIPTS, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SPAMADMIN, SUBMISSION, SUGGEST,
+    UNSUBSCRIBE, UWUDOCS, VACATION, VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
 };
 use crate::sharing::{self, PRINCIPALS, SharedView};
 use crate::{Inner, MAX_OBJECTS_IN_GET, MAX_OBJECTS_IN_SET, ids};
@@ -57,6 +58,7 @@ pub const KNOWN_CAPABILITIES: &[&str] = &[
     SUBMISSION,
     VACATION,
     SENDERS,
+    SPAMADMIN,
     SETTINGS,
     SIEVE,
     WEBMAIL,
@@ -129,6 +131,8 @@ pub struct Ctx<'a> {
     /// Whether that credential may do nothing but manage masked addresses: an OAuth app with the
     /// `maskedemail` scope and without `mail`. Only [`MASKED_ONLY_METHODS`] answer it.
     pub masked_only: bool,
+    /// Where the request came from, for the change log.
+    pub client_ip: Option<std::net::IpAddr>,
 }
 
 /// What an app allowed masked addresses only may call (docs/jmap-masked-email.md).
@@ -146,6 +150,7 @@ impl<'a> Ctx<'a> {
             credential: None,
             may_use_dav: true,
             masked_only: false,
+            client_ip: None,
         }
     }
 
@@ -258,6 +263,7 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         "Identity" | "EmailSubmission" => SUBMISSION,
         "VacationResponse" => VACATION,
         "SenderList" => SENDERS,
+        "SpamRule" | "SpamSettings" => SPAMADMIN,
         "UserSettings" => SETTINGS,
         "Calendar" | "CalendarEvent" | "CalendarEventNotification" | "ParticipantIdentity" => CALENDARS,
         "AddressBook" | "ContactCard" => CONTACTS,
@@ -289,6 +295,9 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
     // Receipts go with them (docs/jmap-receipts.md).
     if (capability == SHIPMENTS || capability == RECEIPTS) && !ctx.jmap.store.shipments_enabled(ctx.account.id).await? {
         return Err(MethodError::new("accountNotSupportedByMethod", "shipments are switched off for this account"));
+    }
+    if capability == SPAMADMIN {
+        spam_admin::check_admin(ctx)?;
     }
     // Private notes on contacts live in the address books: off with CardDAV, like ContactCard.
     if capability == PRM {
@@ -399,6 +408,15 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "VacationResponse/set" => single(vacation::set(ctx, &args).await?),
         "SenderList/get" => single(senders::get(ctx, &args).await?),
         "SenderList/set" => single(senders::set(ctx, &args).await?),
+        "SenderList/findings" => single(senders::findings(ctx, &args).await?),
+        "SenderList/check" => single(senders::check(ctx, &args).await?),
+        "SpamRule/get" => single(spam_admin::get(ctx, &args).await?),
+        "SpamRule/query" => single(spam_admin::query(ctx, &args).await?),
+        "SpamRule/set" => single(spam_admin::set(ctx, &args).await?),
+        "SpamRule/findings" => single(spam_admin::findings(ctx, &args).await?),
+        "SpamRule/check" => single(spam_admin::check(ctx, &args).await?),
+        "SpamSettings/get" => single(spam_admin::settings_get(ctx, &args).await?),
+        "SpamSettings/set" => single(spam_admin::settings_set(ctx, &args).await?),
         "UserSettings/get" => single(settings::get(ctx, &args).await?),
         "UserSettings/set" => single(settings::set(ctx, &args).await?),
         "Birthdays/scan" => single(birthdays::scan(ctx, &args).await?),

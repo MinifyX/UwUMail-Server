@@ -250,7 +250,7 @@ pub use reports::{
     Reporter, TLS_REPORT_ADDRESS, TlsFailure, TlsFailureSummary, TlsSummary,
 };
 pub use rules::{
-    BulkAction, BulkReport, ImportReport, RULES_BULK_MAX, RULES_IMPORT_MAX, RULES_PAGE_MAX, Rule, RuleChange,
+    BulkAction, BulkReport, ImportReport, NewRule, RULES_BULK_MAX, RULES_IMPORT_MAX, RULES_PAGE_MAX, Rule, RuleChange,
     RuleImport, RuleList, RulePage, RuleQuery, RuleScope, RuleSort, RuleState, RuleType, ScopeFilter,
 };
 pub use sasl::{SaslBearer, parse_oauthbearer, parse_xoauth2, sasl_bearer_error, sasl_user_matches};

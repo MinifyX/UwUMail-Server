@@ -296,6 +296,13 @@ impl Web {
         self.inner.assist.get()
     }
 
+    /// How admins read and change the spam filter settings over JMAP: through the page's own checks
+    /// and change log (`Jmap::with_spam_settings`). `None` without a config file the portal can change.
+    pub fn jmap_spam_settings(&self) -> Option<std::sync::Arc<dyn uwumail_jmap::SpamSettingsAccess>> {
+        let access = std::sync::Arc::new(routes::settings::JmapSpamSettings(self.clone()));
+        self.settings().config.is_some().then_some(access as _)
+    }
+
     /// Lets the portal manage AI assistants over MCP: ending sessions and undoing through `mcp`,
     /// deciding approvals through `jmap`. Only the first call counts.
     pub fn set_mcp(&self, mcp: uwumail_mcp::Mcp, jmap: uwumail_jmap::Jmap) {
@@ -693,6 +700,8 @@ impl Web {
             .route("/api/account/spam/senders/{id}", delete(routes::spam::account_remove_sender))
             .route("/api/account/spam/rules", get(routes::rules::account_list).post(routes::rules::account_create))
             .route("/api/account/spam/rules/bulk", post(routes::rules::account_bulk))
+            .route("/api/account/spam/rules/findings", get(routes::rules::account_findings))
+            .route("/api/account/spam/rules/check", post(routes::rules::account_check))
             .route("/api/account/spam/rules/import", post(routes::rules::account_import))
             .route("/api/account/spam/rules/export", get(routes::rules::account_export))
             .route("/api/account/spam/rules/{type}/{id}", patch(routes::rules::account_change))
@@ -853,6 +862,8 @@ impl Web {
             .route("/api/admin/spam/senders/{id}", delete(routes::spam::admin_remove_sender))
             .route("/api/admin/spam/rules", get(routes::rules::admin_list).post(routes::rules::admin_create))
             .route("/api/admin/spam/rules/bulk", post(routes::rules::admin_bulk))
+            .route("/api/admin/spam/rules/findings", get(routes::rules::admin_findings))
+            .route("/api/admin/spam/rules/check", post(routes::rules::admin_check))
             .route("/api/admin/spam/rules/import", post(routes::rules::admin_import))
             .route("/api/admin/spam/rules/export", get(routes::rules::admin_export))
             .route("/api/admin/spam/rules/{type}/{id}", patch(routes::rules::admin_change))

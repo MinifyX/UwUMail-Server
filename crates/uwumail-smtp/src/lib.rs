@@ -42,6 +42,7 @@ pub mod reachability;
 mod relay;
 pub mod remote_images;
 mod reports;
+pub mod rule_check;
 mod rules;
 pub mod scheduling;
 mod scheduling_texts;

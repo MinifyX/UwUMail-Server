@@ -8,9 +8,10 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use uwumail_smtp::rule_check::{self, Finding};
 use uwumail_store::{
-    BulkAction, ListOwner, ListScope, NewSenderListEntry, RuleChange, RuleImport, RuleList, RuleQuery, RuleScope,
-    RuleSort, RuleState, RuleType, ScopeFilter, SenderKind, SenderList, WORD_POINTS, WORD_POINTS_MAX,
+    BulkAction, ListOwner, ListScope, Rule, RuleChange, RuleImport, RuleList, RuleQuery, RuleScope, RuleSort,
+    RuleState, RuleType, ScopeFilter, SenderKind, SenderList, WORD_POINTS, WORD_POINTS_MAX,
 };
 
 use crate::Web;
@@ -101,6 +102,8 @@ pub struct ListQuery {
     /// Comma-separated sender kinds, `word` and `regex`.
     kind: Option<String>,
     state: Option<RuleState>,
+    /// Only rules the rule check has something to say about.
+    hint: bool,
     sort: Option<RuleSort>,
     desc: bool,
     page: usize,
@@ -124,6 +127,7 @@ async fn rule_query(web: &Web, who: &Who, query: ListQuery) -> ApiResult<RuleQue
         lists,
         kinds,
         state: query.state,
+        only: None,
         sort: query.sort.unwrap_or_default(),
         descending: query.desc,
         offset: query.page.saturating_mul(limit),
@@ -131,15 +135,38 @@ async fn rule_query(web: &Web, who: &Who, query: ListQuery) -> ApiResult<RuleQue
     })
 }
 
+/// The rules the check looks at for whoever asks, and what it finds.
+async fn findings(web: &Web, who: &Who) -> ApiResult<(Vec<Rule>, Vec<Finding>)> {
+    let rules = rule_check::rules_for(web.store(), who.owner(), &who.session().account.login).await?;
+    let found = rule_check::findings_for(&rules, who.owner(), crate::health::unix_now());
+    Ok((rules, found))
+}
+
 async fn list(web: &Web, who: &Who, query: ListQuery) -> ApiResult<Json<Value>> {
-    let query = rule_query(web, who, query).await?;
+    let hint = query.hint;
+    let mut query = rule_query(web, who, query).await?;
+    let (_, found) = findings(web, who).await?;
+    let mut hinted: Vec<(RuleType, i64)> = found.iter().map(|finding| (finding.rule_type, finding.id)).collect();
+    hinted.dedup();
+    let with_hint = RuleQuery { only: Some(hinted.clone()), offset: 0, limit: 1, ..query.clone() };
+    let hinted_count = web.store().rules(with_hint).await?.total;
+    if hint {
+        query.only = Some(hinted);
+    }
     let (per_page, page) = (query.limit, query.offset / query.limit.max(1));
-    let found = web.store().rules(query).await?;
+    let page_rules = web.store().rules(query).await?;
+    let on_page = |finding: &&Finding| {
+        page_rules.rules.iter().any(|rule| rule.rule_type == finding.rule_type && rule.id == finding.id)
+    };
+    let page_findings: Vec<&Finding> = found.iter().filter(on_page).collect();
+    let found = page_rules;
     Ok(Json(json!({
         "rules": found.rules,
         "total": found.total,
         "lists": found.lists,
         "kinds": found.kinds,
+        "findings": page_findings,
+        "hinted": hinted_count,
         "page": page,
         "perPage": per_page,
         "pageSizes": PAGE_SIZES,
@@ -162,6 +189,76 @@ pub async fn account_list(
     Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Value>> {
     list(&web, &Who::Person(session), query).await
+}
+
+/// Everything the rule check found, with the rules it names, for cleaning up.
+async fn all_findings(web: &Web, who: &Who) -> ApiResult<Json<Value>> {
+    let (rules, found) = findings(web, who).await?;
+    let named: Vec<&Rule> = rules
+        .iter()
+        .filter(|rule| found.iter().any(|finding| finding.rule_type == rule.rule_type && finding.id == rule.id))
+        .collect();
+    Ok(Json(json!({ "findings": found, "rules": named })))
+}
+
+pub async fn admin_findings(State(web): State<Web>, Admin(session): Admin) -> ApiResult<Json<Value>> {
+    all_findings(&web, &Who::Admin(session)).await
+}
+
+pub async fn account_findings(State(web): State<Web>, session: Session) -> ApiResult<Json<Value>> {
+    all_findings(&web, &Who::Person(session)).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckRule {
+    #[serde(flatten)]
+    rule: NewRule,
+    /// The rule being edited, left out of the comparison.
+    except: Option<Item>,
+}
+
+/// Whose list a rule goes on, with the name people read.
+async fn rule_scope(web: &Web, who: &Who, text: Option<&str>) -> ApiResult<RuleScope> {
+    let scope = parse_scope(web, who, text).await?;
+    let name = |prefix: &str| text.and_then(|text| text.trim().strip_prefix(prefix)).unwrap_or_default().to_owned();
+    Ok(match scope {
+        ListScope::Server => RuleScope::Server,
+        ListScope::Domain(id) => RuleScope::Domain { id, name: name("domain:") },
+        ListScope::Account(id) => match who {
+            Who::Person(session) => RuleScope::Account { id, name: session.account.login.clone() },
+            Who::Admin(_) => RuleScope::Account { id, name: name("account:") },
+        },
+    })
+}
+
+/// What the rule check would say about a rule before it is saved: superfluous, overridden, overlapping
+/// or already listed. Nothing is changed.
+async fn check(web: &Web, who: &Who, request: CheckRule) -> ApiResult<Json<Value>> {
+    let new = request.rule;
+    let scope = rule_scope(web, who, new.scope.as_deref()).await?;
+    let list = if new.list == SenderList::Allow { RuleList::Allow } else { RuleList::Block };
+    let candidate = rule_check::candidate(new.rule_type, list, new.kind, &new.value, scope, new.expires_at)?;
+    let rules = rule_check::rules_for(web.store(), who.owner(), &who.session().account.login).await?;
+    let except = request.except.map(|item| (item.rule_type, item.id));
+    let found = rule_check::check_for(&rules, who.owner(), &candidate, except, crate::health::unix_now());
+    Ok(Json(json!({ "findings": found, "kind": candidate.kind, "value": candidate.value })))
+}
+
+pub async fn admin_check(
+    State(web): State<Web>,
+    Admin(session): Admin,
+    Json(request): Json<CheckRule>,
+) -> ApiResult<Json<Value>> {
+    check(&web, &Who::Admin(session), request).await
+}
+
+pub async fn account_check(
+    State(web): State<Web>,
+    session: Session,
+    Json(request): Json<CheckRule>,
+) -> ApiResult<Json<Value>> {
+    check(&web, &Who::Person(session), request).await
 }
 
 #[derive(Deserialize)]
@@ -216,54 +313,21 @@ fn check_expiry(expires_at: Option<i64>) -> ApiResult<()> {
 }
 
 async fn create(web: &Web, who: &Who, new: NewRule) -> ApiResult<(StatusCode, Json<Value>)> {
-    check_expiry(new.expires_at)?;
     let scope = parse_scope(web, who, new.scope.as_deref()).await?;
-    let created_by = who.session().account.login.clone();
-    let store = web.store();
-    let rule = match new.rule_type {
-        RuleType::Sender => {
-            let entry = store
-                .add_sender_list_entry(NewSenderListEntry {
-                    scope,
-                    list: new.list,
-                    kind: new.kind,
-                    value: new.value,
-                    note: new.note,
-                    created_by,
-                    expires_at: new.expires_at,
-                })
-                .await?;
-            store.rule(RuleType::Sender, entry.id).await?
-        }
-        RuleType::Word => {
-            if new.value.lines().filter(|line| !line.trim().is_empty()).count() != 1 {
-                return Err(ApiError::Rule(
-                    "ruleInvalid",
-                    "one word or expression at a time; paste more with Import".into(),
-                ));
-            }
-            let report = store
-                .add_words_until(scope, new.value.clone(), new.points, new.note, created_by, new.expires_at)
-                .await?;
-            if let Some(refused) = report.refused.first() {
-                return Err(ApiError::Rule("wordInvalid", refused.reason.clone()));
-            }
-            if report.duplicates > 0 {
-                return Err(ApiError::Rule("wordListed", format!("{} is already on the list", new.value.trim())));
-            }
-            let query = RuleQuery {
-                owner: Some(who.owner()),
-                scope: ScopeFilter::One(scope),
-                lists: vec![RuleList::Points],
-                sort: RuleSort::Created,
-                descending: true,
-                limit: 1,
-                ..RuleQuery::default()
-            };
-            store.rules(query).await?.rules.pop()
-        }
-    };
-    let rule = rule.ok_or(ApiError::Internal)?;
+    let rule = web
+        .store()
+        .add_rule(uwumail_store::NewRule {
+            rule_type: new.rule_type,
+            scope,
+            list: new.list,
+            kind: new.kind,
+            value: new.value,
+            note: new.note,
+            points: new.points,
+            expires_at: new.expires_at,
+            created_by: who.session().account.login.clone(),
+        })
+        .await?;
     let details = json!({ "type": rule.rule_type, "list": rule.list, "kind": rule.kind, "scope": rule.scope.key() });
     who.audit(web, "spam.ruleAdd", &rule.value, details).await;
     Ok((StatusCode::CREATED, Json(json!(rule))))

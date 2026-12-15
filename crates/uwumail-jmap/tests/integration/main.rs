@@ -27,6 +27,7 @@ mod sharing;
 mod shipments;
 mod sieve;
 mod signatures;
+mod spam_admin;
 mod submission;
 mod suggestions;
 mod system_notice;

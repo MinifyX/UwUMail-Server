@@ -3939,6 +3939,26 @@
         "allow": "Allowed",
         "block": "Blocked",
         "points": "Adds points"
+      },
+      "check": {
+        "filter": "With hint",
+        "redundant": "inside {{other}}",
+        "duplicate": "duplicate of {{other}}",
+        "ineffective": "no effect: {{other}} blocks it",
+        "ineffectivePartly": "partly no effect: {{other}} blocks some of it",
+        "conflictWins": "overlaps with {{other}}, this rule wins",
+        "conflictLoses": "overlaps with {{other}}, {{other}} wins",
+        "cleanup": "Clean up",
+        "cleanupTitle": "Remove superfluous rules ({{count}})?",
+        "cleanupHint": "These rules change nothing: each is inside another rule with the same effect or listed twice. They are removed together; the message afterwards can bring them back.",
+        "cleanupConfirm": "Remove",
+        "cleanupNone": "Nothing to clean up: no rule is superfluous.",
+        "cleanupDone": "Superfluous rules removed: {{count}}",
+        "undo": "Undo",
+        "restored": "The rules are back.",
+        "restoreFailed": "Rules that could not be added again: {{count}}",
+        "warning": "This rule would change little or nothing:",
+        "saveAnyway": "Save anyway"
       }
     }
   },

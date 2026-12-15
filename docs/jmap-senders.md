@@ -54,3 +54,43 @@ Errors in `notCreated`:
   "create": { "k1": { "list": "block", "value": "news@shop.example" } }
 }, "0"]
 ```
+
+### SenderList/findings
+
+What the rule check ([spam-filter.md](spam-filter.md#rule-check)) finds about
+one's own entries. Arguments: `accountId`. Response:
+
+```json
+["SenderList/findings", { "accountId": "a1", "findings": [{
+  "kind": "ineffective",
+  "id": "l12",
+  "other": { "id": null, "type": "sender", "list": null, "kind": null,
+             "value": "example.com", "scope": "server" },
+  "full": true,
+  "wins": null
+}] }, "0"]
+```
+
+| Field | |
+| --- | --- |
+| `kind` | `redundant`, `ineffective`, `conflict` or `duplicate` |
+| `id` | the own entry the finding is about |
+| `other` | the entry it is about to: `type`, `value` and `scope` (`server`, `domain:<name>` or `account:<login>`) always; `id`, `list` and `kind` only for one's own entries, `null` otherwise. A server or domain entry is only named when it overrides one's own (`redundant`, `ineffective`); a `conflict` is always between two of one's own entries |
+| `full` | `ineffective` only: whether the block covers the whole entry |
+| `wins` | `conflict` only: whether this entry decides where the two overlap |
+
+`redundant` and `duplicate` entries can be destroyed without changing what
+happens to any message.
+
+### SenderList/check
+
+What the rule check would say about an entry before it is created. Arguments:
+`accountId`, `list`, `value`, optionally `kind` as for `SenderList/set`, and
+`except`, the id of an entry about to be replaced (left out of the check).
+The response holds `kind` and `value` in their stored form and `findings` as
+above, with `id: null`. A value `SenderList/set` would refuse gives
+`invalidArguments`.
+
+```json
+["SenderList/check", { "accountId": "a1", "list": "allow", "value": "News@Example.com" }, "0"]
+```

@@ -3852,6 +3852,26 @@
         "allow": "許可",
         "block": "ブロック",
         "points": "ポイント加算"
+      },
+      "check": {
+        "filter": "注意あり",
+        "redundant": "{{other}} に含まれています",
+        "duplicate": "{{other}} と重複",
+        "ineffective": "効果なし：{{other}} がブロックします",
+        "ineffectivePartly": "一部効果なし：{{other}} が一部をブロックします",
+        "conflictWins": "{{other}} と重なっています。このルールが優先されます",
+        "conflictLoses": "{{other}} と重なっています。{{other}} が優先されます",
+        "cleanup": "整理",
+        "cleanupTitle": "不要なルールを削除しますか（{{count}}）？",
+        "cleanupHint": "これらのルールは何も変えません。同じ効果の別のルールに含まれているか、重複しています。まとめて削除され、その後の通知から元に戻せます。",
+        "cleanupConfirm": "削除",
+        "cleanupNone": "整理するものはありません。不要なルールはありません。",
+        "cleanupDone": "不要なルールを削除しました：{{count}}",
+        "undo": "元に戻す",
+        "restored": "ルールを元に戻しました。",
+        "restoreFailed": "元に戻せなかったルール：{{count}}",
+        "warning": "このルールはほとんど何も変えません：",
+        "saveAnyway": "このまま保存"
       }
     }
   },

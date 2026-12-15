@@ -95,6 +95,8 @@ pub enum ScopeFilter {
     Domains,
     /// Every person's rules.
     Accounts,
+    /// The whole server's and every domain's, no person's.
+    ServerAndDomains,
     One(ListScope),
 }
 
@@ -130,6 +132,8 @@ pub struct RuleQuery {
     pub lists: Vec<RuleList>,
     pub kinds: Vec<String>,
     pub state: Option<RuleState>,
+    /// Only these rules, e.g. those the rule check has something to say about.
+    pub only: Option<Vec<(RuleType, i64)>>,
     pub sort: RuleSort,
     pub descending: bool,
     pub offset: usize,
@@ -195,6 +199,23 @@ pub struct BulkReport {
     /// Rules the change did not fit, with the reason; at most the first few.
     pub skipped: Vec<RefusedWord>,
     pub skipped_count: usize,
+}
+
+/// One new rule, as the portal and JMAP add it.
+#[derive(Debug, Clone)]
+pub struct NewRule {
+    pub rule_type: RuleType,
+    pub scope: ListScope,
+    /// Senders: the list it goes on.
+    pub list: SenderList,
+    /// Senders: guessed from the value when left out.
+    pub kind: Option<SenderKind>,
+    pub value: String,
+    pub note: String,
+    /// Words: `None` for the default.
+    pub points: Option<f32>,
+    pub expires_at: Option<i64>,
+    pub created_by: String,
 }
 
 /// Many rules at once, one per line.
@@ -293,6 +314,7 @@ fn filter(query: &RuleQuery, lists: bool, kinds: bool) -> (String, Vec<Box<dyn T
         ScopeFilter::Server => parts.push("account_id IS NULL AND domain_id IS NULL".into()),
         ScopeFilter::Domains => parts.push("domain_id IS NOT NULL".into()),
         ScopeFilter::Accounts => parts.push("account_id IS NOT NULL".into()),
+        ScopeFilter::ServerAndDomains => parts.push("account_id IS NULL".into()),
         ScopeFilter::One(ListScope::Server) => parts.push("account_id IS NULL AND domain_id IS NULL".into()),
         ScopeFilter::One(ListScope::Domain(id)) => {
             parts.push("domain_id = ?".into());
@@ -322,6 +344,18 @@ fn filter(query: &RuleQuery, lists: bool, kinds: bool) -> (String, Vec<Box<dyn T
     if kinds && !query.kinds.is_empty() {
         parts.push(format!("kind IN ({})", vec!["?"; query.kinds.len()].join(", ")));
         values.extend(query.kinds.iter().map(|kind| Box::new(kind.clone()) as Box<dyn ToSql>));
+    }
+    if let Some(only) = &query.only {
+        // Numbers only, so they go into the text: a long list would run out of placeholders.
+        let ids = |wanted: RuleType| {
+            let ids = only.iter().filter(|(rule_type, _)| *rule_type == wanted).map(|(_, id)| id.to_string());
+            ids.collect::<Vec<_>>().join(", ")
+        };
+        parts.push(format!(
+            "((type = 'sender' AND id IN ({})) OR (type = 'word' AND id IN ({})))",
+            ids(RuleType::Sender),
+            ids(RuleType::Word)
+        ));
     }
     match query.state {
         Some(RuleState::Temporary) => parts.push("expires_at IS NOT NULL".into()),
@@ -519,6 +553,68 @@ impl Store {
             Ok(RulePage { rules, total, lists: counts(conn, "list", &query)?, kinds: counts(conn, "kind", &query)? })
         })
         .await
+    }
+
+    /// Adds one rule and returns it as stored.
+    pub async fn add_rule(&self, new: NewRule) -> Result<Rule> {
+        if new.expires_at.is_some_and(|at| at <= now()) {
+            return Err(StoreError::Rule {
+                code: "ruleInvalid",
+                message: "the end date has to be in the future".into(),
+            });
+        }
+        match new.rule_type {
+            RuleType::Sender => {
+                let entry = self
+                    .add_sender_list_entry(NewSenderListEntry {
+                        scope: new.scope,
+                        list: new.list,
+                        kind: new.kind,
+                        value: new.value,
+                        note: new.note,
+                        created_by: new.created_by,
+                        expires_at: new.expires_at,
+                    })
+                    .await?;
+                self.rule(RuleType::Sender, entry.id).await?.ok_or_else(|| not_found(RuleType::Sender, entry.id))
+            }
+            RuleType::Word => {
+                if new.value.lines().filter(|line| !line.trim().is_empty()).count() != 1 {
+                    return Err(StoreError::Rule {
+                        code: "ruleInvalid",
+                        message: "one word or expression at a time; paste more with Import".into(),
+                    });
+                }
+                let pattern = normalize_word(&new.value).map_err(|err| match err {
+                    StoreError::Rule { message, .. } => StoreError::Rule { code: "wordInvalid", message },
+                    other => other,
+                })?;
+                let report = self
+                    .add_words_until(new.scope, new.value.clone(), new.points, new.note, new.created_by, new.expires_at)
+                    .await?;
+                if let Some(refused) = report.refused.first() {
+                    return Err(StoreError::Rule { code: "wordInvalid", message: refused.reason.clone() });
+                }
+                if report.duplicates > 0 {
+                    return Err(StoreError::Rule {
+                        code: "wordListed",
+                        message: format!("{} is already on the list", new.value.trim()),
+                    });
+                }
+                let scope = new.scope;
+                let id = self
+                    .read(move |conn| {
+                        let (clause, mut values) = word_lists::scope_filter("w", scope);
+                        values.push(Box::new(pattern));
+                        let sql = format!(
+                            "SELECT w.id FROM word_entries w WHERE w.source_id IS NULL AND {clause} AND w.pattern = ?"
+                        );
+                        Ok(conn.query_row(&sql, params_from_iter(values), |row| row.get::<_, i64>(0))?)
+                    })
+                    .await?;
+                self.rule(RuleType::Word, id).await?.ok_or_else(|| not_found(RuleType::Word, id))
+            }
+        }
     }
 
     /// Every rule matching the filters, for an export.
@@ -822,6 +918,11 @@ mod tests {
         assert!(matches!(&page.rules[0].scope, RuleScope::Account { name, .. } if name == "leni@example.org"));
         let everything = store.all_rules(RuleQuery::default()).await.unwrap();
         assert_eq!(everything.len(), 65);
+        let picked = vec![(RuleType::Sender, everything[0].id), (RuleType::Word, everything[0].id)];
+        let only = RuleQuery { only: Some(picked), limit: 50, ..Default::default() };
+        assert!(store.rules(only).await.unwrap().total >= 1);
+        let none = RuleQuery { only: Some(Vec::new()), limit: 50, ..Default::default() };
+        assert_eq!(store.rules(none).await.unwrap().total, 0);
     }
 
     #[tokio::test]
