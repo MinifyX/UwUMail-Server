@@ -14,6 +14,11 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   (`trackers`), and the synced user setting `blockTrackers` (`server`, `on`, `off`) is accepted
   (docs/jmap-remote.md, "Trackers"). Update the server before the webmail and the apps.
 
+## 0.57.1
+
+- Webmail 0.52.0: receipts on desktop in three columns: sum tiles, filters, the receipts by month
+  and the chosen one with its amount, data, source and PDF preview.
+
 ## 0.57.0
 
 - UwUDocs: an account can be connected to its own UwUDocs with the pairing code UwUDocs shows
