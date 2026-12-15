@@ -330,6 +330,46 @@ fn check_parent(conn: &Connection, account_id: i64, mailbox_id: Option<i64>, par
     Ok(())
 }
 
+/// Makes a mailbox (its name already checked) and records it. Returns its id and the modseq.
+pub(crate) fn insert_mailbox(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    name: &str,
+    parent_id: Option<i64>,
+    role: Option<MailboxRole>,
+    sort_order: i64,
+    subscribed: bool,
+) -> Result<(i64, i64)> {
+    let modseq = next_modseq(tx, account_id)?;
+    tx.execute(
+        "INSERT INTO mailboxes (account_id, parent_id, name, role, sort_order, subscribed, uid_validity,
+                 created_modseq, updated_modseq)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+        params![
+            account_id,
+            parent_id,
+            name,
+            role.map(MailboxRole::as_str),
+            sort_order,
+            subscribed,
+            crate::now(),
+            modseq
+        ],
+    )
+    .map_err(map_unique)?;
+    let id = tx.last_insert_rowid();
+    // A folder made inside a shared one is shared the same way (docs/sharing.md).
+    if let Some(parent) = parent_id {
+        tx.execute(
+            "INSERT INTO mailbox_acl (mailbox_id, owner_id, grantee_id, rights, created_at, updated_at)
+                 SELECT ?1, owner_id, grantee_id, rights, ?3, ?3 FROM mailbox_acl WHERE mailbox_id = ?2",
+            params![id, parent, crate::now()],
+        )?;
+    }
+    record_change(tx, account_id, modseq, "Mailbox", id, "created")?;
+    Ok((id, modseq))
+}
+
 fn map_unique(err: rusqlite::Error) -> StoreError {
     match err {
         rusqlite::Error::SqliteFailure(e, Some(message)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
@@ -414,34 +454,7 @@ impl Store {
         let (id, modseq) = self
             .write(move |tx| {
                 check_parent(tx, account_id, None, parent_id)?;
-                let modseq = next_modseq(tx, account_id)?;
-                tx.execute(
-                    "INSERT INTO mailboxes (account_id, parent_id, name, role, sort_order, subscribed, uid_validity,
-                         created_modseq, updated_modseq)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
-                    params![
-                        account_id,
-                        parent_id,
-                        name,
-                        role.map(MailboxRole::as_str),
-                        sort_order,
-                        subscribed,
-                        crate::now(),
-                        modseq
-                    ],
-                )
-                .map_err(map_unique)?;
-                let id = tx.last_insert_rowid();
-                // A folder made inside a shared one is shared the same way (docs/sharing.md).
-                if let Some(parent) = parent_id {
-                    tx.execute(
-                        "INSERT INTO mailbox_acl (mailbox_id, owner_id, grantee_id, rights, created_at, updated_at)
-                         SELECT ?1, owner_id, grantee_id, rights, ?3, ?3 FROM mailbox_acl WHERE mailbox_id = ?2",
-                        params![id, parent, crate::now()],
-                    )?;
-                }
-                record_change(tx, account_id, modseq, "Mailbox", id, "created")?;
-                Ok((id, modseq))
+                insert_mailbox(tx, account_id, &name, parent_id, role, sort_order, subscribed)
             })
             .await?;
         self.notify_change(account_id, modseq);

@@ -547,6 +547,11 @@ async fn collect_garbage(store: Store, smtp: uwumail_smtp::Smtp, mut shutdown: w
         if let Err(err) = store.prune_trap_blocks().await {
             tracing::warn!(%err, "cleaning up the spam trap block list failed");
         }
+        match store.hide_tracking_backlog().await {
+            Ok(0) => {}
+            Ok(moved) => tracing::info!(moved, "moved earlier tracking mail out of the Inbox"),
+            Err(err) => tracing::warn!(%err, "moving earlier tracking mail failed"),
+        }
         match store.prune_shipments().await {
             Ok(0) => {}
             Ok(removed) => tracing::info!(removed, "removed delivered and forgotten parcels"),
