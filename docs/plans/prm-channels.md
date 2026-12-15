@@ -1,9 +1,38 @@
 # PRM 2: channels, bridges, signals and suggestions (plan)
 
-Status: contract draft, 15.12.2026. Nothing built yet. Builds on [prm.md](prm.md) (PRM 1, shipped in
+Status: contract, 15.12.2026. Server core (§2–§7, §11 mechanics, §13) built on
+`feat/prm-channels`, see "Built so far" below. Builds on [prm.md](prm.md) (PRM 1, shipped in
 0.41). Mockups: private artifact "UwUMail Kontakte als PRM – Mockups" (round 3 shows the
 channel model). This file becomes the contract once the open questions in §16 are answered; if
 an implementation has to deviate, change this file in the same commit.
+
+## Built so far (server part 1, 16.12.2026)
+
+Client docs: [jmap-prm-channels.md](../jmap-prm-channels.md), [bridge-api.md](../bridge-api.md).
+Where the build differs from the text below, this list wins:
+
+- Migration `0116_prm_channels.sql`. `prm_signals` keeps a `count` per card, day, channel and
+  direction instead of `source_ref`; `prm_channels` has `bridge_detail` and `day`/`day_count`
+  (daily limit) and no `ai_source` yet (§9 comes with the AI part).
+- Built-in `mail` and `calendar` write **no** signal rows: they stay PRM 1 sources of the last
+  contact. `call` gets signals from `Prm/callLog`, `manual` from `Prm/checkIn`.
+- Built-in channels are read only (no rename, icon or link template).
+- The Android call-log upload is the JMAP method `Prm/callLog` (§5.5/§7).
+- `PrmSignal/query` answers the rows (`list`), not ids.
+- Assignment suggestions (§6.1) are the server-set `suggestedContactIds` on `PrmHandle`; the
+  `PrmSuggestion` objects of §10 come with the suggestions part.
+- `Prm/importChat` needs `ownName`; without it the names of the export come back to pick from.
+- AI per source (§9.1) is the UserSettings keys `prm.ai.notes|chats|mail` with
+  `"off" | "local" | "claude"` (Claude, else the first other provider), not AssistSettings
+  provider ids: presets cannot know provider ids.
+- Preset keys (§11): `prm.afterMeeting`, `prm.chatImport`, `prm.callLog`, `prm.photos`,
+  `prm.ai.*`, `prm.payments`, `prm.rhythm` (`off`|`weekly`), `prm.cheatSheet`; read-only
+  `presets`/`presetTable` on `UserSettings`, writes through `UserSettings/applyPreset`. Global
+  presets are named `quiet`, `balanced`, `all`.
+- PRM off (§11.1) refuses bridges with 403; the JMAP methods keep working, clients hide PRM.
+- The Bridge API is served by the JMAP crate next to `/jmap`, outside the honeypot; tokens
+  `uwub_…`, 120 requests per minute and channel, bodies ≤ 16 MB.
+- Deleting a channel logs its handles as destroyed, not each message.
 
 ## 1. Why
 

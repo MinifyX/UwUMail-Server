@@ -42,7 +42,7 @@ New `ContactCard` properties, per calling account:
 | `uwuStayInTouchDays` | `UnsignedInt\|null` (1–730) | client |
 | `uwuHowMet` | `{date, context, introducedBy, introducedByName}\|null` | client |
 | `uwuFood` | `String\|null` (≤ 2,000) | client |
-| `uwuLastContact` | `{date, source: "mail"\|"event"\|"activity"}\|null` | server |
+| `uwuLastContact` | `{date, source: "mail"\|"event"\|"activity"\|"channel", channelId?}\|null` | server |
 | `uwuStayInTouchDue` | `YYYY-MM-DD\|null` | server |
 | `uwuVcardBlobId` | `String` (`V` + card id) | server |
 
@@ -53,7 +53,9 @@ New `ContactCard` properties, per calling account:
   `invalidProperties`.
 - `uwuLastContact` is the latest of: mail stored for the account from or to one of the card's
   addresses (sent mail counts its recipients; junk, trash and drafts count nothing), a started
-  calendar event with the address as organizer or attendee, and the card's activities.
+  calendar event with the address as organizer or attendee, the card's activities, and its
+  channel signals (chats, calls, check-ins; [jmap-prm-channels.md](jmap-prm-channels.md)), then
+  with `source: "channel"` and the `channelId`.
 - Download the vCard with `uwuVcardBlobId` through the session's `downloadUrl`
   (`text/vcard`). Anyone who can see the card's address book may download it; others get 404.
 

@@ -34,6 +34,8 @@ A singleton like RFC 8621's `VacationResponse`.
 | --- | --- | --- |
 | `id` | `Id` | always `singleton` |
 | `values` | `String[*]` | a flat map of keys to JSON values, see [Keys](#keys) |
+| `presets` | `Object` | server-set: which preset the values match, see [Presets](#presets) |
+| `presetTable` | `Object` | server-set, only when asked for in `properties`: every preset and its keys |
 
 ### UserSettings/get
 
@@ -101,6 +103,42 @@ Errors in `notUpdated`:
 A stale `ifInState` fails the whole call with `stateMismatch`, also when
 another write slipped in between the check and the write.
 
+### Presets
+
+Settings of an area (today only `contacts`) can be set at once with a preset `off`,
+`balanced` or `on`; global presets `quiet`, `balanced` and `all` set every area. Presets are not
+stored: `presets` says which one the current values match, `custom` when none does. A key that
+is not set counts as its `balanced` value.
+
+```json
+"presets": { "all": "balanced", "areas": { "contacts": "balanced" } }
+```
+
+| Key | off | balanced | on |
+|---|---|---|---|
+| `prm.afterMeeting` | `false` | `true` | `true` |
+| `prm.chatImport` | `false` | `true` | `true` |
+| `prm.callLog` | `false` | `false` | `true` |
+| `prm.photos` | `false` | `false` | `true` |
+| `prm.ai.notes` | `"off"` | `"claude"` | `"claude"` |
+| `prm.ai.chats` | `"off"` | `"local"` | `"claude"` |
+| `prm.ai.mail` | `"off"` | `"local"` | `"local"` |
+| `prm.payments` | `false` | `true` | `true` |
+| `prm.rhythm` | `"off"` | `"weekly"` | `"weekly"` |
+| `prm.cheatSheet` | `false` | `true` | `true` |
+
+`prm.enabled` and bridges are never part of a preset.
+
+`UserSettings/applyPreset` writes every key of a preset in one write:
+
+```json
+["UserSettings/applyPreset", { "accountId": "a1", "area": "contacts", "preset": "off" }, "0"]
+["UserSettings/applyPreset", { "accountId": "a1", "area": null, "preset": "quiet" }, "0"]
+```
+
+The answer has `oldState`, `newState` and the new `presets`. An unknown area or preset is
+`invalidArguments`.
+
 ### Push
 
 Every write moves the state and sends a `StateChange` for the type
@@ -134,6 +172,11 @@ is handed to the others.
 | `linkConfirm` | `true` or `false`: ask before opening links from mails |
 | `darkImages` | `true` or `false`: recolor light images when a mail is darkened |
 | `mail.detectEvents` | `true` or `false`: find dates in mails on the device, without AI (the date bar) |
+| `prm.enabled` | `true` or `false`: Kontakte as PRM ([jmap-prm-channels.md](jmap-prm-channels.md#prm-switch)). Not set: off |
+| `prm.start` | `"today"` or `"all"`: the start page of Kontakte with PRM on. Not set: `"today"` |
+| `prm.afterMeeting`, `prm.chatImport`, `prm.callLog`, `prm.photos`, `prm.payments`, `prm.cheatSheet` | `true` or `false`, see [Presets](#presets) for the defaults |
+| `prm.ai.notes`, `prm.ai.chats`, `prm.ai.mail` | `"off"`, `"local"` or `"claude"` (Claude, else the first other provider), see [Presets](#presets) |
+| `prm.rhythm` | `"off"` or `"weekly"`: rhythm suggestions in the weekly digest |
 | `prm.activitiesCalendar`, `prm.remindersCalendar` | `"auto"`, `"off"` or one of the account's own calendar ids: where PRM activities and reminders go ([jmap-prm.md](jmap-prm.md#calendar-events)); the server applies them |
 | `assist.refineEvents` | `true` or `false`: ask the AI assistant for a mail's events by itself when it opens ([jmap-assist.md](jmap-assist.md)) |
 | `nyu.animations` | `"on"`, `"reduced"` or `"off"`: Nyu's little animations in the webmail and the app. Not set: on, or reduced when the system asks for less motion |
