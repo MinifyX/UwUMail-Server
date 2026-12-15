@@ -6,7 +6,9 @@ use serde_json::{Map, Value, json};
 use uwumail_store::prm2::{self, HandleFilter, MessageFilter, parse_prefixed};
 
 use super::contact_entry::set_error;
-use super::{Ctx, SetResponse, check_filter_size, check_set_size, get_ids, if_in_state, pick, properties, query_response};
+use super::{
+    Ctx, SetResponse, check_filter_size, check_set_size, get_ids, if_in_state, pick, properties, query_response,
+};
 use crate::MAX_OBJECTS_IN_GET;
 use crate::error::{MethodError, MethodResult, SetError};
 
@@ -59,7 +61,10 @@ fn get_response(
     Ok(json!({ "accountId": ctx.account_id(), "state": state, "list": list, "notFound": not_found }))
 }
 
-fn requested_ids(ctx: &Ctx<'_>, args: &Value, prefix: &str) -> MethodResult<(Option<Vec<String>>, Option<Vec<i64>>)> {
+/// The ids a /get asks for, as sent and as row ids.
+type Requested = (Option<Vec<String>>, Option<Vec<i64>>);
+
+fn requested_ids(ctx: &Ctx<'_>, args: &Value, prefix: &str) -> MethodResult<Requested> {
     let requested = get_ids(args)?;
     if requested.as_ref().is_some_and(|ids| ids.len() > MAX_OBJECTS_IN_GET) {
         return Err(MethodError::kind("requestTooLarge"));
@@ -137,7 +142,12 @@ pub async fn channel_set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Value>
 // --- PrmHandle -------------------------------------------------------------------------------
 
 pub async fn handle_get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
-    let (requested, ids) = requested_ids(ctx, args, "ph")?;
+    let (requested, mut ids) = requested_ids(ctx, args, "ph")?;
+    if ids.is_none() {
+        // Suggestions cost: only for the handles this answer can hold.
+        let all = ctx.jmap.store.prm_query_handles(ctx.account.id, HandleFilter::default()).await?;
+        ids = Some(all.into_iter().take(MAX_OBJECTS_IN_GET).collect());
+    }
     let found = ctx.jmap.store.prm_handles(ctx.account.id, ids).await?;
     let state = ctx.state().await?;
     get_response(ctx, args, state, found, requested)
@@ -151,7 +161,7 @@ fn optional_bool(filter: &Map<String, Value>, key: &str) -> MethodResult<Option<
     }
 }
 
-fn filter_object<'a>(args: &'a Value, allowed: &[&str]) -> MethodResult<Map<String, Value>> {
+fn filter_object(args: &Value, allowed: &[&str]) -> MethodResult<Map<String, Value>> {
     let filter = args.get("filter").filter(|f| !f.is_null());
     check_filter_size(filter)?;
     let filter = match filter {
@@ -277,7 +287,9 @@ pub async fn message_query(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     // Sorted by `sentAt` only; newest first unless asked otherwise.
     let ascending = match args.get("sort").filter(|s| !s.is_null()) {
         None => false,
-        Some(Value::Array(sort)) if sort.len() == 1 && sort[0].get("property").and_then(Value::as_str) == Some("sentAt") => {
+        Some(Value::Array(sort))
+            if sort.len() == 1 && sort[0].get("property").and_then(Value::as_str) == Some("sentAt") =>
+        {
             sort[0].get("isAscending").and_then(Value::as_bool).unwrap_or(true)
         }
         Some(_) => return Err(MethodError::kind("unsupportedSort")),
@@ -355,7 +367,10 @@ pub async fn check_in(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
 }
 
 pub async fn call_log(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
-    let calls = args.get("calls").and_then(Value::as_array).ok_or_else(|| MethodError::invalid_arguments("calls is required"))?;
+    let calls = args
+        .get("calls")
+        .and_then(Value::as_array)
+        .ok_or_else(|| MethodError::invalid_arguments("calls is required"))?;
     let result = ctx.jmap.store.prm_call_log(ctx.account.id, calls.clone()).await.map_err(method_error)?;
     let mut answer = json!({ "accountId": ctx.account_id() });
     answer["matched"] = result["matched"].clone();
@@ -368,8 +383,7 @@ fn export_text(bytes: Vec<u8>) -> MethodResult<String> {
     let bytes = if bytes.starts_with(b"PK\x03\x04") {
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
             .map_err(|_| MethodError::invalid_arguments("the zip cannot be read"))?;
-        let names: Vec<String> =
-            archive
+        let names: Vec<String> = archive
             .file_names()
             .filter_map(|name| name.ok().map(|name| name.into_owned()))
             .filter(|name| name.to_ascii_lowercase().ends_with(".txt"))
@@ -399,7 +413,10 @@ fn export_text(bytes: Vec<u8>) -> MethodResult<String> {
 /// `Prm/importChat` (§6.2): a chat export into a custom channel. Without `ownName` and more than
 /// one name in the export, nothing is imported and the names come back to choose from.
 pub async fn import_chat(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
-    let blob_id = args.get("blobId").and_then(Value::as_str).ok_or_else(|| MethodError::invalid_arguments("blobId is required"))?;
+    let blob_id = args
+        .get("blobId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| MethodError::invalid_arguments("blobId is required"))?;
     let channel = args
         .get("channelId")
         .and_then(Value::as_str)
@@ -415,7 +432,9 @@ pub async fn import_chat(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         Some(_) => return Err(MethodError::invalid_arguments("ownName must be a string")),
     };
     let bytes = super::email::read_blob(ctx, blob_id).await.ok_or_else(|| MethodError::kind("blobNotFound"))?;
-    let text = tokio::task::spawn_blocking(move || export_text(bytes)).await.map_err(|_| MethodError::server_fail("the import stopped"))??;
+    let text = tokio::task::spawn_blocking(move || export_text(bytes))
+        .await
+        .map_err(|_| MethodError::server_fail("the import stopped"))??;
     let lines = tokio::task::spawn_blocking(move || prm2::parse_lines_v1(&text))
         .await
         .map_err(|_| MethodError::server_fail("the import stopped"))?

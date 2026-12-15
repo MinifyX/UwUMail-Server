@@ -217,6 +217,31 @@ pub async fn set(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     Ok(response.finish(ctx.account_id(), old_state, new_state))
 }
 
+/// `UserSettings/applyPreset`: writes every key of a preset in one write, for one area
+/// (`area: "contacts"`, presets `off`, `balanced`, `on`) or for all (`area` null, presets `quiet`,
+/// `balanced`, `all`).
+pub async fn apply_preset(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let area = match args.get("area") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(area)) => Some(area.as_str()),
+        Some(_) => return Err(MethodError::invalid_arguments("area must be a string or null")),
+    };
+    let preset = args
+        .get("preset")
+        .and_then(Value::as_str)
+        .ok_or_else(|| MethodError::invalid_arguments("preset is required"))?;
+    let writes = presets::writes(area, preset).map_err(MethodError::invalid_arguments)?;
+    let store = &ctx.jmap.store;
+    let old_state = store.user_settings_state(ctx.account.id).await?;
+    let settings = store.update_user_settings(ctx.account.id, SettingsChange::Patch(writes), None).await?;
+    Ok(json!({
+        "accountId": ctx.account_id(),
+        "oldState": old_state,
+        "newState": settings.state,
+        "presets": presets::current(&settings.values),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,26 +302,4 @@ mod tests {
             (0..USER_SETTINGS_MAX_KEYS).map(|n| (format!("values/linkDomains:h{n}.example"), Value::Null)).collect();
         assert!(parse_patch(&fits).is_ok());
     }
-}
-
-/// `UserSettings/applyPreset`: writes every key of a preset in one write, for one area
-/// (`area: "contacts"`, presets `off`, `balanced`, `on`) or for all (`area` null, presets `quiet`,
-/// `balanced`, `all`).
-pub async fn apply_preset(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
-    let area = match args.get("area") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(area)) => Some(area.as_str()),
-        Some(_) => return Err(MethodError::invalid_arguments("area must be a string or null")),
-    };
-    let preset = args.get("preset").and_then(Value::as_str).ok_or_else(|| MethodError::invalid_arguments("preset is required"))?;
-    let writes = presets::writes(area, preset).map_err(MethodError::invalid_arguments)?;
-    let store = &ctx.jmap.store;
-    let old_state = store.user_settings_state(ctx.account.id).await?;
-    let settings = store.update_user_settings(ctx.account.id, SettingsChange::Patch(writes), None).await?;
-    Ok(json!({
-        "accountId": ctx.account_id(),
-        "oldState": old_state,
-        "newState": settings.state,
-        "presets": presets::current(&settings.values),
-    }))
 }

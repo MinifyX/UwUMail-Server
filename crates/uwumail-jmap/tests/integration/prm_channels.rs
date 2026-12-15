@@ -187,6 +187,7 @@ async fn a_bridge_writes_into_its_channel_only() {
     // Unassigned: no signal yet, but a suggestion by phone number.
     let unassigned = server.call("PrmHandle/query", json!({ "filter": { "unassigned": true } })).await;
     let ids = unassigned["ids"].as_array().unwrap().clone();
+    assert_eq!(ids.len(), 1, "a refused group message leaves no handle: {unassigned}");
     let got = server.call("PrmHandle/get", json!({ "ids": ids })).await;
     let handle = got["list"].as_array().unwrap().iter().find(|h| h["value"] == "nyu42").unwrap().clone();
     assert_eq!(handle["suggestedContactIds"], json!([&nyu]), "{handle}");
@@ -226,7 +227,8 @@ async fn a_bridge_writes_into_its_channel_only() {
 
     // A new token: the old one is refused at once.
     let rotated = server.call("PrmChannel/set", json!({ "update": { &channel: { "rotateToken": true } } })).await;
-    let new_token = rotated["updated"][&channel]["bridgeToken"].as_str().unwrap_or_else(|| panic!("{rotated}")).to_owned();
+    let new_token =
+        rotated["updated"][&channel]["bridgeToken"].as_str().unwrap_or_else(|| panic!("{rotated}")).to_owned();
     assert_eq!(server.bridge(&token, "GET", "config", Value::Null).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(server.bridge(&new_token, "GET", "config", Value::Null).await.0, StatusCode::OK);
 

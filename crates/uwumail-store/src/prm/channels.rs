@@ -38,8 +38,12 @@ const MAX_SUGGESTIONS: usize = 5;
 const MAX_CARD_BYTES: i64 = 256 * 1024;
 
 /// The built-in channels every account has (§2), with their name and icon.
-pub const BUILTIN: [(&str, &str, &str); 4] =
-    [("mail", "Mail", "mail"), ("calendar", "Kalender", "calendar"), ("call", "Anrufe", "phone"), ("manual", "Gemeldet", "check")];
+pub const BUILTIN: [(&str, &str, &str); 4] = [
+    ("mail", "Mail", "mail"),
+    ("calendar", "Kalender", "calendar"),
+    ("call", "Anrufe", "phone"),
+    ("manual", "Gemeldet", "check"),
+];
 
 /// The neutral icons a channel may use. No service logos, ever.
 pub const ICONS: [&str; 16] = [
@@ -152,9 +156,11 @@ fn builtins_missing(conn: &Connection, account_id: i64) -> Result<bool> {
 
 fn builtin_channel(tx: &Transaction<'_>, account_id: i64, kind: &str) -> Result<i64> {
     ensure_builtins(tx, account_id)?;
-    Ok(tx.query_row("SELECT id FROM prm_channels WHERE account_id = ?1 AND kind = ?2", params![account_id, kind], |row| {
-        row.get(0)
-    })?)
+    Ok(tx.query_row(
+        "SELECT id FROM prm_channels WHERE account_id = ?1 AND kind = ?2",
+        params![account_id, kind],
+        |row| row.get(0),
+    )?)
 }
 
 const CHANNEL_COLUMNS: &str = "id, kind, name, icon, color, link_template, bridge_token_hash IS NOT NULL, bridge_name,
@@ -436,10 +442,12 @@ pub(crate) fn bridge_handles(
     let now = crate::now();
     for item in list {
         let result = (|| {
-            let value = text("value", item.get("value"), MAX_REF_CHARS, false)?.ok_or_else(|| bad("value", "is required"))?;
+            let value =
+                text("value", item.get("value"), MAX_REF_CHARS, false)?.ok_or_else(|| bad("value", "is required"))?;
             let name = text("displayName", item.get("displayName"), MAX_NAME_CHARS, false)?;
             let phone_text = text("phone", item.get("phone"), 40, false)?;
-            let phone = phone_text.as_deref().map(|p| self::phone(p).ok_or_else(|| bad("phone", "is not a phone number")));
+            let phone =
+                phone_text.as_deref().map(|p| self::phone(p).ok_or_else(|| bad("phone", "is not a phone number")));
             let phone = phone.transpose()?;
             let id = handle_for(tx, log, channel, &value, now)?;
             tx.execute(
@@ -473,9 +481,11 @@ fn handle_for(tx: &Transaction<'_>, log: &mut ChangeLog, channel: &BridgeChannel
         return Err(bad("handle", "is required"));
     }
     if let Some(id) = tx
-        .query_row("SELECT id FROM prm_handles WHERE channel_id = ?1 AND value_norm = ?2", params![channel.id, norm], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT id FROM prm_handles WHERE channel_id = ?1 AND value_norm = ?2",
+            params![channel.id, norm],
+            |row| row.get(0),
+        )
         .optional()?
     {
         return Ok(id);
@@ -686,10 +696,7 @@ pub(crate) fn ingest(
             Err(err) => return Err(err),
         }
     }
-    tx.execute(
-        "UPDATE prm_channels SET day = ?1, day_count = ?2 WHERE id = ?3",
-        params![today, counted, channel.id],
-    )?;
+    tx.execute("UPDATE prm_channels SET day = ?1, day_count = ?2 WHERE id = ?3", params![today, counted, channel.id])?;
     let cards: Vec<i64> = cards.into_iter().collect();
     super::cards::refresh(tx, log, account_id, &cards, now, false)?;
     Ok(result)
@@ -709,27 +716,33 @@ fn ingest_one(
     message: MessageIn,
 ) -> Result<Stored> {
     let account_id = channel.account_id;
-    let handle = handle_for(tx, log, channel, &message.handle, message.sent_at)?;
-    let conversation: Option<(i64, i64)> = tx
-        .prepare_cached("SELECT id, handle_id FROM prm_conversations WHERE channel_id = ?1 AND conversation_ref = ?2")?
-        .query_row(params![channel.id, message.conversation_ref], |row| Ok((row.get(0)?, row.get(1)?)))
+    // Checked before any handle is made, so a group message leaves nothing behind.
+    let conversation: Option<(i64, i64, String)> = tx
+        .prepare_cached(
+            "SELECT v.id, v.handle_id, h.value_norm FROM prm_conversations v JOIN prm_handles h ON h.id = v.handle_id
+             WHERE v.channel_id = ?1 AND v.conversation_ref = ?2",
+        )?
+        .query_row(params![channel.id, message.conversation_ref], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
         .optional()?;
-    let conversation = match conversation {
-        Some((_, other)) if other != handle => {
+    let (conversation, handle) = match conversation {
+        Some((_, _, norm)) if norm != normalize_handle(&message.handle) => {
             return Err(rule("groupNotAllowed", "a conversation has exactly one other side"));
         }
-        Some((id, _)) => id,
+        Some((id, handle, _)) => (id, handle),
         None => {
+            let handle = handle_for(tx, log, channel, &message.handle, message.sent_at)?;
             tx.execute(
                 "INSERT INTO prm_conversations (channel_id, conversation_ref, handle_id, last_at) VALUES (?1, ?2, ?3, ?4)",
                 params![channel.id, message.conversation_ref, handle, message.sent_at],
             )?;
-            tx.last_insert_rowid()
+            (tx.last_insert_rowid(), handle)
         }
     };
     let text = if channel.store_text && !message.deleted { message.text.clone() } else { None };
     let existing: Option<(i64, Option<i64>, bool)> = tx
-        .prepare_cached("SELECT id, edited_at, deleted FROM prm_messages WHERE conversation_id = ?1 AND external_id = ?2")?
+        .prepare_cached(
+            "SELECT id, edited_at, deleted FROM prm_messages WHERE conversation_id = ?1 AND external_id = ?2",
+        )?
         .query_row(params![conversation, message.external_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
         .optional()?;
     let stored = match existing {
@@ -914,7 +927,8 @@ fn cards_for_suggestions(conn: &Connection, account_id: i64) -> Result<Vec<CardK
         "SELECT r.id, r.content FROM dav_resources r JOIN dav_collections c ON c.id = r.collection_id
          WHERE {VISIBLE} AND c.kind = 'addressbook' AND r.component = 'VCARD' AND r.size <= ?2"
     ))?;
-    let rows = stmt.query_map(params![account_id, MAX_CARD_BYTES], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))?;
+    let rows = stmt
+        .query_map(params![account_id, MAX_CARD_BYTES], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))?;
     let mut cards = Vec::new();
     for row in rows {
         let (id, content) = row?;
@@ -928,7 +942,9 @@ fn cards_for_suggestions(conn: &Connection, account_id: i64) -> Result<Vec<CardK
         let (mut phones, mut emails) = (Vec::new(), Vec::new());
         for entry in &card.entries {
             match entry.name {
-                VCardProperty::Nickname => names.extend(entry.values.iter().map(|v| crate::birthday_import::fold(&text(v)))),
+                VCardProperty::Nickname => {
+                    names.extend(entry.values.iter().map(|v| crate::birthday_import::fold(&text(v))))
+                }
                 VCardProperty::Tel => phones.extend(entry.values.iter().filter_map(|v| phone(&text(v)))),
                 VCardProperty::Email => emails.extend(entry.values.iter().map(|v| text(v).trim().to_lowercase())),
                 _ => {}
@@ -962,7 +978,10 @@ fn suggest(conn: &Connection, account_id: i64, handle: &HandleRow, cards: &[Card
         cards.iter().filter(|c| c.names.contains(&name)).for_each(|c| add(c.id));
         cards.iter().filter(|c| words.iter().all(|w| c.words.contains(*w))).for_each(|c| add(c.id));
         if words.len() > 1 {
-            cards.iter().filter(|c| words.iter().filter(|w| c.words.contains(**w)).count() >= 2).for_each(|c| add(c.id));
+            cards
+                .iter()
+                .filter(|c| words.iter().filter(|w| c.words.contains(**w)).count() >= 2)
+                .for_each(|c| add(c.id));
         }
     }
     if let Some(name) = &handle.name {
@@ -970,8 +989,9 @@ fn suggest(conn: &Connection, account_id: i64, handle: &HandleRow, cards: &[Card
             "SELECT DISTINCT resource_id FROM prm_handles WHERE account_id = ?1 AND channel_id <> ?2
              AND resource_id IS NOT NULL AND display_name = ?3",
         )?;
-        let chosen: Vec<i64> =
-            stmt.query_map(params![account_id, handle.channel, name], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let chosen: Vec<i64> = stmt
+            .query_map(params![account_id, handle.channel, name], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         for id in chosen {
             if visible_card(conn, account_id, id)? {
                 add(id);
@@ -987,7 +1007,8 @@ pub(crate) fn handles(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -
              AND (?2 IS NULL OR id IN (SELECT value FROM json_each(?2))) ORDER BY id"
     ))?;
     let ids = ids.map(|ids| serde_json::to_string(ids).unwrap_or_default());
-    let rows: Vec<HandleRow> = stmt.query_map(params![account_id, ids], handle_row)?.collect::<rusqlite::Result<_>>()?;
+    let rows: Vec<HandleRow> =
+        stmt.query_map(params![account_id, ids], handle_row)?.collect::<rusqlite::Result<_>>()?;
     let mut cards = None;
     let mut list = Vec::with_capacity(rows.len());
     for handle in rows {
@@ -1032,10 +1053,10 @@ pub(crate) fn query_handles(conn: &Connection, account_id: i64, filter: &HandleF
              AND (?5 IS NULL OR ignored = ?5)
          ORDER BY last_seen DESC, id DESC",
     )?;
-    let rows = stmt.query_map(
-        params![account_id, filter.channel, filter.contact, filter.unassigned, filter.ignored],
-        |row| row.get(0),
-    )?;
+    let rows = stmt
+        .query_map(params![account_id, filter.channel, filter.contact, filter.unassigned, filter.ignored], |row| {
+            row.get(0)
+        })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -1052,7 +1073,9 @@ fn rebuild_signals(tx: &Transaction<'_>, account_id: i64, card: i64, channel: i6
          JOIN prm_handles h ON h.id = v.handle_id WHERE h.resource_id = ?1 AND v.channel_id = ?2 AND h.account_id = ?3",
     )?;
     let mut days: BTreeMap<(NaiveDate, String), i64> = BTreeMap::new();
-    for row in stmt.query_map([card, channel, account_id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))? {
+    for row in
+        stmt.query_map([card, channel, account_id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))?
+    {
         let (at, dir) = row?;
         *days.entry((day_of(at, tz), dir)).or_default() += 1;
     }
@@ -1076,9 +1099,11 @@ pub(crate) fn update_handle(
 ) -> Result<Value> {
     check_keys(patch, &["contactId", "ignored"])?;
     let (channel, old): (i64, Option<i64>) = tx
-        .query_row("SELECT channel_id, resource_id FROM prm_handles WHERE id = ?1 AND account_id = ?2", [id, account_id], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
+        .query_row(
+            "SELECT channel_id, resource_id FROM prm_handles WHERE id = ?1 AND account_id = ?2",
+            [id, account_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
         .optional()?
         .ok_or_else(|| StoreError::NotFound(handle_id(id)))?;
     if let Some(ignored) = patch.get("ignored") {
@@ -1216,7 +1241,11 @@ pub(crate) fn call_log(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i6
     let (mut matched, mut unmatched) = (0, 0);
     let mut touched = BTreeSet::new();
     for call in calls {
-        let number = call.get("number").and_then(Value::as_str).and_then(phone).ok_or_else(|| bad("number", "is not a phone number"))?;
+        let number = call
+            .get("number")
+            .and_then(Value::as_str)
+            .and_then(phone)
+            .ok_or_else(|| bad("number", "is not a phone number"))?;
         let dir = match call.get("direction").and_then(Value::as_str) {
             Some(dir @ ("in" | "out")) => dir,
             _ => return Err(bad("direction", "must be in or out")),
@@ -1225,7 +1254,8 @@ pub(crate) fn call_log(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i6
         if at > now + 86_400 {
             return Err(bad("startedAt", "is in the future"));
         }
-        let mut owners: BTreeSet<i64> = cards.iter().filter(|c| c.phones.iter().any(|p| same_phone(p, &number))).map(|c| c.id).collect();
+        let mut owners: BTreeSet<i64> =
+            cards.iter().filter(|c| c.phones.iter().any(|p| same_phone(p, &number))).map(|c| c.id).collect();
         for card in by_handle.query_map(params![account_id, number], |row| row.get::<_, i64>(0))? {
             owners.insert(card?);
         }
@@ -1246,7 +1276,12 @@ pub(crate) fn call_log(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i6
 }
 
 /// The newest signal of a card up to `today`: day and channel.
-pub(crate) fn last_signal(conn: &Connection, account_id: i64, card: i64, today: NaiveDate) -> Result<Option<(NaiveDate, i64)>> {
+pub(crate) fn last_signal(
+    conn: &Connection,
+    account_id: i64,
+    card: i64,
+    today: NaiveDate,
+) -> Result<Option<(NaiveDate, i64)>> {
     let row: Option<(String, i64)> = conn
         .prepare_cached(
             "SELECT day, channel_id FROM prm_signals WHERE account_id = ?1 AND resource_id = ?2 AND day <= ?3
@@ -1277,7 +1312,10 @@ pub fn parse_lines_v1(text: &str) -> Result<Vec<ParsedLine>> {
         if n >= MAX_IMPORT_LINES {
             return Err(rule("tooLarge", format!("at most {MAX_IMPORT_LINES} lines")));
         }
-        let line: String = line.chars().filter(|c| !matches!(c, '\u{200e}' | '\u{200f}' | '\u{feff}' | '\u{202a}' | '\u{202c}')).collect();
+        let line: String = line
+            .chars()
+            .filter(|c| !matches!(c, '\u{200e}' | '\u{200f}' | '\u{feff}' | '\u{202a}' | '\u{202c}'))
+            .collect();
         match head(&line) {
             Some((at, name, text)) => out.push(ParsedLine { at, name: name.trim().to_owned(), text: text.to_owned() }),
             None => {
@@ -1313,7 +1351,13 @@ fn parse_date_part(text: &str) -> Option<NaiveDate> {
     if let Some(date) = parse_date(text) {
         return Some(date);
     }
-    let (sep, day_first) = if text.contains('.') { ('.', true) } else if text.contains('/') { ('/', false) } else { return None };
+    let (sep, day_first) = if text.contains('.') {
+        ('.', true)
+    } else if text.contains('/') {
+        ('/', false)
+    } else {
+        return None;
+    };
     let parts: Vec<i32> = text.split(sep).map(|p| p.parse().ok()).collect::<Option<_>>()?;
     let [a, b, y] = parts[..] else { return None };
     let (day, month) = if day_first || a > 12 { (a, b) } else { (b, a) };
@@ -1356,7 +1400,10 @@ pub fn import_messages(lines: &[ParsedLine], own: &str, tz: chrono_tz::Tz) -> Re
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let mut out = Vec::with_capacity(lines.len());
     for line in lines {
-        let at = tz.from_local_datetime(&line.at).earliest().map_or_else(|| line.at.and_utc().timestamp(), |at| at.timestamp());
+        let at = tz
+            .from_local_datetime(&line.at)
+            .earliest()
+            .map_or_else(|| line.at.and_utc().timestamp(), |at| at.timestamp());
         let out_dir = line.name == own;
         let text: String = line.text.chars().take(MAX_MESSAGE_CHARS).collect();
         let key = hex::encode(&Sha256::digest(format!("{at}|{out_dir}|{text}").as_bytes())[..12]);
@@ -1404,7 +1451,11 @@ pub(crate) fn own_channel(conn: &Connection, account_id: i64, id: i64) -> Result
     )
     .optional()?
     .ok_or_else(|| bad("channelId", "no such channel"))
-    .and_then(|(channel, kind)| if kind == "custom" { Ok(channel) } else { Err(bad("channelId", "must be a custom channel")) })
+    .and_then(
+        |(channel, kind)| {
+            if kind == "custom" { Ok(channel) } else { Err(bad("channelId", "must be a custom channel")) }
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1453,7 +1504,12 @@ impl crate::Store {
         self.read(move |conn| messages(conn, account_id, &ids)).await
     }
 
-    pub async fn prm_query_messages(&self, account_id: i64, filter: MessageFilter, ascending: bool) -> Result<Vec<i64>> {
+    pub async fn prm_query_messages(
+        &self,
+        account_id: i64,
+        filter: MessageFilter,
+        ascending: bool,
+    ) -> Result<Vec<i64>> {
         self.read(move |conn| query_messages(conn, account_id, &filter, ascending)).await
     }
 
@@ -1506,7 +1562,9 @@ impl crate::Store {
     pub async fn prm_bridge_config(&self, channel: BridgeChannel) -> Result<Value> {
         let id = channel.id;
         let since = self.read(move |conn| since(conn, id)).await?;
-        Ok(json!({ "channelId": channel_id(id), "name": channel.name, "storeText": channel.store_text, "since": since }))
+        Ok(
+            json!({ "channelId": channel_id(id), "name": channel.name, "storeText": channel.store_text, "since": since }),
+        )
     }
 
     pub async fn prm_bridge_status(&self, channel: BridgeChannel, body: Value) -> Result<()> {

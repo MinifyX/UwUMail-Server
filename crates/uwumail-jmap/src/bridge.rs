@@ -49,7 +49,13 @@ fn hit<K: std::hash::Hash + Eq>(map: &Mutex<HashMap<K, (i64, u32)>>, key: K, win
     true
 }
 
-fn under_limit<K: std::hash::Hash + Eq>(map: &Mutex<HashMap<K, (i64, u32)>>, key: &K, window: i64, max: u32, now: i64) -> bool {
+fn under_limit<K: std::hash::Hash + Eq>(
+    map: &Mutex<HashMap<K, (i64, u32)>>,
+    key: &K,
+    window: i64,
+    max: u32,
+    now: i64,
+) -> bool {
     let map = map.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     map.get(key).is_none_or(|(start, count)| now - start >= window || *count < max)
 }
@@ -76,12 +82,20 @@ fn now() -> i64 {
 }
 
 /// The channel of the request's token, or the answer that refuses it.
-async fn channel(jmap: &Jmap, headers: &HeaderMap, client: Option<Extension<ClientInfo>>) -> Result<BridgeChannel, Response> {
+async fn channel(
+    jmap: &Jmap,
+    headers: &HeaderMap,
+    client: Option<Extension<ClientInfo>>,
+) -> Result<BridgeChannel, Box<Response>> {
     let ip = client.map(|Extension(c)| c).unwrap_or_default().ip;
     let now = now();
     let limits = &jmap.inner.bridge_limits;
     if !under_limit(&limits.refused, &ip, REFUSED_WINDOW, REFUSED_PER_WINDOW, now) {
-        return Err(error(StatusCode::TOO_MANY_REQUESTS, "tooManyRequests", "Too many refused tokens. Wait a while."));
+        return Err(Box::new(error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "tooManyRequests",
+            "Too many refused tokens. Wait a while.",
+        )));
     }
     let token = headers
         .get(header::AUTHORIZATION)
@@ -90,16 +104,38 @@ async fn channel(jmap: &Jmap, headers: &HeaderMap, client: Option<Extension<Clie
         .map(str::trim)
         .unwrap_or_default()
         .to_owned();
-    let found = if token.is_empty() { None } else { jmap.inner.store.prm_bridge_channel(token).await.map_err(store_error)? };
+    let found = if token.is_empty() {
+        None
+    } else {
+        jmap.inner.store.prm_bridge_channel(token).await.map_err(|err| Box::new(store_error(err)))?
+    };
     let Some(channel) = found else {
         hit(&limits.refused, ip, REFUSED_WINDOW, REFUSED_PER_WINDOW, now);
-        return Err(error(StatusCode::UNAUTHORIZED, "invalidToken", "The bridge token is missing, wrong or revoked."));
+        return Err(Box::new(error(
+            StatusCode::UNAUTHORIZED,
+            "invalidToken",
+            "The bridge token is missing, wrong or revoked.",
+        )));
     };
-    if !jmap.inner.store.prm_enabled(channel.account_id).await.map_err(store_error)? {
-        return Err(error(StatusCode::FORBIDDEN, "prmDisabled", "Contacts as PRM are switched off for this account."));
+    // A disabled or deleted account is as good as gone; CardDAV off takes PRM with it.
+    let account = jmap.inner.store.account_by_id(channel.account_id).await.map_err(|err| Box::new(store_error(err)))?;
+    if !account.is_some_and(|a| a.can_log_in() && a.protocols.carddav) {
+        hit(&limits.refused, ip, REFUSED_WINDOW, REFUSED_PER_WINDOW, now);
+        return Err(Box::new(error(
+            StatusCode::UNAUTHORIZED,
+            "invalidToken",
+            "The bridge token is missing, wrong or revoked.",
+        )));
+    }
+    if !jmap.inner.store.prm_enabled(channel.account_id).await.map_err(|err| Box::new(store_error(err)))? {
+        return Err(Box::new(error(
+            StatusCode::FORBIDDEN,
+            "prmDisabled",
+            "Contacts as PRM are switched off for this account.",
+        )));
     }
     if !hit(&limits.requests, channel.id, 60, REQUESTS_PER_MINUTE, now) {
-        return Err(error(StatusCode::TOO_MANY_REQUESTS, "tooManyRequests", "Too many requests. Slow down."));
+        return Err(Box::new(error(StatusCode::TOO_MANY_REQUESTS, "tooManyRequests", "Too many requests. Slow down.")));
     }
     Ok(channel)
 }
@@ -107,7 +143,7 @@ async fn channel(jmap: &Jmap, headers: &HeaderMap, client: Option<Extension<Clie
 async fn config(State(jmap): State<Jmap>, client: Option<Extension<ClientInfo>>, headers: HeaderMap) -> Response {
     let channel = match channel(&jmap, &headers, client).await {
         Ok(channel) => channel,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match jmap.inner.store.prm_bridge_config(channel).await {
         Ok(config) => Json(config).into_response(),
@@ -116,11 +152,11 @@ async fn config(State(jmap): State<Jmap>, client: Option<Extension<ClientInfo>>,
 }
 
 /// The JSON body, or the answer to a body that is none.
-fn body(bytes: &[u8]) -> Result<Value, Response> {
+fn body(bytes: &[u8]) -> Result<Value, Box<Response>> {
     serde_json::from_slice::<Value>(bytes)
         .ok()
         .filter(Value::is_object)
-        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalidJson", "The body must be a JSON object."))
+        .ok_or_else(|| Box::new(error(StatusCode::BAD_REQUEST, "invalidJson", "The body must be a JSON object.")))
 }
 
 async fn status(
@@ -131,7 +167,7 @@ async fn status(
 ) -> Response {
     let (channel, body) = match (channel(&jmap, &headers, client).await, body(&bytes)) {
         (Ok(channel), Ok(body)) => (channel, body),
-        (Err(response), _) | (_, Err(response)) => return response,
+        (Err(response), _) | (_, Err(response)) => return *response,
     };
     match jmap.inner.store.prm_bridge_status(channel, body).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -147,7 +183,7 @@ async fn messages(
 ) -> Response {
     let (channel, body) = match (channel(&jmap, &headers, client).await, body(&bytes)) {
         (Ok(channel), Ok(body)) => (channel, body),
-        (Err(response), _) | (_, Err(response)) => return response,
+        (Err(response), _) | (_, Err(response)) => return *response,
     };
     match jmap.inner.store.prm_bridge_messages(channel, body).await {
         Ok(result) => Json(result.to_json()).into_response(),
@@ -163,7 +199,7 @@ async fn handles(
 ) -> Response {
     let (channel, body) = match (channel(&jmap, &headers, client).await, body(&bytes)) {
         (Ok(channel), Ok(body)) => (channel, body),
-        (Err(response), _) | (_, Err(response)) => return response,
+        (Err(response), _) | (_, Err(response)) => return *response,
     };
     match jmap.inner.store.prm_bridge_handles(channel, body).await {
         Ok(result) => Json(result).into_response(),
