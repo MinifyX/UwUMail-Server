@@ -360,7 +360,7 @@ separate plan.
 |---|---|---|
 | Heute | channel button per person (opens `link_template`), "Hab mich gemeldet", suggestions (payments, rhythm, "Wem gehört …?"), this week | same, desktop layout |
 | Kontakte (PRM off) | the plain address book as today | same |
-| Search | search field at the top of Kontakte on every page, ⌘K / Ctrl+K | same |
+| Search | search field at the top of Kontakte on every page, ⌘K / Ctrl+K. Phone: large title „Kontakte“, the search field right under it, then a segmented control Heute / Alle Kontakte / Kanäle; the capture field belongs to Heute | same |
 | Chat view | full read-only chat per conversation, search inside it | same |
 | Profile | main button = most used channel; tags show "meist <Kanal>"; cheat sheet; timeline of signals grouped per channel and day, messages readable inline (read only) | same |
 | Capture | sheet with text / voice note, proposals to tick | text only |
