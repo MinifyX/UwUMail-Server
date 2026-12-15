@@ -65,11 +65,21 @@ password hash.
 - Nothing leaves: the fake router's egress reaches nothing (not even DNS), the
   decoy SMTP session has a resolver without name servers, the submission
   session never reaches the queue, and queue, push, reminders, AI and
-  backups only run on the main store.
-- Limits: 50 decoys, 50 baits, 10 MB per fake account, 5 fake sessions per
-  network and 50 in all, at most 300 log entries per network and hour and 50,000
-  in all. Attacker text is cut to 300 characters and stripped of control
+  backups only run on the main store. What the fake JMAP queues
+  (`EmailSubmission`) is deleted within the hour, together with held sends and
+  every message file nothing refers to any more.
+- Fake account ids follow the real ones with a small random gap, so an id does
+  not give the fake mailbox away.
+- Limits: 50 decoys, 50 baits, 10 MB per fake account (also the largest IMAP
+  `APPEND` and SMTP message a decoy session takes), 5 fake sessions per network
+  and 50 in all (a JMAP push stream holds its slot until it ends; the fake
+  router has no JMAP WebSocket, so every method call is logged), at most 300
+  log entries per network and hour, 1,000 per IPv6 /48, and 50,000 in all.
+  Past the cap a line costs no write. Logins and blocks are never pushed out by
+  newer lines. Attacker text is cut to 300 characters and stripped of control
   characters before it is stored; the portal shows it as plain text.
+- Retention: log entries are deleted after 90 days, blocks once they ran out.
+  The admin overview lists the newest 500 blocks.
 
 ### Content
 

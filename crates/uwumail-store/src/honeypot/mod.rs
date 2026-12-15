@@ -31,14 +31,22 @@ pub(crate) const PROTOCOLS: [&str; 4] = ["imap", "smtp", "jmap", "dav"];
 /// How long a network that logged in to the honeypot stays away from real accounts.
 pub const HONEYPOT_BLOCK_SECS: i64 = 30 * 86_400;
 const MAX_TRAPS: i64 = 50;
-const QUOTA_BYTES: i64 = 10 * 1024 * 1024;
+/// What a fake account may hold; IMAP and SMTP take no bigger message from a decoy either.
+pub const HONEYPOT_QUOTA_BYTES: i64 = 10 * 1024 * 1024;
+const QUOTA_BYTES: i64 = HONEYPOT_QUOTA_BYTES;
 const EVENTS_PER_NETWORK_HOUR: i64 = 300;
+/// Log lines an IPv6 /48 gets an hour, all its /64s together.
+const EVENTS_PER_WIDE_NETWORK_HOUR: i64 = 1_000;
+/// Networks the log counts in memory per hour; past that, new networks are not logged until the hour turns.
+const LOG_NETWORKS_COUNTED: usize = 100_000;
 const EVENTS_KEPT: i64 = 50_000;
+/// How long the log and expired blocks are kept (docs/honeypot.md).
+pub const HONEYPOT_RETENTION_SECS: i64 = 90 * 86_400;
+/// At most this many blocks in the admin overview.
+const BLOCKS_LISTED: i64 = 500;
 const TEXT_MAX: usize = 300;
 /// The alert stays on while something happened this recently.
 const ALERT_SECS: i64 = 15 * 60;
-/// Fake account ids start here, far from any real one.
-const FIRST_ACCOUNT_ID: i64 = 1_000_000_000;
 const SESSIONS_PER_NETWORK: usize = 5;
 const SESSIONS_TOTAL: usize = 50;
 const WEB_SESSIONS_PER_NETWORK: usize = 20;
@@ -64,6 +72,9 @@ pub(crate) struct State {
     web_sessions: Mutex<HashMap<String, (IpAddr, i64)>>,
     /// When a network last logged in to a trap over a protocol that logs in on every request.
     logins: Mutex<HashMap<(IpAddr, String, String), i64>>,
+    /// Log lines this hour per network (`/64` or IPv4, `true`) and IPv6 `/48` (`false`), so a
+    /// network past its cap costs no write (main store only).
+    logged: Mutex<(i64, HashMap<(IpAddr, bool), i64>)>,
     /// Set in the fake store only: the store it belongs to.
     pub(crate) main: Option<Weak<Inner>>,
 }
@@ -484,13 +495,13 @@ impl Store {
         blocks.get(&crate::limiter::key(address)).is_some_and(|until| *until > at)
     }
 
-    /// The blocks still on at `at`, newest first.
+    /// The blocks still on at `at`, newest first, at most [`BLOCKS_LISTED`].
     pub async fn honeypot_blocks_at(&self, at: i64) -> Result<Vec<HoneypotBlock>> {
         self.read(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT network, ip, login, since, until FROM honeypot_blocks WHERE until > ?1 ORDER BY since DESC",
+                "SELECT network, ip, login, since, until FROM honeypot_blocks WHERE until > ?1 ORDER BY since DESC LIMIT ?2",
             )?;
-            let rows = stmt.query_map([at], |row| {
+            let rows = stmt.query_map([at, BLOCKS_LISTED], |row| {
                 Ok(HoneypotBlock {
                     network: row.get(0)?,
                     ip: row.get(1)?,
@@ -520,7 +531,9 @@ impl Store {
     }
 
     /// Writes one line of the log. Strings are cleaned and cut; a network gets at most
-    /// [`EVENTS_PER_NETWORK_HOUR`] lines an hour, and the oldest go past [`EVENTS_KEPT`].
+    /// [`EVENTS_PER_NETWORK_HOUR`] lines an hour (an IPv6 /48 [`EVENTS_PER_WIDE_NETWORK_HOUR`]),
+    /// counted in memory so a flood takes no write lock. Past [`EVENTS_KEPT`] the oldest go,
+    /// except logins and blocks: a flood cannot wipe out how someone got in.
     pub async fn honeypot_log(
         &self,
         ip: &str,
@@ -530,27 +543,79 @@ impl Store {
         kind: &str,
         detail: &str,
     ) -> Result<()> {
+        let home = self.honeypot_home();
+        let at = now();
+        if !home.may_log(address_of(ip), at) {
+            return Ok(());
+        }
         let network = network_of(ip).map(|n| n.to_string()).unwrap_or_else(|| clean(ip));
         let ip = address_of(ip).map(|a| a.to_string()).unwrap_or_else(|| clean(ip));
         let row = [ip, network, clean(login), clean(protocol), clean(client), clean(kind), clean(detail)];
-        self.honeypot_home()
+        home.write(move |tx| {
+            tx.execute(
+                "INSERT INTO honeypot_events (at, ip, network, login, protocol, client, kind, detail)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![at, row[0], row[1], row[2], row[3], row[4], row[5], row[6]],
+            )?;
+            let id = tx.last_insert_rowid();
+            tx.execute(
+                "DELETE FROM honeypot_events WHERE id <= ?1 AND kind NOT IN ('login', 'block')",
+                [id - EVENTS_KEPT],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Counts one log line for the network of `address` this hour; false once it or its /48 is
+    /// over the cap.
+    fn may_log(&self, address: Option<IpAddr>, at: i64) -> bool {
+        let address = address.unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+        let hour = at / 3600;
+        let mut logged = self.inner.honeypot.logged.lock().expect("honeypot log counts poisoned");
+        if logged.0 != hour {
+            *logged = (hour, HashMap::new());
+        }
+        let counts = &mut logged.1;
+        let mut keys = vec![((crate::limiter::key(address), true), EVENTS_PER_NETWORK_HOUR)];
+        if let Some(wide) = crate::limiter::wide_key(address) {
+            keys.push(((wide, false), EVENTS_PER_WIDE_NETWORK_HOUR));
+        }
+        let fits = keys.iter().all(|(key, cap)| match counts.get(key) {
+            Some(count) => count < cap,
+            None => counts.len() < LOG_NETWORKS_COUNTED,
+        });
+        if fits {
+            for (key, _) in keys {
+                *counts.entry(key).or_default() += 1;
+            }
+        }
+        fits
+    }
+
+    /// Forgets honeypot data past its time: log lines older than [`HONEYPOT_RETENTION_SECS`] and
+    /// blocks that ran out. Then cleans the fake store, if open: nothing in it is ever sent, so its
+    /// queue and held sends go, and with them the message files nothing refers to any more.
+    pub async fn prune_honeypot(&self) -> Result<usize> {
+        let at = now();
+        let removed = self
             .write(move |tx| {
-                let at = now();
-                let added = tx.execute(
-                    "INSERT INTO honeypot_events (at, ip, network, login, protocol, client, kind, detail)
-                     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
-                     WHERE (SELECT count(*) FROM honeypot_events WHERE network = ?3 AND at > ?1 - 3600) < ?9",
-                    params![at, row[0], row[1], row[2], row[3], row[4], row[5], row[6], EVENTS_PER_NETWORK_HOUR],
-                )?;
-                if added > 0 {
-                    tx.execute(
-                        "DELETE FROM honeypot_events WHERE id <= (SELECT max(id) FROM honeypot_events) - ?1",
-                        [EVENTS_KEPT],
-                    )?;
-                }
-                Ok(())
+                let events = tx.execute("DELETE FROM honeypot_events WHERE at < ?1", [at - HONEYPOT_RETENTION_SECS])?;
+                Ok(events + tx.execute("DELETE FROM honeypot_blocks WHERE until <= ?1", [at])?)
             })
-            .await
+            .await?;
+        self.inner.honeypot.blocks.write().expect("honeypot blocks poisoned").retain(|_, until| *until > at);
+        if let Some(decoy) = self.inner.honeypot.decoy.get() {
+            decoy
+                .write(|tx| {
+                    tx.execute("DELETE FROM queue_messages", [])?;
+                    tx.execute("UPDATE email_submissions SET held_blob = NULL WHERE held_blob IS NOT NULL", [])?;
+                    Ok(())
+                })
+                .await?;
+            decoy.collect_garbage(3600).await?;
+        }
+        Ok(removed)
     }
 
     /// The log, newest first, of one IP or network and/or one login.
@@ -689,15 +754,15 @@ impl Store {
         self.write(move |tx| Ok(tx.execute(&format!("DELETE FROM {table} WHERE login = ?1"), [login])? > 0)).await
     }
 
-    /// `admin@`, `test@`, `info@` and `webmaster@` of each of our domains, where nobody has them
-    /// and they are no trap yet.
+    /// `admin@` and `test@` of each of our domains, where nobody has them and they are no trap
+    /// yet. Not `info@` or `webmaster@`: real senders write there, and a mistype would block them.
     pub async fn honeypot_suggestions(&self) -> Result<Vec<String>> {
         self.read(|conn| {
             let mut stmt = conn.prepare("SELECT name FROM domains WHERE kind = 'mail' ORDER BY name")?;
             let domains = stmt.query_map([], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
             let mut free = Vec::new();
             for domain in domains {
-                for local in ["admin", "test", "info", "webmaster"] {
+                for local in ["admin", "test"] {
                     let login = format!("{local}@{domain}");
                     if !taken(conn, &login)? && !is_trap(conn, &login)? {
                         free.push(login);
@@ -826,16 +891,21 @@ impl Store {
         Ok(account)
     }
 
-    /// The fake store under `<data>/honeypot/`, with account ids far from the real ones.
+    /// The fake store under `<data>/honeypot/`. Its account ids follow the real ones with a small
+    /// random gap, so an id gives the fake account away no more than a real one; they are in a
+    /// database of their own, so they never meet.
     async fn open_decoy(main: &Store) -> Result<Store> {
         let decoy =
             Store::build(main.data_dir().join("honeypot"), State::decoy_of(Arc::downgrade(&main.inner))).await?;
+        let real: i64 = main
+            .read(|conn| {
+                Ok(conn.query_row("SELECT value FROM id_high_water WHERE name = 'accounts'", [], |row| row.get(0))?)
+            })
+            .await?;
+        let first = real + 1 + i64::from(crate::random_bytes::<1>()[0] % 50);
         decoy
-            .write(|tx| {
-                tx.execute(
-                    "UPDATE id_high_water SET value = max(value, ?1) WHERE name = 'accounts'",
-                    [FIRST_ACCOUNT_ID],
-                )?;
+            .write(move |tx| {
+                tx.execute("UPDATE id_high_water SET value = max(value, ?1) WHERE name = 'accounts'", [first])?;
                 Ok(())
             })
             .await?;
@@ -924,7 +994,7 @@ mod tests {
         let MailAuth::Decoy(decoy) = login(&store, "Admin@Example.org", "irgendwas", "imap", ATTACKER).await else {
             panic!("a decoy takes any password");
         };
-        assert!(decoy.account.id >= FIRST_ACCOUNT_ID);
+        assert!(decoy.account.id > leni.id && decoy.account.id < leni.id + 60, "no giveaway id");
         assert!(decoy.store.is_honeypot());
         assert!(inbox_count(&decoy.store, decoy.account.id).await > 0, "the fake mailbox has mail");
         assert!(decoy.store.account("leni@example.org").await.unwrap().is_none(), "no real account in the fake store");
@@ -1017,5 +1087,80 @@ mod tests {
         }
         let events = store.honeypot_events(Some(ATTACKER.into()), None, 1000).await.unwrap();
         assert_eq!(events.len() as i64, EVENTS_PER_NETWORK_HOUR);
+    }
+
+    #[tokio::test]
+    async fn a_48_is_capped_as_a_whole_and_logins_outlive_a_flood() {
+        let (_dir, store, _) = server().await;
+        store.honeypot_log(ATTACKER, "admin@example.org", "imap", "", "login", "").await.unwrap();
+        // Many /64s of one /48 together get no more than the /48's share.
+        for n in 0..EVENTS_PER_WIDE_NETWORK_HOUR + 20 {
+            let ip = format!("2001:db8:1:{:x}::1", n % 600);
+            store.honeypot_log(&ip, "x@example.org", "http", "", "link", "").await.unwrap();
+        }
+        let wide: i64 = store
+            .read(|conn| Ok(conn.query_row("SELECT count(*) FROM honeypot_events WHERE kind = 'link'", [], |r| r.get(0))?))
+            .await
+            .unwrap();
+        assert_eq!(wide, EVENTS_PER_WIDE_NETWORK_HOUR);
+        // Count eviction spares the login; age does not.
+        store
+            .write(|tx| {
+                tx.execute(
+                    "INSERT INTO honeypot_events (id, at, ip, network, login, protocol, client, kind, detail)
+                     VALUES (?1, 0, '', '', '', '', '', 'command', '')",
+                    [EVENTS_KEPT * 4],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        store.honeypot_log("198.51.100.1", "x@example.org", "imap", "", "command", "NOOP").await.unwrap();
+        let kinds: Vec<String> =
+            store.honeypot_events(None, None, 1000).await.unwrap().into_iter().map(|e| e.kind).collect();
+        assert_eq!(kinds, ["command", "command", "login"], "the flood went, the login stayed");
+        store
+            .write(|tx| Ok(tx.execute("UPDATE honeypot_events SET at = at - ?1", [HONEYPOT_RETENTION_SECS + 1])?))
+            .await
+            .unwrap();
+        assert!(store.prune_honeypot().await.unwrap() > 0);
+        assert!(store.honeypot_events(None, None, 1000).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_fake_store_keeps_no_queue_and_no_unused_files() {
+        let (_dir, store, _) = server().await;
+        store.add_honeypot_decoy("admin@example.org", "en").await.unwrap();
+        let MailAuth::Decoy(decoy) = login(&store, "admin@example.org", "x", "imap", ATTACKER).await else {
+            panic!("a decoy login");
+        };
+        let raw = b"From: admin@example.org\r\nTo: a@example.com\r\nSubject: x\r\n\r\nhi\r\n";
+        let recipient = crate::NewQueueRecipient { address: "a@example.com".into(), notify_flags: 0, orcpt: None };
+        decoy.store.enqueue("admin@example.org", vec![recipient], raw, Some(decoy.account.id), None, 3600).await.unwrap();
+        // Old enough for the garbage collection.
+        decoy.store.write(|tx| Ok(tx.execute("UPDATE blobs SET created_at = 0", [])?)).await.unwrap();
+        store.prune_honeypot().await.unwrap();
+        assert!(decoy.store.queue_entries().await.unwrap().is_empty());
+        let unused: i64 = decoy
+            .store
+            .read(|conn| Ok(conn.query_row("SELECT count(*) FROM blobs WHERE refs <= 0", [], |r| r.get(0))?))
+            .await
+            .unwrap();
+        assert_eq!(unused, 0);
+    }
+
+    #[tokio::test]
+    async fn expired_blocks_go_and_only_admin_and_test_are_suggested() {
+        let (_dir, store, _) = server().await;
+        store.add_honeypot_decoy("admin@example.org", "en").await.unwrap();
+        login(&store, "admin@example.org", "x", "imap", ATTACKER).await;
+        store.write(|tx| Ok(tx.execute("UPDATE honeypot_blocks SET until = 1", [])?)).await.unwrap();
+        store.restore_honeypot_blocks().await.unwrap();
+        store.prune_honeypot().await.unwrap();
+        let rows: i64 =
+            store.read(|conn| Ok(conn.query_row("SELECT count(*) FROM honeypot_blocks", [], |r| r.get(0))?)).await.unwrap();
+        assert_eq!(rows, 0);
+        assert!(store.inner.honeypot.blocks.read().unwrap().is_empty());
+        assert_eq!(store.honeypot_suggestions().await.unwrap(), ["test@example.org"]);
     }
 }

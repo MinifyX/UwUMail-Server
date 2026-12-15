@@ -926,7 +926,7 @@ const link = () => ({ path: `/password/mock-${Math.random().toString(36).slice(2
 const mockHoneypot: HoneypotView = {
   decoys: [{ login: "admin@example.com", language: "en", createdAt: now - 86400 * 9 }],
   baits: [{ login: "backup@example.com", language: "de", createdAt: now - 86400 * 30 }],
-  suggestions: ["test@example.com", "info@example.com"],
+  suggestions: ["test@example.com", "admin@example.com"],
   events: [
     {
       id: 3,
