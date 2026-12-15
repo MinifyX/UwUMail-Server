@@ -4010,6 +4010,26 @@
         "allow": "Autorisé",
         "block": "Bloqué",
         "points": "Ajoute des points"
+      },
+      "check": {
+        "filter": "Avec remarque",
+        "redundant": "incluse dans {{other}}",
+        "duplicate": "doublon de {{other}}",
+        "ineffective": "sans effet : {{other}} la bloque",
+        "ineffectivePartly": "en partie sans effet : {{other}} en bloque une partie",
+        "conflictWins": "chevauche {{other}}, cette règle l'emporte",
+        "conflictLoses": "chevauche {{other}}, {{other}} l'emporte",
+        "cleanup": "Nettoyer",
+        "cleanupTitle": "Supprimer les règles superflues ({{count}}) ?",
+        "cleanupHint": "Ces règles ne changent rien : chacune est incluse dans une autre règle au même effet ou figure deux fois. Elles sont supprimées ensemble ; le message qui suit permet de les rétablir.",
+        "cleanupConfirm": "Supprimer",
+        "cleanupNone": "Rien à nettoyer : aucune règle n'est superflue.",
+        "cleanupDone": "Règles superflues supprimées : {{count}}",
+        "undo": "Annuler",
+        "restored": "Les règles sont rétablies.",
+        "restoreFailed": "Règles impossibles à rétablir : {{count}}",
+        "warning": "Cette règle ne changerait que peu ou rien :",
+        "saveAnyway": "Enregistrer quand même"
       }
     }
   },

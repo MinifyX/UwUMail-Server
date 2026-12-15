@@ -74,9 +74,7 @@ pub use webpush::{PushMessage, PushTiming, PushTransport};
 /// way of doing so, so JMAP changes them exactly like the page.
 pub trait SpamSettingsAccess: Send + Sync + 'static {
     /// `{ "values": { key: value }, "locked": [keys the config file holds], "specs": [...] }`.
-    fn view(
-        &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<serde_json::Value, String>> + Send + '_>>;
+    fn view(&self) -> SettingsFuture<'_, serde_json::Value, String>;
     /// Changes some of them on behalf of `account` from address `ip`; an error is a JMAP SetError type
     /// and its description.
     fn change(
@@ -84,8 +82,11 @@ pub trait SpamSettingsAccess: Send + Sync + 'static {
         account: uwumail_store::Account,
         ip: String,
         changes: serde_json::Map<String, serde_json::Value>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), (&'static str, String)>> + Send + '_>>;
+    ) -> SettingsFuture<'_, (), (&'static str, String)>;
 }
+
+/// What [`SpamSettingsAccess`] hands back.
+pub type SettingsFuture<'a, T, E> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, E>> + Send + 'a>>;
 
 /// Tells a person that a program created an app password for their account at `/jmap/token`:
 /// account, the app password's name and the client's IP. The server hands in the portal's notice

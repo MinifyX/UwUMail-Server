@@ -682,7 +682,7 @@ mod tests {
     }
 
     /// The findings as `"<id> <kind> <other value>"`.
-    fn found(texts: &[&str]) -> Vec<String> {
+    fn found_in(texts: &[&str]) -> Vec<String> {
         findings(&rules(texts), 0)
             .iter()
             .map(|finding| format!("{} {:?} {}", finding.id, finding.kind, finding.other.value))
@@ -691,11 +691,14 @@ mod tests {
 
     #[test]
     fn a_rule_inside_a_wider_one_with_the_same_effect_is_superfluous() {
-        let found =
-            found(&["p block pattern *nl-*", "p block pattern *nl-konsumexperte*", "p block pattern *konsumexperte*"]);
+        let found = found_in(&[
+            "p block pattern *nl-*",
+            "p block pattern *nl-konsumexperte*",
+            "p block pattern *konsumexperte*",
+        ]);
         assert_eq!(found, vec!["2 Redundant *nl-*"], "'*konsumexperte*' also matches without 'nl-'");
 
-        let kinds = found(&[
+        let kinds = found_in(&[
             "p block domain example.com",
             "p block address leni@mail.example.com",
             "p block pattern *@example.com",
@@ -718,20 +721,21 @@ mod tests {
 
     #[test]
     fn an_opposite_rule_in_between_keeps_the_narrower_one() {
-        let found = found(&[
+        let found = found_in(&[
             "p block domain example.com",
             "p allow domain shop.example.com",
             "p block address leni@shop.example.com",
         ]);
         assert!(found.iter().all(|line| !line.contains("Redundant")), "{found:?}");
         // Any allowed server outranks a domain: a blocked address is what still turns it away.
-        let found = found(&["p block domain example.com", "p block address a@example.com", "p allow ip 192.0.2.0/24"]);
+        let found =
+            found_in(&["p block domain example.com", "p block address a@example.com", "p allow ip 192.0.2.0/24"]);
         assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]
     fn admin_blocks_make_a_persons_block_superfluous_and_their_allow_ineffective() {
-        let found = found(&[
+        let found = found_in(&[
             "s block domain spam.example.com",
             "p block address x@spam.example.com",
             "d block domain example.net",
@@ -763,7 +767,7 @@ mod tests {
         assert_eq!(all[0].full, Some(true));
         assert_eq!(all[1].full, Some(false), "only news addresses are refused");
 
-        let allowed_above = found(&[
+        let allowed_above = found_in(&[
             "s block domain spam.example.com",
             "s allow ip 192.0.2.0/24",
             "p block address x@spam.example.com",
@@ -777,9 +781,9 @@ mod tests {
         let summary: Vec<_> = all.iter().map(|finding| (finding.id, finding.kind, finding.wins)).collect();
         assert_eq!(summary, vec![(1, FindingKind::Conflict, Some(true)), (2, FindingKind::Conflict, Some(false))]);
 
-        let exception = found(&["p block domain example.test", "p allow address boss@example.test"]);
+        let exception = found_in(&["p block domain example.test", "p allow address boss@example.test"]);
         assert!(exception.is_empty(), "{exception:?}");
-        let overruled = found(&["p allow pattern *@example.test", "p block domain example.test"]);
+        let overruled = found_in(&["p allow pattern *@example.test", "p block domain example.test"]);
         assert_eq!(overruled, vec!["1 Conflict example.test", "2 Conflict *@example.test"], "the domain always wins");
         let person_over_server = findings(&rules(&["s allow pattern *@example.test", "p block pattern *news*"]), 0);
         assert_eq!(person_over_server.len(), 1);

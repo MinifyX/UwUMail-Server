@@ -3852,6 +3852,26 @@
         "allow": "已允许",
         "block": "已屏蔽",
         "points": "加分"
+      },
+      "check": {
+        "filter": "有提示",
+        "redundant": "包含在 {{other}} 中",
+        "duplicate": "与 {{other}} 重复",
+        "ineffective": "无效：{{other}} 会拦截",
+        "ineffectivePartly": "部分无效：{{other}} 会拦截其中一部分",
+        "conflictWins": "与 {{other}} 重叠，此规则优先",
+        "conflictLoses": "与 {{other}} 重叠，{{other}} 优先",
+        "cleanup": "清理",
+        "cleanupTitle": "删除多余的规则（{{count}}）？",
+        "cleanupHint": "这些规则不起任何作用：每条都包含在另一条效果相同的规则中，或重复出现。它们会被一起删除；之后的提示可以恢复它们。",
+        "cleanupConfirm": "删除",
+        "cleanupNone": "没有需要清理的：没有多余的规则。",
+        "cleanupDone": "已删除多余的规则：{{count}}",
+        "undo": "撤销",
+        "restored": "规则已恢复。",
+        "restoreFailed": "无法恢复的规则：{{count}}",
+        "warning": "此规则几乎不会改变任何东西：",
+        "saveAnyway": "仍然保存"
       }
     }
   },

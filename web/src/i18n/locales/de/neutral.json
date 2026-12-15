@@ -3939,6 +3939,26 @@
         "allow": "Erlaubt",
         "block": "Blockiert",
         "points": "Gibt Punkte"
+      },
+      "check": {
+        "filter": "Mit Hinweis",
+        "redundant": "steckt in {{other}}",
+        "duplicate": "doppelt: {{other}}",
+        "ineffective": "wirkungslos: {{other}} blockiert",
+        "ineffectivePartly": "teils wirkungslos: {{other}} blockiert einen Teil",
+        "conflictWins": "überschneidet sich mit {{other}}, diese Regel gewinnt",
+        "conflictLoses": "überschneidet sich mit {{other}}, {{other}} gewinnt",
+        "cleanup": "Aufräumen",
+        "cleanupTitle": "Überflüssige Regeln entfernen ({{count}})?",
+        "cleanupHint": "Diese Regeln ändern nichts: Jede steckt in einer anderen Regel mit derselben Wirkung oder steht doppelt da. Sie werden zusammen entfernt; die Meldung danach holt sie zurück.",
+        "cleanupConfirm": "Entfernen",
+        "cleanupNone": "Nichts aufzuräumen: Keine Regel ist überflüssig.",
+        "cleanupDone": "Überflüssige Regeln entfernt: {{count}}",
+        "undo": "Rückgängig",
+        "restored": "Die Regeln sind wieder da.",
+        "restoreFailed": "Regeln, die sich nicht wieder anlegen ließen: {{count}}",
+        "warning": "Diese Regel würde wenig oder nichts ändern:",
+        "saveAnyway": "Trotzdem speichern"
       }
     }
   },
