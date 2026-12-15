@@ -34,7 +34,7 @@ A singleton like RFC 8621's `VacationResponse`.
 | --- | --- | --- |
 | `id` | `Id` | always `singleton` |
 | `values` | `String[*]` | a flat map of keys to JSON values, see [Keys](#keys) |
-| `presets` | `Object` | server-set: which preset the values match, see [Presets](#presets) |
+| `presets` | `Object` | server-set, only when asked for in `properties`: which preset the values match, see [Presets](#presets) |
 | `presetTable` | `Object` | server-set, only when asked for in `properties`: every preset and its keys |
 
 ### UserSettings/get

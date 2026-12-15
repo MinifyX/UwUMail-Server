@@ -9,7 +9,7 @@ use super::{Ctx, SetResponse, get_ids, if_in_state, pick, properties};
 use crate::error::{MethodError, MethodResult, SetError};
 
 const ID: &str = "singleton";
-const DEFAULTS: &[&str] = &["id", "values", "presets"];
+const DEFAULTS: &[&str] = &["id", "values"];
 
 pub async fn get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     let settings = ctx.jmap.store.user_settings(ctx.account.id).await?;

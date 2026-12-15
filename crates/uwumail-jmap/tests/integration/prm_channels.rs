@@ -281,7 +281,7 @@ async fn imports_check_ins_and_calls_count_as_contact() {
 #[tokio::test(flavor = "multi_thread")]
 async fn presets_are_worked_out_and_applied() {
     let server = server().await;
-    let get = server.call("UserSettings/get", json!({})).await;
+    let get = server.call("UserSettings/get", json!({ "properties": ["presets"] })).await;
     assert_eq!(get["list"][0]["presets"], json!({ "all": "balanced", "areas": { "contacts": "balanced" } }), "{get}");
     assert!(get["list"][0].get("presetTable").is_none());
     let applied = server.call("UserSettings/applyPreset", json!({ "area": null, "preset": "quiet" })).await;
@@ -290,7 +290,7 @@ async fn presets_are_worked_out_and_applied() {
     assert_eq!(values["list"][0]["values"]["prm.ai.chats"], "off", "{values}");
     assert_eq!(values["list"][0]["presetTable"]["all"]["quiet"]["contacts"], "off");
     server.settings(json!({ "values/prm.callLog": true })).await;
-    let get = server.call("UserSettings/get", json!({})).await;
+    let get = server.call("UserSettings/get", json!({ "properties": ["presets"] })).await;
     assert_eq!(get["list"][0]["presets"]["areas"]["contacts"], "custom");
     let wrong = server.call("UserSettings/applyPreset", json!({ "area": "contacts", "preset": "quiet" })).await;
     assert_eq!(wrong["type"], "invalidArguments", "{wrong}");
