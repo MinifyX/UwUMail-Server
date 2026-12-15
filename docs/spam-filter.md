@@ -521,7 +521,8 @@ it does not run out sooner.
 
 Admins see the check over all scopes, people's lists included. Under *Mein
 Konto* a person sees hints for their own entries only, and of a server or
-domain entry just its value and whose list it is on. A person's domain here is
+domain entry just its value and whose list it is on, and only when it overrides
+theirs; overlaps are only shown within their own list. A person's domain here is
 the domain of their login. Since mail to an alias on another domain passes
 that domain's lists instead, only the server's blocks make a person's entry
 superfluous. The same check is offered over JMAP

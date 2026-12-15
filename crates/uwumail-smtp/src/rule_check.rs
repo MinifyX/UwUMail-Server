@@ -71,6 +71,13 @@ impl Finding {
         matches!(self.kind, FindingKind::Redundant | FindingKind::Duplicate)
     }
 
+    /// Whether a person may see it: a server's or domain's rule only when it overrides theirs. An allow
+    /// up there that their block overlaps changes nothing for them, and naming it would show the
+    /// server's allows to anyone who blocks a wide pattern.
+    fn shown_to(&self, own: ListScope) -> bool {
+        self.kind != FindingKind::Conflict || self.other.scope.scope() == own
+    }
+
     /// For a person: of a server or domain rule only its value and scope.
     pub fn redacted(mut self, own: ListScope) -> Finding {
         if self.other.scope.scope() != own {
@@ -177,7 +184,11 @@ pub fn findings_for(rules: &[Rule], owner: ListOwner, now: i64) -> Vec<Finding> 
                     rule.rule_type == finding.rule_type && rule.id == finding.id && rule.scope.scope() == own
                 })
             };
-            found.into_iter().filter(mine).map(|finding| finding.redacted(own)).collect()
+            found
+                .into_iter()
+                .filter(|finding| mine(finding) && finding.shown_to(own))
+                .map(|f| f.redacted(own))
+                .collect()
         }
     }
 }
@@ -196,7 +207,8 @@ pub fn check_for(
     match owner {
         ListOwner::Admin => found,
         ListOwner::Account(account) => {
-            found.into_iter().map(|finding| finding.redacted(ListScope::Account(account))).collect()
+            let own = ListScope::Account(account);
+            found.into_iter().filter(|finding| finding.shown_to(own)).map(|finding| finding.redacted(own)).collect()
         }
     }
 }
@@ -778,6 +790,17 @@ mod tests {
             "p block address x@spam.example.com",
         ]);
         assert!(allowed_above.is_empty(), "a server allowed above the domain still lets it through: {allowed_above:?}");
+    }
+
+    #[test]
+    fn a_person_never_sees_admin_allows_their_block_overlaps() {
+        let set =
+            rules(&["s allow pattern *@partner.example", "d allow domain partner.example", "p block pattern *news*"]);
+        let admin = findings_for(&set, ListOwner::Admin, 0);
+        assert!(admin.iter().any(|finding| finding.kind == FindingKind::Conflict), "{admin:?}");
+        assert!(findings_for(&set, ListOwner::Account(LENI), 0).is_empty());
+        let probe = rule(9, "p block pattern *@*partner*");
+        assert!(check_for(&set, ListOwner::Account(LENI), &probe, None, 0).is_empty());
     }
 
     #[test]
