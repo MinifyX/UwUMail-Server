@@ -91,6 +91,7 @@ mod suggestions;
 mod tls_rpt;
 pub mod tnef;
 mod user_settings;
+mod uwudocs;
 pub mod verification;
 mod verification_codes;
 mod web;
@@ -297,6 +298,7 @@ pub use user_settings::{
     DEFAULT_UNDO_SEND_SECONDS, SettingProblem, SettingsChange, USER_SETTINGS_MAX_KEYS, USER_SETTINGS_MAX_SIZE,
     USER_SETTINGS_MAX_VALUE_SIZE, UserSettings, validate_setting,
 };
+pub use uwudocs::UwuDocsLink;
 pub use verification_codes::{VERIFICATION_FAST_LANE_PER_HOUR, VERIFICATION_LIMIT_PER_HOUR, VerificationFound};
 pub use web::{NewWebSession, ServerCounts, WebSession};
 pub use word_lists::{

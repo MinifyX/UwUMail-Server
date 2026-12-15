@@ -16,6 +16,7 @@ members = [
     "crates/uwumail-labels",
     "crates/uwumail-mcp",
     "crates/uwumail-news",
+    "crates/uwudocs-link",
 ]
 
 [workspace.package]
@@ -40,6 +41,7 @@ uwumail-store = { path = "crates/uwumail-store" }
 uwumail-tnef = { path = "crates/uwumail-tnef" }
 uwumail-tunnel = { path = "crates/uwumail-tunnel" }
 uwumail-web = { path = "crates/uwumail-web" }
+uwudocs-link = { path = "crates/uwudocs-link" }
 
 ammonia = "4"
 anyhow = "1"

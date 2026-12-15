@@ -32,6 +32,7 @@ mod submission;
 mod suggest;
 mod thread;
 pub(crate) mod unsubscribe;
+mod uwudocs;
 mod vacation;
 mod verification;
 
@@ -45,7 +46,7 @@ use crate::error::{MethodError, MethodResult};
 use crate::session::{
     ASSIST, AVAILABILITY, BACKUPS, BIRTHDAYS, CALENDARS, CALENDARS_PARSE, CONTACTS, CORE, IMAGETEXT, MAIL, MASKED, MCP,
     NEWS, PRM, PROFILE, RECEIPTS, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SUBMISSION, SUGGEST, UNSUBSCRIBE,
-    VACATION, VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
+    UWUDOCS, VACATION, VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
 };
 use crate::sharing::{self, PRINCIPALS, SharedView};
 use crate::{Inner, MAX_OBJECTS_IN_GET, MAX_OBJECTS_IN_SET, ids};
@@ -81,6 +82,7 @@ pub const KNOWN_CAPABILITIES: &[&str] = &[
     PRM,
     MCP,
     NEWS,
+    UWUDOCS,
 ];
 
 pub(crate) use calendar_event::event_for_alerts;
@@ -273,6 +275,7 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         "Birthdays" => BIRTHDAYS,
         "Assist" | "AssistProvider" | "AssistSettings" | "AssistLabel" => ASSIST,
         "BackupEmail" => BACKUPS,
+        "UwUDocs" => UWUDOCS,
         _ => return Err(MethodError::kind("unknownMethod")),
     };
     if !requires(capability, &ctx.using) {
@@ -365,6 +368,9 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "Receipt/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
         "Receipt/set" => single(receipt::set(ctx, &args).await?),
         "Receipt/export" => single(receipt::export(ctx, &args).await?),
+        "UwUDocs/get" => single(uwudocs::get(ctx, &args).await?),
+        "UwUDocs/set" => single(uwudocs::set(ctx, &args).await?),
+        "UwUDocs/send" => single(uwudocs::send(ctx, &args).await?),
         "NewsSource/get" => single(news::source_get(ctx, &args).await?),
         "NewsSource/changes" => single(changes(ctx, &args, "NewsSource", "ns").await?),
         "NewsSource/set" => single(news::source_set(ctx, &args).await?),

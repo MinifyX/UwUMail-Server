@@ -57,6 +57,7 @@ mod submission;
 mod texts;
 mod tls;
 pub mod tlsrpt;
+pub mod uwudocs;
 mod vacation;
 
 use std::collections::{HashMap, HashSet};
