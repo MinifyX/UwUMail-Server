@@ -388,6 +388,7 @@ pub async fn handle(State(jmap): State<Jmap>, client: Option<Extension<ClientInf
         Ok(login) => {
             let base = base_url(&headers, client);
             let may_use_dav = login.may_use_dav();
+            let full_login = login.is_full();
             let account = login.account;
             let mut document = document(&account, &base, may_use_dav);
             // Folders others share with this account, as accounts of their own (docs/sharing.md).
@@ -401,8 +402,8 @@ pub async fn handle(State(jmap): State<Jmap>, client: Option<Extension<ClientInf
             }
             document["accounts"][ids::account(account.id)]["accountCapabilities"][MASKED] =
                 masked_capability(&jmap.inner.store, account.id).await;
-            // The spam filter, for server admins (docs/jmap-spam-admin.md).
-            if account.role == uwumail_store::Role::Admin {
+            // The spam filter, for server admins with a full login (docs/jmap-spam-admin.md).
+            if account.role == uwumail_store::Role::Admin && full_login {
                 document["capabilities"][SPAMADMIN] = json!({});
                 document["accounts"][ids::account(account.id)]["accountCapabilities"][SPAMADMIN] = json!({
                     "maxEntries": uwumail_store::SENDER_LIST_ADMIN_LIMIT,

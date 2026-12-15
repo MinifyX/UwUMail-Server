@@ -36,10 +36,13 @@ const QUERY_MAX: usize = 1000;
 /// The one SpamSettings object.
 const SINGLETON: &str = "singleton";
 
-/// Only admins, in their own account.
+/// Only admins, in their own account, logged in fully: an app password never changes the server.
 pub fn check_admin(ctx: &Ctx<'_>) -> MethodResult<()> {
     if ctx.account.role != Role::Admin || ctx.shared.is_some() {
         return Err(MethodError::new("forbidden", "only server admins look after the spam filter"));
+    }
+    if !ctx.credential.as_deref().is_some_and(crate::auth::is_full_login) {
+        return Err(MethodError::new("forbidden", "the spam filter needs a full login, not an app password"));
     }
     Ok(())
 }
