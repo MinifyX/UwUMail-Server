@@ -3,7 +3,7 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.59.0
 
 - Honeypot: the fake mailbox cleans up after itself. What it "sent" over JMAP and message files
   nobody needs any more are deleted every hour, so a decoy login can no longer fill the disk. IMAP
