@@ -63,6 +63,7 @@ function TrapCard({ kind, view }: { kind: TrapKind; view: HoneypotView }) {
     <Card title={t(`logs.honeypot.${kind}.title`)}>
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted">{t(`logs.honeypot.${kind}.intro`)}</p>
+        {kind === "decoys" && <p className="text-sm text-muted">{t("logs.honeypot.decoys.blockNote")}</p>}
         {traps.length === 0 ? (
           <p className="text-[13px] text-muted">{t(`logs.honeypot.${kind}.empty`)}</p>
         ) : (
@@ -73,6 +74,7 @@ function TrapCard({ kind, view }: { kind: TrapKind; view: HoneypotView }) {
                   <span className="block font-mono text-sm break-all">{trap.login}</span>
                   <span className="block text-[12px] text-muted">
                     {languageName(trap.language, i18n.language)} · {formatDateTime(trap.createdAt, i18n.language)}
+                    {trap.hidden && <> · {t("logs.honeypot.hidden")}</>}
                   </span>
                 </span>
                 <IconButton

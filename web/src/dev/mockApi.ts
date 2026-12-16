@@ -924,8 +924,8 @@ const problem = (status: number, code: string): [number, unknown] => [status, { 
 const link = () => ({ path: `/password/mock-${Math.random().toString(36).slice(2)}`, expiresAt: now + 7 * 86_400 });
 
 const mockHoneypot: HoneypotView = {
-  decoys: [{ login: "admin@example.com", language: "en", createdAt: now - 86400 * 9 }],
-  baits: [{ login: "backup@example.com", language: "de", createdAt: now - 86400 * 30 }],
+  decoys: [{ login: "admin@example.com", language: "en", createdAt: now - 86400 * 9, hidden: false }],
+  baits: [{ login: "backup@example.com", language: "de", createdAt: now - 86400 * 30, hidden: false }],
   suggestions: ["test@example.com", "admin@example.com"],
   events: [
     {
@@ -3372,7 +3372,7 @@ const routes: [string, RegExp, Handler][] = [
     /^\/api\/admin\/honeypot\/(decoys|baits)$/,
     (body, [kind]) => {
       const { login, language } = body as { login: string; language: string };
-      const trap = { login, language, createdAt: now };
+      const trap = { login, language, createdAt: now, hidden: false };
       mockHoneypot[kind as "decoys" | "baits"].push(trap);
       mockHoneypot.suggestions = mockHoneypot.suggestions.filter((s) => s !== login);
       return [200, kind === "baits" ? { trap, password: "mock-bait-password-1234" } : trap];
