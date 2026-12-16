@@ -22,8 +22,8 @@ a login with the `dav` use):
   "maxMessagesPerCall": 500,
   "maxMessageChars": 20000,
   "maxCallsPerUpload": 500,
-  "icons": ["chat", "bubble", "phone", "video", "camera", "game", "mail", "calendar", "check",
-            "people", "heart", "work", "star", "music", "globe", "lock"],
+  "icons": ["message", "chat", "send", "phone", "video", "mic", "headphones", "camera", "users",
+            "globe", "mail", "at", "hash", "gamepad", "music", "heart", "home", "work", "school"],
   "importFormats": ["lines-v1"],
   "photoKinds": ["immich", "photoprism", "synology"],
   "maxPhotoSources": 3,
@@ -50,7 +50,7 @@ page.
 | `id` | `Id` | |
 | `kind` | `"custom"`, `"mail"`, `"calendar"`, `"call"`, `"manual"` | built-ins exist once per account, read only |
 | `name` | `String` | 1–100 characters |
-| `icon` | `String` | one of the capability's `icons` (default `chat`) |
+| `icon` | `String` | one of the capability's `icons` (default `chat`), the keys of `CHANNEL_ICON_KEYS` in @uwusuite/design 2.6; built-ins use `mail`, `users`, `phone`, `heart` |
 | `color` | `String\|null` | `#rrggbb` |
 | `linkTemplate` | `String\|null` | http(s) URL, `{handle}` is replaced by the handle; "open" in the real app |
 | `storeText` | `Boolean` | default `true`; `false` keeps signals only |
@@ -230,7 +230,8 @@ next round waits for the next day.
 ### Prm/capture
 
 `{ text, contactIds? }` (text ≤ 10,000 characters, ≤ 20 cards) → `{ proposals: [{ entry, reason
-}], providerName }`. `entry` is a ready `ContactEntry` create of kind `note`, `activity` (today
+}], providerName }`. Without `contactIds` the cards the text names (a name or nickname word of three
+letters or more) are given to the model instead, up to 20. `entry` is a ready `ContactEntry` create of kind `note`, `activity` (today
 when no day is said), `task`, `gift` or `lifeEvent`, with only the `contactIds` given. Nothing is
 stored: the client sends the ticked ones with `ContactEntry/set`. Errors as `Assist/*`
 (`assistUnavailable` when `prm.ai.notes` is off).

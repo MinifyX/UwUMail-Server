@@ -377,6 +377,24 @@ impl Store {
         .await
     }
 
+    /// The cards a capture text names (§9.2) when the person picked none: a name or nickname word
+    /// of three letters or more that stands as a word in the text, accent- and case-insensitive.
+    /// At most `limit`, in card order.
+    pub async fn prm_cards_named_in(&self, account_id: i64, text: String, limit: usize) -> Result<Vec<i64>> {
+        self.read(move |conn| {
+            let folded = crate::birthday_import::fold(&text);
+            let said: std::collections::BTreeSet<&str> =
+                folded.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 3).collect();
+            Ok(channels::cards_for_suggestions(conn, account_id)?
+                .into_iter()
+                .filter(|card| card.words.iter().any(|w| said.contains(w.as_str())))
+                .map(|card| card.id)
+                .take(limit)
+                .collect())
+        })
+        .await
+    }
+
     pub async fn prm_card_context(&self, account_id: i64, card: i64) -> Result<Value> {
         self.read(move |conn| {
             if !visible_card(conn, account_id, card)? {

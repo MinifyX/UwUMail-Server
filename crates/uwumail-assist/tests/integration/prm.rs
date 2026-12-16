@@ -58,6 +58,11 @@ async fn capture_and_a_quiet_chat_become_proposals() {
     assert_eq!(proposals[1]["entry"]["date"], "2026-12-15");
     assert!(rig.fake.seen()[0].body.to_string().contains("zieht nach Hamburg"));
 
+    // Nobody picked: the card the text names is given to the model, so its proposals keep it.
+    rig.fake.push(Reply::Json(200, chat(&items.to_string()), vec![]));
+    let (proposals, _) = rig.assist.prm_capture(&rig.mia, "Kaffee mit nyu", &[]).await.unwrap();
+    assert_eq!(proposals[0]["entry"]["contactIds"], json!([format!("k{nyu}")]), "{proposals:?}");
+
     // Ten messages of an old chat: quiet at once, read once, never again without new text.
     let channel =
         rig.store.prm_create_channel(mia, json!({ "name": "Chat" }).as_object().cloned().unwrap()).await.unwrap();
@@ -77,8 +82,8 @@ async fn capture_and_a_quiet_chat_become_proposals() {
     rig.fake.push(Reply::Json(200, chat(&found.to_string()), vec![]));
     rig.assist.prm_moments().await.unwrap();
     let asked = rig.fake.seen().len();
-    assert_eq!(asked, 2);
-    assert!(rig.fake.seen()[1].body.to_string().contains("Nachricht 9"));
+    assert_eq!(asked, 3);
+    assert!(rig.fake.seen()[2].body.to_string().contains("Nachricht 9"));
     let open = rig.store.prm_query_suggestions(mia, Default::default()).await.unwrap();
     let got = rig.store.prm_suggestions(mia, Some(open)).await.unwrap();
     assert_eq!(got.len(), 1, "{got:?}");

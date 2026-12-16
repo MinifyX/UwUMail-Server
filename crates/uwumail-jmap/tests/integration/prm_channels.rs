@@ -126,7 +126,7 @@ async fn a_bridge_writes_into_its_channel_only() {
     let manual = channels["list"][3]["id"].as_str().unwrap().to_owned();
     let destroy = server.call("PrmChannel/set", json!({ "destroy": [&manual] })).await;
     assert_eq!(destroy["notDestroyed"][&manual]["type"], "forbidden", "{destroy}");
-    let create = json!({ "create": { "k": { "name": "Chat", "icon": "bubble", "color": "#AA3366",
+    let create = json!({ "create": { "k": { "name": "Chat", "icon": "send", "color": "#AA3366",
         "linkTemplate": "https://chat.example.com/u/{handle}" } } });
     let created = server.call("PrmChannel/set", create).await;
     let channel = created["created"]["k"]["id"].as_str().unwrap_or_else(|| panic!("{created}")).to_owned();

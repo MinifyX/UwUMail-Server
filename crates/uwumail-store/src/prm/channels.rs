@@ -40,15 +40,33 @@ const MAX_CARD_BYTES: i64 = 256 * 1024;
 /// The built-in channels every account has (§2), with their name and icon.
 pub const BUILTIN: [(&str, &str, &str); 4] = [
     ("mail", "Mail", "mail"),
-    ("calendar", "Kalender", "calendar"),
+    ("calendar", "Kalender", "users"),
     ("call", "Anrufe", "phone"),
-    ("manual", "Gemeldet", "check"),
+    ("manual", "Gemeldet", "heart"),
 ];
 
-/// The neutral icons a channel may use. No service logos, ever.
-pub const ICONS: [&str; 16] = [
-    "chat", "bubble", "phone", "video", "camera", "game", "mail", "calendar", "check", "people", "heart", "work",
-    "star", "music", "globe", "lock",
+/// The neutral icons a channel may use, the keys of `CHANNEL_ICON_KEYS` in @uwusuite/design
+/// (docs/icons.md there): only ever added to, never renamed. No service logos, ever.
+pub const ICONS: [&str; 19] = [
+    "message",
+    "chat",
+    "send",
+    "phone",
+    "video",
+    "mic",
+    "headphones",
+    "camera",
+    "users",
+    "globe",
+    "mail",
+    "at",
+    "hash",
+    "gamepad",
+    "music",
+    "heart",
+    "home",
+    "work",
+    "school",
 ];
 
 const TOKEN_PREFIX: &str = "uwub_";

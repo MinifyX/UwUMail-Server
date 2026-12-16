@@ -189,6 +189,14 @@ impl Assist {
             .prm_choice(account.id, "notes")
             .await?
             .ok_or_else(|| AssistError::Unavailable("the AI for notes is switched off".into()))?;
+        // Nobody picked: the cards the text names, so the proposals can belong to someone.
+        let named;
+        let contacts = if contacts.is_empty() {
+            named = self.store().prm_cards_named_in(account.id, text.to_owned(), MAX_CAPTURE_CONTACTS).await?;
+            &named[..]
+        } else {
+            contacts
+        };
         let mut people = Vec::new();
         for card in contacts {
             let known = self.store().prm_card_context(account.id, *card).await.map_err(|err| match err {
