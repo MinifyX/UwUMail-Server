@@ -499,3 +499,27 @@ async fn what_is_typed_stays_a_value_in_filters_and_names() {
     assert!(binds.iter().any(|(name, _)| name == "uid=nyu\\2cou\\3dpeople,ou=people,dc=example,dc=org"), "{binds:?}");
     assert!(binds.iter().all(|(_, password)| *password), "never a bind without a password: {binds:?}");
 }
+
+#[tokio::test]
+async fn a_directory_person_s_first_login_never_lands_in_a_decoy() {
+    let (_directory, address) = start_directory().await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).await.unwrap();
+    store.create_domain("example.org").await.unwrap();
+    // A decoy from before the directory was switched on.
+    store.add_honeypot_decoy("leni@example.org", "de").await.unwrap();
+    let web = web(&store, config(address));
+    let app = web.router();
+
+    let leni = login(&app, "leni@example.org", LENI_PASSWORD).await.expect("the directory is asked first");
+    assert!(store.account("leni@example.org").await.unwrap().is_some(), "the real account was made");
+    assert!(store.honeypot_events(None, None, 10).await.unwrap().is_empty(), "no honeypot login");
+
+    // No new trap on a domain the directory makes accounts for, and none suggested.
+    let trap = json!({ "login": "admin@example.org", "language": "de" });
+    let (status, ..) = call(&app, "POST", "/api/admin/honeypot/decoys", trap, Some(&leni)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, overview, _) = call(&app, "GET", "/api/admin/honeypot", Value::Null, Some(&leni)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(overview["suggestions"], json!([]));
+}

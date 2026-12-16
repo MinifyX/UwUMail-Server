@@ -615,13 +615,16 @@ async fn labels_learn_from_store() {
 /// the attacker's address for Mini.
 #[tokio::test]
 async fn a_decoy_login_sees_fake_mail_and_shuts_the_address_for_real_accounts() {
-    let server = server().await;
+    let mut server = server().await;
+    server.imap = Imap::new(server.store.clone(), 50 * 1024 * 1024);
     deliver(&server.store, server.account, "Nur fuer Mini").await;
     server.store.add_honeypot_decoy("admin@example.net", "de").await.unwrap();
 
     let mut client = Client::connect_from(&server, "203.0.113.9:40000").await;
     let (_, done) = client.command("LOGIN admin@example.net irgendwas").await;
     assert!(done.contains("OK"), "{done}");
+    // The fake mailbox holds 10 MB, so no bigger APPEND is read either.
+    assert!(done.contains(&format!("APPENDLIMIT={}]", uwumail_store::HONEYPOT_QUOTA_BYTES)), "{done}");
     let (lines, done) = client.command("SELECT INBOX").await;
     assert!(done.contains("OK"), "{done}");
     let exists = number_after(find(&lines, " EXISTS"), "* ");

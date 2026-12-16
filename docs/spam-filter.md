@@ -716,8 +716,9 @@ definition, so the server learns from it without anyone marking anything —
 straight into the whole server's [Bayes filter](#the-learning-filter-bayes).
 
 Admins keep the list under *Server → Spamfilter* (`spam.traps`, one address per
-line). A trap needs no mailbox and no account; the address only has to be one
-this server is asked about.
+line). A trap needs no mailbox and no account; it has to be on a domain of
+ours and must not be an address that already gets mail here (that is refused,
+and a real recipient always wins over a trap).
 
 A trap answers exactly like a real address: the sender hears the same `250`.
 One that said "no such mailbox" would be crossed off the spammer's list, and

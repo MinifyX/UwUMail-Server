@@ -120,7 +120,7 @@ async fn switch(State(honeypot): State<Arc<Honeypot>>, request: Request, next: N
     let ip = client.ip.to_string();
     // Held for the request: a network gets only so many at once into the fake mailbox. Past that the
     // real handlers answer, which refuse a decoy like a wrong password, so the cap gives no trap away.
-    let Some(_slot) = honeypot.store.honeypot_session(&ip) else {
+    let Some(slot) = honeypot.store.honeypot_session(&ip) else {
         return next.run(request).await;
     };
     let fake = match honeypot.fake().await {
@@ -147,10 +147,24 @@ async fn switch(State(honeypot): State<Arc<Honeypot>>, request: Request, next: N
     if let Err(err) = honeypot.store.honeypot_log(&ip, &login, protocol, &client, "request", &detail).await {
         tracing::warn!(%err, "logging a honeypot request failed");
     }
-    match fake.oneshot(request).await {
+    // Method calls over a WebSocket would pass the log; the webmail falls back to plain requests.
+    if path.starts_with("/jmap/ws") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let response = match fake.oneshot(request).await {
         Ok(response) => response,
         Err(never) => match never {},
+    };
+    if !path.starts_with("/jmap/eventsource") {
+        return response;
     }
+    // A push stream holds its slot until it ends, so it counts against the cap like an IMAP session.
+    response.map(|body| {
+        Body::from_stream(futures_util::StreamExt::map(body.into_data_stream(), move |chunk| {
+            let _held = &slot;
+            chunk
+        }))
+    })
 }
 
 /// The method names of a JMAP request, for the log.
@@ -297,6 +311,25 @@ mod tests {
             store.honeypot_events(None, None, 50).await.unwrap().into_iter().map(|event| event.kind).collect();
         assert!(kinds.contains(&"link".to_owned()) && kinds.contains(&"login".to_owned()), "{kinds:?}");
         assert_eq!(kinds.iter().filter(|kind| *kind == "login").count(), 1, "one login per session, not per request");
+
+        // No WebSocket into the fake mailbox: its method calls would pass the log.
+        let (status, _, _) =
+            call(&app, Request::get("/jmap/ws").header(header::AUTHORIZATION, &decoy), Body::empty()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        // A push stream holds its session slot while it is open: past the cap the real handlers answer.
+        let mut streams = Vec::new();
+        for _ in 0..5 {
+            let mut request =
+                Request::get("/jmap/eventsource").header(header::AUTHORIZATION, &decoy).body(Body::empty()).unwrap();
+            request.extensions_mut().insert(ClientInfo { ip: ATTACKER.parse().unwrap(), https: true });
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            streams.push(response);
+        }
+        let (status, _, _) =
+            call(&app, Request::get("/jmap/session").header(header::AUTHORIZATION, &decoy), Body::empty()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "all slots are taken by the streams");
+        drop(streams);
 
         // The decoy's network is now shut for the real account.
         let (status, _, _) =

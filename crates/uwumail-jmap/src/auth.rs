@@ -373,7 +373,7 @@ impl Authenticator {
             Ok(MailAuth::Denied(reason)) => {
                 match reason {
                     // A phone still using the right account password should not lock out its network.
-                    MailAuthDenied::AppPasswordRequired => {}
+                    MailAuthDenied::AppPasswordRequired | MailAuthDenied::HoneypotBlocked => {}
                     MailAuthDenied::UnknownLogin => self.store.unknown_login(client.ip, login, self.protocol).await,
                     _ => self.limiter().record_failure(client.ip, login),
                 }

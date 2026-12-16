@@ -4,6 +4,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -12,6 +13,7 @@ use axum::response::{IntoResponse, Response};
 use futures_util::stream::{self, Stream, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+use uwumail_jmap::ClientInfo;
 
 use crate::session::Session;
 use crate::{Authorized, Inner, PROTOCOL_VERSIONS, authorize, bytes_json, count_call, rpc_error, scopes};
@@ -51,8 +53,13 @@ fn session_of(inner: &Inner, headers: &HeaderMap, auth: &Authorized) -> Result<A
 }
 
 /// `POST /mcp`.
-pub async fn post(State(inner): State<Arc<Inner>>, headers: HeaderMap, body: Bytes) -> Response {
-    let auth = match authorize(&inner, &headers).await {
+pub async fn post(
+    State(inner): State<Arc<Inner>>,
+    client: Option<Extension<ClientInfo>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let auth = match authorize(&inner, &headers, client.map(|c| c.0).unwrap_or_default()).await {
         Ok(auth) => auth,
         Err(response) => return response,
     };
@@ -250,8 +257,12 @@ async fn initialize(inner: &Arc<Inner>, auth: &Authorized, id: Value, message: &
 }
 
 /// `GET /mcp`: the session's own stream.
-pub async fn stream(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> Response {
-    let auth = match authorize(&inner, &headers).await {
+pub async fn stream(
+    State(inner): State<Arc<Inner>>,
+    client: Option<Extension<ClientInfo>>,
+    headers: HeaderMap,
+) -> Response {
+    let auth = match authorize(&inner, &headers, client.map(|c| c.0).unwrap_or_default()).await {
         Ok(auth) => auth,
         Err(response) => return response,
     };
@@ -290,8 +301,12 @@ pub async fn stream(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> Resp
 }
 
 /// `DELETE /mcp`: ends a session.
-pub async fn delete(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> Response {
-    let auth = match authorize(&inner, &headers).await {
+pub async fn delete(
+    State(inner): State<Arc<Inner>>,
+    client: Option<Extension<ClientInfo>>,
+    headers: HeaderMap,
+) -> Response {
+    let auth = match authorize(&inner, &headers, client.map(|c| c.0).unwrap_or_default()).await {
         Ok(auth) => auth,
         Err(response) => return response,
     };

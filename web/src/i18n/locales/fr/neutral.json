@@ -1752,12 +1752,14 @@
       "add": "Ajouter",
       "remove": "Retirer {{login}}",
       "removeConfirm": "Retirer {{login}} ? Sa fausse boîte et le journal sont conservés.",
+      "hidden": "Masqué : une vraie adresse porte ce nom, le piège ne fait rien.",
       "decoys": {
         "title": "Comptes leurres",
         "intro": "Des adresses qui n'existent pas ici. N'importe quel mot de passe ouvre une fausse boîte ; rien n'y appartient à un vrai compte.",
         "hint": "Une adresse libre ici, par ex. admin@example.com.",
         "empty": "Aucun compte leurre pour l'instant.",
-        "suggestions": "Adresses souvent essayées et libres ici :"
+        "suggestions": "Adresses souvent essayées et libres ici :",
+        "blockNote": "Une connexion à un leurre bloque pendant 30 jours toute l'adresse publique d'où elle vient pour les vrais comptes, y compris un bureau ou un foyer derrière. Choisissez des noms que personne ici ne taperait par erreur."
       },
       "baits": {
         "title": "Identifiants appâts",

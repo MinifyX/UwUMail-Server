@@ -1720,12 +1720,14 @@
       "add": "Toevoegen",
       "remove": "{{login}} verwijderen",
       "removeConfirm": "{{login}} verwijderen? De nep-mailbox en het log blijven bewaard.",
+      "hidden": "Verborgen: een echt adres heeft deze naam, de val doet niets.",
       "decoys": {
         "title": "Lokaccounts",
         "intro": "Adressen die hier niet bestaan. Elk wachtwoord opent een nep-mailbox; niets daarin hoort bij een echt account.",
         "hint": "Een adres dat hier vrij is, bijv. admin@example.com.",
         "empty": "Nog geen lokaccounts.",
-        "suggestions": "Vaak geprobeerde adressen die hier vrij zijn:"
+        "suggestions": "Vaak geprobeerde adressen die hier vrij zijn:",
+        "blockNote": "Een aanmelding bij een lokaccount blokkeert het hele openbare adres waar die vandaan kwam 30 dagen voor echte accounts, ook een kantoor of huishouden erachter. Kies namen die hier niemand per ongeluk intypt."
       },
       "baits": {
         "title": "Lokgegevens",

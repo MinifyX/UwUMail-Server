@@ -746,6 +746,7 @@ impl Session {
                                     // Judged by the size the chunk announces, before any of it is read:
                                     // the buffer never holds more than the limit, as with DATA
                                     // (security-audit-0.8.0 T-1).
+                                    let max_size = self.message_limit(max_size);
                                     state = if !self.message_too_big && chunk_fits(self.message.len(), size, max_size) {
                                         State::Bdat(BdatReceiver::new(size, last))
                                     } else {
@@ -792,7 +793,7 @@ impl Session {
                             let message = std::mem::take(&mut self.message);
                             self.messages_ended += 1;
                             self.finish_message(message).await?;
-                        } else if self.message.len() > max_size {
+                        } else if self.message.len() > self.message_limit(max_size) {
                             self.message = Vec::new();
                             self.message_too_big = true;
                             state = State::DataDiscard(DummyDataReceiver::new_data(receiver));
@@ -1201,7 +1202,7 @@ impl Session {
             Ok(MailAuth::Denied(reason)) => {
                 match reason {
                     // A phone still using the right account password should not lock out its network.
-                    MailAuthDenied::AppPasswordRequired => {}
+                    MailAuthDenied::AppPasswordRequired | MailAuthDenied::HoneypotBlocked => {}
                     MailAuthDenied::UnknownLogin => ctx.store.unknown_login(self.peer, login, "smtp").await,
                     _ => ctx.auth_limiter.record_failure(self.peer, login),
                 }
@@ -1223,6 +1224,14 @@ impl Session {
         }
     }
 
+    /// The largest message this session reads: a decoy's fake mailbox holds no more anyway.
+    fn message_limit(&self, max_size: usize) -> usize {
+        match self.decoy {
+            Some(_) => max_size.min(uwumail_store::HONEYPOT_QUOTA_BYTES as usize),
+            None => max_size,
+        }
+    }
+
     async fn mail(&mut self, from: MailFrom<String>) -> std::io::Result<Next> {
         if self.helo.is_none() {
             self.error("503 5.5.1 Say EHLO first\r\n").await?;
@@ -1232,7 +1241,12 @@ impl Session {
             self.error("503 5.5.1 Nested MAIL command\r\n").await?;
             return Ok(Next::Continue);
         }
+        let max_size = self.message_limit(self.smtp.inner.live().smtp.max_message_size);
         if let Some(decoy) = &self.decoy {
+            if from.size > max_size {
+                self.error("552 5.3.4 Message too big\r\n").await?;
+                return Ok(Next::Continue);
+            }
             let address = from.address.trim().to_owned();
             if !address.eq_ignore_ascii_case(&decoy.account.login) {
                 let text = format!("553 5.7.1 You are not allowed to send as <{address}>\r\n");
@@ -1249,9 +1263,15 @@ impl Session {
         }
         let smtp = self.smtp.clone();
         let ctx = &smtp.inner;
-        if from.size > ctx.live().smtp.max_message_size {
+        if from.size > max_size {
             self.error("552 5.3.4 Message too big\r\n").await?;
             return Ok(Next::Continue);
+        }
+        // A network that logged in to the honeypot since loses its open submission sessions too.
+        if self.account.is_some() && ctx.store.is_honeypot_blocked(&self.peer.to_string()) {
+            tracing::info!(peer = %self.peer, "network blocked by the honeypot, closing");
+            self.reply("421 4.7.0 Login no longer valid, closing connection\r\n").await?;
+            return Ok(Next::Quit);
         }
         let address = from.address.trim().to_owned();
         if let Some(account) = &self.account {
@@ -1373,7 +1393,11 @@ impl Session {
         }
         // A trap address answers exactly like a real one: a trap that says "no such mailbox" is
         // crossed off the spammer's list, and then it catches nothing.
-        if !self.kind.is_submission() && ctx.live().spam.traps.iter().any(|trap| trap.eq_ignore_ascii_case(&address)) {
+        // A real recipient always wins: a trap that shadows one would swallow their mail.
+        if !self.kind.is_submission()
+            && ctx.live().spam.traps.iter().any(|trap| trap.eq_ignore_ascii_case(&address))
+            && !store.address_has_owner(&address).await.unwrap_or(true)
+        {
             if !self.recipients.iter().any(|r| r.address == address) {
                 self.recipients.push(Recipient {
                     address,
@@ -2064,35 +2088,39 @@ pub(crate) async fn receive(
         let authenticated = verdict.as_ref().is_some_and(|verdict| verdict.dmarc_passed);
         abuse::receive_soon(ctx.clone(), desk.address.clone(), envelope.address.clone(), &raw, authenticated);
     }
+    // Traps teach the whole server what spam looks like: once per message, however many traps it
+    // went to, and not at all when somebody here knows the sender (docs/honeypot.md).
+    let traps: Vec<String> =
+        recipients.iter().filter(|recipient| recipient.trap).map(|recipient| recipient.address.clone()).collect();
+    if !traps.is_empty() {
+        let senders = spam::traps::proven(verdict.as_ref());
+        let ip = client.as_ref().map(|(ip, _)| *ip);
+        let keys = match score.as_ref() {
+            Some(score) => score.trap_keys.clone(),
+            None => spam::traps::keys(&ctx, ip, verdict.as_ref(), &[], "").await,
+        };
+        let network = ip.map(spam::network_of).unwrap_or_default();
+        let learn =
+            ctx.store.note_trap_catch(traps, senders, keys, network, crate::now()).await.unwrap_or_else(|err| {
+                tracing::warn!(%id, %err, "a spam trap's catch could not be noted");
+                false
+            });
+        if learn
+            && live.spam.bayes
+            && let Err(err) = ctx.store.learn_message(&message, true).await
+        {
+            tracing::warn!(%id, %err, "a trapped message could not be handed to the filter");
+        }
+    }
     for ((recipient, decision), theirs) in recipients.iter().zip(&decisions).zip(&personal) {
         if let Some(original) = &recipient.srs_return {
             returned.push(NewQueueRecipient { address: original.clone(), notify_flags: 0, orcpt: None });
             continue;
         }
-        // A trap address takes the message, teaches the whole server what spam looks like, and
-        // delivers it nowhere. The sender hears the same 250 as everyone: a trap that answers
-        // differently is crossed off the list and then it catches nothing.
+        // A trap address takes the message and delivers it nowhere (noted and learned once above).
+        // The sender hears the same 250 as everyone: a trap that answers differently is crossed off
+        // the list and then it catches nothing.
         if recipient.trap {
-            // Remember what it was caught by, unless somebody here knows the sender: then it is
-            // neither blocked nor learned from (docs/honeypot.md).
-            let senders = spam::traps::proven(verdict.as_ref());
-            let keys = match score.as_ref() {
-                Some(score) => score.trap_keys.clone(),
-                None => spam::traps::keys(&ctx, client.as_ref().map(|(ip, _)| *ip), verdict.as_ref(), &[], "").await,
-            };
-            let noted =
-                ctx.store.note_trap_catch(&recipient.address, senders, keys, crate::now()).await.unwrap_or_else(
-                    |err| {
-                        tracing::warn!(%id, %err, "a spam trap's catch could not be noted");
-                        false
-                    },
-                );
-            if noted
-                && live.spam.bayes
-                && let Err(err) = ctx.store.learn_message(&message, true).await
-            {
-                tracing::warn!(%id, %err, "a trapped message could not be handed to the filter");
-            }
             tracing::info!(%id, from = %envelope.address, to = %recipient.address, "caught in a spam trap");
             note_for(&recipient.address, SpamAction::Junk, None);
             delivered += 1;

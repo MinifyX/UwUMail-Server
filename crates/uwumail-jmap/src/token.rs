@@ -79,8 +79,11 @@ pub async fn handle(
     };
     let checked = store.authenticate(&request.username, &request.password).await;
     drop(attempt);
-    // A network the honeypot caught is refused like a wrong password (docs/honeypot.md).
-    let checked = checked.map(|found| found.filter(|_| !store.is_honeypot_blocked(&client.ip.to_string())));
+    // A network the honeypot caught is refused like a wrong password (docs/honeypot.md), but the
+    // right password is not counted against the account as a wrong one.
+    if matches!(checked, Ok(Some(_))) && store.is_honeypot_blocked(&client.ip.to_string()) {
+        return wrong_login();
+    }
     let account = match checked {
         Ok(Some(account)) => account,
         Ok(None) => {

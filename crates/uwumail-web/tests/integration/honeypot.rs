@@ -91,3 +91,34 @@ async fn a_webmail_decoy_session_sees_the_fake_mailbox_and_nothing_else() {
     let (_, body, _) = call(&app, SCANNER, "GET", "/api/session", None, fake).await;
     assert!(body.is_null(), "{body}");
 }
+
+#[tokio::test]
+async fn an_admin_behind_a_blocked_network_can_still_lift_the_block_and_nothing_else() {
+    let (app, store, _dir) = setup().await;
+    store.add_honeypot_decoy("admin@example.org", "de").await.unwrap();
+    let (status, body, cookie) = try_login(&app, SCANNER, "nyu@example.org", "katzenpfote-123").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (cookie, csrf) = (cookie.unwrap(), body["csrfToken"].as_str().unwrap().to_owned());
+    let mine = Some((cookie.as_str(), csrf.as_str()));
+    let (status, ..) = try_login(&app, SCANNER, "admin@example.org", "irgendwas").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(store.is_honeypot_blocked(SCANNER));
+
+    // No new credentials for the blocked network.
+    let (status, body, _) = call(&app, SCANNER, "POST", "/oauth/token", Some(json!({})), None).await;
+    assert_eq!((status, body["error"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_grant")));
+    let (status, ..) = call(&app, SCANNER, "POST", "/oauth/app-password", Some(json!({})), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, ..) = call(&app, SCANNER, "GET", "/api/admin/people", None, mine).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, body, _) = call(&app, SCANNER, "GET", "/api/session", None, mine).await;
+    assert_eq!((status, body["account"]["login"].as_str()), (StatusCode::OK, Some("nyu@example.org")));
+    let (status, overview, _) = call(&app, SCANNER, "GET", "/api/admin/honeypot", None, mine).await;
+    assert_eq!(status, StatusCode::OK);
+    let unblock = Some(json!({ "network": overview["blocks"][0]["network"] }));
+    let (status, ..) = call(&app, SCANNER, "POST", "/api/admin/honeypot/unblock", unblock, mine).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, ..) = call(&app, SCANNER, "GET", "/api/admin/people", None, mine).await;
+    assert_eq!(status, StatusCode::OK);
+}

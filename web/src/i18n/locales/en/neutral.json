@@ -1720,12 +1720,14 @@
       "add": "Add",
       "remove": "Remove {{login}}",
       "removeConfirm": "Remove {{login}}? Its fake mailbox is kept, the log too.",
+      "hidden": "Hidden: a real address has this name, the trap does nothing.",
       "decoys": {
         "title": "Decoy accounts",
         "intro": "Addresses that do not exist here. Any password opens a fake mailbox; nothing there belongs to a real account.",
         "hint": "An address that is not taken here, e.g. admin@example.com.",
         "empty": "No decoy accounts yet.",
-        "suggestions": "Addresses that are often tried and free here:"
+        "suggestions": "Addresses that are often tried and free here:",
+        "blockNote": "A decoy login blocks the whole public address it came from for real accounts, for 30 days: an office or household behind it too. Pick names nobody here would type by mistake."
       },
       "baits": {
         "title": "Bait credentials",
