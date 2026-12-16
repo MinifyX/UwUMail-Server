@@ -67,6 +67,19 @@ conversation). Where the build differs from §8–§11, this list wins:
 - Requests to photo libraries use the egress' client for AI providers (`Reach` like a personal
   provider), not a new egress purpose.
 
+## Integration (16.12.2026)
+
+Real-stack smoke (0.58.0 → this branch on the same volume, bridge by curl, DKIM-signed payment
+notices, a local fake provider, Playwright on the webmail). Changes it led to:
+
+- Channel icons are `CHANNEL_ICON_KEYS` of @uwusuite/design 2.6 (19 keys, only ever added to);
+  built-in channels use `mail`, `users`, `phone`, `heart`.
+- `Prm/capture` without `contactIds` hands the model the cards the text names (a name word of
+  three letters or more), so "Festhalten" on Heute proposes entries that can be saved.
+- Clients never apply a suggestion themselves: they send `accept` and the server does it (the
+  webmail and the app first wrote the debt or entry and then failed on the missing `accept`).
+- Photo sources: `name` and `username` (not `user`); `PrmPhotoSource/test` answers `error`.
+
 ## 1. Why
 
 PRM 1 knows mail, calendar events and activities typed by hand. Friends don't talk by mail:
