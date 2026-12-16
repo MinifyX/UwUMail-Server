@@ -5,6 +5,14 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
 
 ## Unreleased
 
+- Honeypot: the fake mailbox cleans up after itself. What it "sent" over JMAP and message files
+  nobody needs any more are deleted every hour, so a decoy login can no longer fill the disk. IMAP
+  and SMTP take no message over 10 MB from a decoy, and the fake mailbox has no JMAP WebSocket, so
+  every call is logged. Fake account ids no longer give the honeypot away.
+- Honeypot: the log keeps entries for 90 days, and blocks that ran out are deleted. A flood of log
+  lines (also from many IPv6 /64s of one /48) is capped without writing, and can no longer push the
+  logins and blocks out of the log. The block overview shows the newest 500. New decoys are only
+  suggested as `admin@` and `test@`.
 - UwUDocs: what went to UwUDocs is remembered for clients. `UwUDocs/filed {emailIds?}` lists it
   (`{emailId, blobId, filedAt}`), `UwUDocs/send` refuses something filed already with
   `alreadyFiled` unless `again: true`, and `UwUDocs/get` also gives UwUDocs' public `serverKey` so

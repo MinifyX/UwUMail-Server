@@ -56,6 +56,9 @@ const WEB_SESSION_SECS: i64 = 86_400;
 const LOGINS_REMEMBERED: usize = 10_000;
 pub const HONEYPOT_LANGUAGES: [&str; 2] = ["de", "en"];
 
+/// Log lines per (network, whether it is the narrow key) in the current hour.
+type LogCounts = HashMap<(IpAddr, bool), i64>;
+
 /// The honeypot's part of a store.
 #[derive(Default)]
 pub(crate) struct State {
@@ -74,7 +77,7 @@ pub(crate) struct State {
     logins: Mutex<HashMap<(IpAddr, String, String), i64>>,
     /// Log lines this hour per network (`/64` or IPv4, `true`) and IPv6 `/48` (`false`), so a
     /// network past its cap costs no write (main store only).
-    logged: Mutex<(i64, HashMap<(IpAddr, bool), i64>)>,
+    logged: Mutex<(i64, LogCounts)>,
     /// Set in the fake store only: the store it belongs to.
     pub(crate) main: Option<Weak<Inner>>,
 }
@@ -1099,7 +1102,9 @@ mod tests {
             store.honeypot_log(&ip, "x@example.org", "http", "", "link", "").await.unwrap();
         }
         let wide: i64 = store
-            .read(|conn| Ok(conn.query_row("SELECT count(*) FROM honeypot_events WHERE kind = 'link'", [], |r| r.get(0))?))
+            .read(|conn| {
+                Ok(conn.query_row("SELECT count(*) FROM honeypot_events WHERE kind = 'link'", [], |r| r.get(0))?)
+            })
             .await
             .unwrap();
         assert_eq!(wide, EVENTS_PER_WIDE_NETWORK_HOUR);
@@ -1136,7 +1141,11 @@ mod tests {
         };
         let raw = b"From: admin@example.org\r\nTo: a@example.com\r\nSubject: x\r\n\r\nhi\r\n";
         let recipient = crate::NewQueueRecipient { address: "a@example.com".into(), notify_flags: 0, orcpt: None };
-        decoy.store.enqueue("admin@example.org", vec![recipient], raw, Some(decoy.account.id), None, 3600).await.unwrap();
+        decoy
+            .store
+            .enqueue("admin@example.org", vec![recipient], raw, Some(decoy.account.id), None, 3600)
+            .await
+            .unwrap();
         // Old enough for the garbage collection.
         decoy.store.write(|tx| Ok(tx.execute("UPDATE blobs SET created_at = 0", [])?)).await.unwrap();
         store.prune_honeypot().await.unwrap();
@@ -1157,8 +1166,10 @@ mod tests {
         store.write(|tx| Ok(tx.execute("UPDATE honeypot_blocks SET until = 1", [])?)).await.unwrap();
         store.restore_honeypot_blocks().await.unwrap();
         store.prune_honeypot().await.unwrap();
-        let rows: i64 =
-            store.read(|conn| Ok(conn.query_row("SELECT count(*) FROM honeypot_blocks", [], |r| r.get(0))?)).await.unwrap();
+        let rows: i64 = store
+            .read(|conn| Ok(conn.query_row("SELECT count(*) FROM honeypot_blocks", [], |r| r.get(0))?))
+            .await
+            .unwrap();
         assert_eq!(rows, 0);
         assert!(store.inner.honeypot.blocks.read().unwrap().is_empty());
         assert_eq!(store.honeypot_suggestions().await.unwrap(), ["test@example.org"]);
