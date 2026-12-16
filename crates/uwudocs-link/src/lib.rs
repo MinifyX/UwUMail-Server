@@ -293,8 +293,12 @@ mod tests {
     async fn files_go_into_the_intake_sealed_twice() {
         let docs = fake::Fake::start("intake-token").await;
         let link = parse_code(&docs.code).unwrap();
-        let head =
-            IntakeHead { filename: "Rechnung.pdf".into(), content_type: "application/pdf".into(), created_at: 7 };
+        let head = IntakeHead {
+            filename: "Rechnung.pdf".into(),
+            content_type: "application/pdf".into(),
+            created_at: 7,
+            source: None,
+        };
         send(&link, head.clone(), b"%PDF-1.4\n").await.unwrap();
         assert_eq!(docs.received(), vec![(head.clone(), b"%PDF-1.4\n".to_vec())]);
 

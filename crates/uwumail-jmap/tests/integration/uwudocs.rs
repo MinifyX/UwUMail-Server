@@ -81,6 +81,8 @@ async fn connect_and_file_a_mail_and_an_attachment() {
     assert_eq!(state["connected"], true);
     assert_eq!(state["url"], json!(docs.url));
     assert!(!state.to_string().contains("intake-token"), "the token never comes back");
+    let pairing = uwudocs_link::parse_code(&docs.code).unwrap();
+    assert_eq!(state["serverKey"], json!(hex::encode(pairing.server_key)));
 
     let (_, sent) = call(&server, "UwUDocs/send", json!({ "accountId": account, "emailId": email })).await;
     assert_eq!(sent["sent"], true);
@@ -92,6 +94,8 @@ async fn connect_and_file_a_mail_and_an_attachment() {
 
     let received = docs.received();
     assert_eq!(received.len(), 2);
+    assert_eq!(received[0].0.source, Some(format!("uwumail:{email}")));
+    assert_eq!(received[1].0.source, Some(format!("uwumail:{email}/{blob}")));
     assert_eq!(received[0].0.filename, "Ihre Rechnung RE-2026-0412.eml");
     assert_eq!(received[0].0.content_type, "message/rfc822");
     assert!(received[0].1.starts_with(b"From: Beispielhandel-Nord"));
@@ -100,6 +104,26 @@ async fn connect_and_file_a_mail_and_an_attachment() {
     assert_eq!(received[1].1, b"%PDF-1.4\n");
     let (_, state) = call(&server, "UwUDocs/get", json!({ "accountId": account })).await;
     assert!(state["lastSentAt"].is_string() && state["lastError"].is_null(), "{state}");
+
+    // Filed is remembered: listed for the client, and not sent twice unless asked to.
+    let (_, filed) = call(&server, "UwUDocs/filed", json!({ "accountId": account, "emailIds": [email] })).await;
+    let list = filed["list"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "{filed}");
+    assert_eq!((&list[0]["emailId"], &list[0]["blobId"]), (&json!(email), &json!(blob)));
+    assert_eq!(list[1]["blobId"], Value::Null, "the whole mail");
+    assert!(list[0]["filedAt"].is_string());
+    let (kind, _) =
+        error(&server, "UwUDocs/send", json!({ "accountId": account, "emailId": email, "blobId": blob })).await;
+    assert_eq!(kind, "alreadyFiled");
+    // The same part spelled `_04` is still the same attachment.
+    let (head, part) = blob.rsplit_once('_').unwrap();
+    let padded = format!("{head}_0{part}");
+    let (kind, _) =
+        error(&server, "UwUDocs/send", json!({ "accountId": account, "emailId": email, "blobId": padded })).await;
+    assert_eq!(kind, "alreadyFiled");
+    let again = json!({ "accountId": account, "emailId": email, "blobId": blob, "again": true });
+    assert_eq!(call(&server, "UwUDocs/send", again).await.1["sent"], true);
+    assert_eq!(docs.received().len(), 3);
 
     // A blob of another mail is not this mail's attachment.
     let other = server.deliver(MINI, &INVOICE.replace("invoice-1", "invoice-2")).await;
@@ -113,13 +137,18 @@ async fn connect_and_file_a_mail_and_an_attachment() {
     let (_, state) =
         call(&server, "UwUDocs/set", json!({ "accountId": account, "code": revoked, "url": docs.url })).await;
     assert_eq!(state["connected"], true);
-    let (kind, _) = error(&server, "UwUDocs/send", json!({ "accountId": account, "emailId": email })).await;
+    let (kind, _) =
+        error(&server, "UwUDocs/send", json!({ "accountId": account, "emailId": email, "again": true })).await;
     assert_eq!(kind, "serverFail");
     let (_, state) = call(&server, "UwUDocs/get", json!({ "accountId": account })).await;
     assert!(state["lastError"].as_str().unwrap().contains("neuen Code"), "{state}");
 
     let (_, state) = call(&server, "UwUDocs/set", json!({ "accountId": account, "disconnect": true })).await;
     assert_eq!(state["connected"], false);
+    assert!(state["serverKey"].is_null());
+    // What went there stays known after disconnecting.
+    let (_, filed) = call(&server, "UwUDocs/filed", json!({ "accountId": account })).await;
+    assert_eq!(filed["list"].as_array().unwrap().len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -143,10 +172,17 @@ async fn receipts_file_their_pdfs_once_when_switched_on() {
             .await
             .unwrap();
     }
+    let attachments = server
+        .api(MINI, json!([["Email/get", { "accountId": account, "ids": [email], "properties": ["attachments"] }, "0"]]))
+        .await;
+    let blob = args(&attachments, 0, "Email/get")["list"][0]["attachments"][0]["blobId"].as_str().unwrap().to_owned();
     let head = IntakeHead {
         filename: "Rechnung_RE-2026-0412.pdf".into(),
         content_type: "application/pdf".into(),
         created_at: NOON,
+        source: Some(format!("uwumail:{email}/{blob}")),
     };
     assert_eq!(docs.received(), vec![(head, b"%PDF-1.4\n".to_vec())]);
+    let (_, filed) = call(&server, "UwUDocs/filed", json!({ "accountId": account })).await;
+    assert_eq!(filed["list"][0]["blobId"], json!(blob), "{filed}");
 }

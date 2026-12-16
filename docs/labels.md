@@ -227,6 +227,10 @@ parsed, never opened. What it finds:
   mails for shops (Shopify's `shopifyemail.com`, Sendcloud) is never the shop: without a sender's
   name the shop is the `Reply-To` domain. The store merges a platform's mail with the shop's order
   by order number when the shop names match (`fainz® Shop` and `fainz®`).
+  Amazon's own authenticated mail about a parcel under way that links another order's tracker
+  (`progress-tracker` with `orderId=`; one parcel with the items of several orders) merges that
+  order's one open card of the last 30 days into the parcel's card, as `mergeIds` would: only on
+  the mail's first reading, never cards the person took apart (`unmergeIds`) or an ignored order.
 - **Pickup** for *ready for pickup* and *delivery failed*: Packstation, post office, parcel shop
   or access point, with the last day.
 

@@ -424,6 +424,7 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "UwUDocs/get" => single(uwudocs::get(ctx, &args).await?),
         "UwUDocs/set" => single(uwudocs::set(ctx, &args).await?),
         "UwUDocs/send" => single(uwudocs::send(ctx, &args).await?),
+        "UwUDocs/filed" => single(uwudocs::filed(ctx, &args).await?),
         "NewsSource/get" => single(news::source_get(ctx, &args).await?),
         "NewsSource/changes" => single(changes(ctx, &args, "NewsSource", "ns").await?),
         "NewsSource/set" => single(news::source_set(ctx, &args).await?),
