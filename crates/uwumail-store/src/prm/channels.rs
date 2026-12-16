@@ -147,7 +147,7 @@ pub(crate) fn ensure_builtins(tx: &Transaction<'_>, account_id: i64) -> Result<(
 
 fn builtins_missing(conn: &Connection, account_id: i64) -> Result<bool> {
     let n: i64 = conn.query_row(
-        "SELECT count(*) FROM prm_channels WHERE account_id = ?1 AND kind <> 'custom'",
+        "SELECT count(*) FROM prm_channels WHERE account_id = ?1 AND kind IN ('mail', 'calendar', 'call', 'manual')",
         [account_id],
         |row| row.get(0),
     )?;
@@ -637,7 +637,14 @@ fn direction(out: bool) -> &'static str {
 }
 
 /// Adds one to the signal of the card's day.
-fn add_signal(tx: &Transaction<'_>, account_id: i64, card: i64, day: NaiveDate, channel: i64, dir: &str) -> Result<()> {
+pub(crate) fn add_signal(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    card: i64,
+    day: NaiveDate,
+    channel: i64,
+    dir: &str,
+) -> Result<()> {
     tx.prepare_cached(
         "INSERT INTO prm_signals (account_id, resource_id, day, channel_id, direction) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT DO UPDATE SET count = count + 1",
@@ -913,15 +920,15 @@ fn handle_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<HandleRow> {
 }
 
 /// A card as the assignment suggestions see it.
-struct CardKeys {
-    id: i64,
-    names: Vec<String>,
-    words: BTreeSet<String>,
+pub(crate) struct CardKeys {
+    pub(crate) id: i64,
+    pub(crate) names: Vec<String>,
+    pub(crate) words: BTreeSet<String>,
     phones: Vec<String>,
-    emails: Vec<String>,
+    pub(crate) emails: Vec<String>,
 }
 
-fn cards_for_suggestions(conn: &Connection, account_id: i64) -> Result<Vec<CardKeys>> {
+pub(crate) fn cards_for_suggestions(conn: &Connection, account_id: i64) -> Result<Vec<CardKeys>> {
     use calcard::vcard::{VCard, VCardProperty, VCardValue};
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT r.id, r.content FROM dav_resources r JOIN dav_collections c ON c.id = r.collection_id
@@ -1145,6 +1152,19 @@ pub(crate) fn cards_gone(tx: &Transaction<'_>, log: &mut ChangeLog, resource_ids
         drop(stmt);
         for (handle, account_id) in handles {
             log.record_for(tx, account_id, HANDLE_TYPE, handle, "updated")?;
+        }
+        let mut stmt = tx.prepare_cached(
+            "SELECT id, account_id, 'PrmSuggestion' FROM prm_suggestions WHERE resource_id = ?1 AND state <> 'expired'
+             UNION ALL SELECT id, account_id, 'PrmPhotoPerson' FROM prm_photo_people WHERE resource_id = ?1",
+        )?;
+        let others: Vec<(i64, i64, String)> = stmt
+            .query_map([card], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        drop(stmt);
+        for (id, account_id, kind) in others {
+            // Suggestions go with the card; photo people go back to the unassigned list.
+            let change = if kind == "PrmSuggestion" { "destroyed" } else { "updated" };
+            log.record_for(tx, account_id, &kind, id, change)?;
         }
     }
     Ok(())

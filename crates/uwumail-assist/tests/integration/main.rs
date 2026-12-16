@@ -7,6 +7,7 @@ mod foreign;
 mod labels;
 mod learning;
 mod prices;
+mod prm;
 mod providers;
 mod rescan;
 mod shipments;

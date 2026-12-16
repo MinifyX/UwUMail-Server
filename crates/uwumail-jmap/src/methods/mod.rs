@@ -107,6 +107,9 @@ pub(crate) const DAV_TYPES: &[&str] = &[
     "PrmHandle",
     "PrmMessage",
     "PrmSignal",
+    "PrmSuggestion",
+    "PrmPhotoSource",
+    "PrmPhotoPerson",
     "Prm",
 ];
 
@@ -284,7 +287,8 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         "Receipt" => RECEIPTS,
         "NewsSource" | "NewsCollection" | "NewsItem" | "NewsOpml" => NEWS,
         "ContactEntry" => PRM,
-        "PrmChannel" | "PrmHandle" | "PrmMessage" | "PrmSignal" | "Prm" => PRMCHANNELS,
+        "PrmChannel" | "PrmHandle" | "PrmMessage" | "PrmSignal" | "PrmSuggestion" | "PrmPhotoSource"
+        | "PrmPhotoPerson" | "Prm" => PRMCHANNELS,
         "McpApproval" => MCP,
         "Birthdays" => BIRTHDAYS,
         "Assist" | "AssistProvider" | "AssistSettings" | "AssistLabel" => ASSIST,
@@ -372,7 +376,10 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "PrmHandle/get" => single(prm_channels::handle_get(ctx, &args).await?),
         "PrmHandle/changes" => single(changes(ctx, &args, uwumail_store::prm2::HANDLE_TYPE, "ph").await?),
         "PrmHandle/query" => single(prm_channels::handle_query(ctx, &args).await?),
-        "PrmHandle/queryChanges" | "PrmMessage/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
+        "PrmHandle/queryChanges"
+        | "PrmMessage/queryChanges"
+        | "PrmSuggestion/queryChanges"
+        | "PrmPhotoPerson/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
         "PrmHandle/set" => single(prm_channels::handle_set(ctx, &args).await?),
         "PrmMessage/get" => single(prm_channels::message_get(ctx, &args).await?),
         "PrmMessage/changes" => single(changes(ctx, &args, uwumail_store::prm2::MESSAGE_TYPE, "pm").await?),
@@ -381,6 +388,20 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "Prm/checkIn" => single(prm_channels::check_in(ctx, &args).await?),
         "Prm/importChat" => single(prm_channels::import_chat(ctx, &args).await?),
         "Prm/callLog" => single(prm_channels::call_log(ctx, &args).await?),
+        "PrmSuggestion/get" => single(prm_channels::suggestion_get(ctx, &args).await?),
+        "PrmSuggestion/changes" => single(changes(ctx, &args, uwumail_store::prm2::SUGGESTION_TYPE, "ps").await?),
+        "PrmSuggestion/query" => single(prm_channels::suggestion_query(ctx, &args).await?),
+        "PrmSuggestion/set" => single(prm_channels::suggestion_set(ctx, &args).await?),
+        "PrmPhotoSource/get" => single(prm_channels::photo_source_get(ctx, &args).await?),
+        "PrmPhotoSource/changes" => single(changes(ctx, &args, uwumail_store::prm2::PHOTO_SOURCE_TYPE, "pp").await?),
+        "PrmPhotoSource/set" => single(prm_channels::photo_source_set(ctx, &args).await?),
+        "PrmPhotoSource/test" => single(prm_channels::photo_source_test(ctx, &args).await?),
+        "PrmPhotoPerson/get" => single(prm_channels::photo_person_get(ctx, &args).await?),
+        "PrmPhotoPerson/changes" => single(changes(ctx, &args, uwumail_store::prm2::PHOTO_PERSON_TYPE, "pf").await?),
+        "PrmPhotoPerson/query" => single(prm_channels::photo_person_query(ctx, &args).await?),
+        "PrmPhotoPerson/set" => single(prm_channels::photo_person_set(ctx, &args).await?),
+        "Prm/capture" => single(prm_channels::capture(ctx, &args).await?),
+        "Prm/summarize" => single(prm_channels::summarize(ctx, &args).await?),
         "McpApproval/get" => single(mcp_approval::get(ctx, &args).await?),
         "McpApproval/changes" => single(changes(ctx, &args, "McpApproval", 'q').await?),
         "McpApproval/query" => single(mcp_approval::query(ctx, &args).await?),

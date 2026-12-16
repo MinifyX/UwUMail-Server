@@ -1168,8 +1168,44 @@ impl Assist {
 
     /// [`Assist::prepare`], for mail of the person's other accounts when `foreign`.
     pub(crate) async fn prepare_for(&self, account: &Account, feature: &str, foreign: bool) -> Result<Ticket<'_>> {
-        let store = self.store();
         let (provider, model, policy) = self.resolve_for(account, feature, foreign).await?;
+        self.ticket(account, feature, provider, model, policy).await
+    }
+
+    /// A ticket for PRM's AI (docs/plans/prm-channels.md §9.1), counted as feature `prm`: `choice`
+    /// `local` takes only a provider on the local network, `claude` an Anthropic one, else the
+    /// first. Only providers that may summarize serve PRM.
+    pub(crate) async fn prepare_prm(&self, account: &Account, choice: &str) -> Result<Ticket<'_>> {
+        let policy = self.store().assist_policy().await?;
+        if !policy.features.get("summarize") {
+            return Err(AssistError::Unavailable("summarize is switched off on this server".into()));
+        }
+        let available = self.available(account, &policy).await?;
+        let fits: Vec<&Available> =
+            available.iter().filter(|a| a.usable && a.features.iter().any(|f| f == "summarize")).collect();
+        let found = match choice {
+            "local" => fits.iter().find(|a| is_local(&a.record)),
+            "claude" => fits.iter().find(|a| a.record.kind == "anthropic").or_else(|| fits.first()),
+            _ => None,
+        };
+        let Some(provider) = found.map(|a| (*a).clone()) else {
+            return Err(AssistError::Unavailable(format!("no AI provider for PRM ({choice})")));
+        };
+        let model = provider
+            .model_for("summarize", None)
+            .ok_or_else(|| AssistError::Unavailable("the provider has no model".into()))?;
+        self.ticket(account, "prm", provider, model, policy).await
+    }
+
+    async fn ticket(
+        &self,
+        account: &Account,
+        feature: &str,
+        provider: Available,
+        model: String,
+        policy: AssistPolicy,
+    ) -> Result<Ticket<'_>> {
+        let store = self.store();
         let running = self.begin(account.id)?;
         let record = &provider.record;
         let (requests_per_day, tokens_per_day) =
@@ -1534,6 +1570,24 @@ impl Drop for Charge {
 /// The providers that may serve mail of other accounts.
 fn foreign_only(available: &[Available]) -> Vec<Available> {
     available.iter().filter(|a| a.features.iter().any(|f| f == ASSIST_FOREIGN_MAIL)).cloned().collect()
+}
+
+/// A provider that runs on the server's own network (§9.1 "Lokal"): Ollama, or an address that is
+/// this machine, a private network or a name without a public suffix.
+fn is_local(record: &AssistProviderRecord) -> bool {
+    if record.kind == "ollama" {
+        return true;
+    }
+    let Some(url) = record.base_url.as_deref().and_then(|u| url::Url::parse(u).ok()) else { return false };
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || uwumail_smtp::egress::is_local_network(ip.into()),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback() || uwumail_smtp::egress::is_local_network(ip.into()),
+        Some(url::Host::Domain(name)) => {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            !name.contains('.') || [".local", ".lan", ".internal", ".home.arpa"].iter().any(|s| name.ends_with(s))
+        }
+        None => false,
+    }
 }
 
 fn usable(record: &AssistProviderRecord, info: &KindInfo) -> bool {

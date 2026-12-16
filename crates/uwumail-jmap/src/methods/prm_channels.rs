@@ -452,3 +452,247 @@ pub async fn import_chat(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     answer["names"] = json!(names);
     Ok(answer)
 }
+
+// --- PrmSuggestion ---------------------------------------------------------------------------
+
+pub async fn suggestion_get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let (requested, ids) = requested_ids(ctx, args, "ps")?;
+    let found = ctx.jmap.store.prm_suggestions(ctx.account.id, ids).await?;
+    let state = ctx.state().await?;
+    get_response(ctx, args, state, found, requested)
+}
+
+pub async fn suggestion_query(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let filter = filter_object(args, &["contactId", "kind", "state"])?;
+    let text = |key: &str| match filter.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(MethodError::invalid_arguments(format!("{key} must be a string"))),
+    };
+    let filter =
+        prm2::SuggestionFilter { contact: contact_filter(ctx, &filter)?, kind: text("kind")?, state: text("state")? };
+    let state = ctx.state().await?;
+    let ids = ctx.jmap.store.prm_query_suggestions(ctx.account.id, filter).await?;
+    query_response(ctx, args, state, ids.into_iter().map(|id| format!("ps{id}")).collect(), MAX_QUERY_LIMIT)
+}
+
+/// Resolves creation ids (`#…`) in the string values of an object, one level deep.
+fn resolve_refs(ctx: &Ctx<'_>, object: &mut Map<String, Value>) {
+    for value in object.values_mut() {
+        if let Some(resolved) = value.as_str().and_then(|id| ctx.resolve(id)) {
+            *value = json!(resolved);
+        }
+    }
+}
+
+/// `PrmSuggestion/set`: only updates of `state` (and `accept`); suggestions come from the server.
+pub async fn suggestion_set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    check_set_size(args)?;
+    let old_state = ctx.state().await?;
+    if_in_state(args, &old_state)?;
+    let store = ctx.jmap.store.clone();
+    let account_id = ctx.account.id;
+    let mut response = SetResponse::default();
+    for creation_id in args.get("create").and_then(Value::as_object).into_iter().flatten().map(|(id, _)| id) {
+        let err = SetError::new("forbidden", "suggestions come from the server");
+        response.not_created.insert(creation_id.clone(), err.to_json());
+    }
+    for (wanted, patch) in args.get("update").and_then(Value::as_object).into_iter().flatten() {
+        let result = match (id_of(ctx, "ps", wanted), patch.as_object()) {
+            (None, _) => Err(SetError::not_found()),
+            (Some(_), None) => Err(SetError::new("invalidPatch", "a patch is an object")),
+            (Some(id), Some(patch)) => {
+                let mut patch = patch.clone();
+                if let Some(Value::Object(accept)) = patch.get_mut("accept") {
+                    resolve_refs(ctx, accept);
+                }
+                store.prm_decide_suggestion(account_id, id, patch).await.map_err(set_error)
+            }
+        };
+        match result {
+            Ok(done) => {
+                response.updated.insert(wanted.clone(), done);
+            }
+            Err(err) => {
+                response.not_updated.insert(wanted.clone(), err.to_json());
+            }
+        }
+    }
+    for wanted in args.get("destroy").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        let err = SetError::new("forbidden", "dismiss a suggestion instead");
+        response.not_destroyed.insert(wanted.to_owned(), err.to_json());
+    }
+    let new_state = ctx.state().await?;
+    Ok(response.finish(ctx.account_id(), old_state, new_state))
+}
+
+// --- PrmPhotoSource, PrmPhotoPerson ----------------------------------------------------------
+
+pub async fn photo_source_get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let (requested, ids) = requested_ids(ctx, args, "pp")?;
+    let found = ctx.jmap.store.prm_photo_sources(ctx.account.id, ids).await?;
+    let state = ctx.state().await?;
+    get_response(ctx, args, state, found, requested)
+}
+
+pub async fn photo_source_set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    check_set_size(args)?;
+    let old_state = ctx.state().await?;
+    if_in_state(args, &old_state)?;
+    let store = ctx.jmap.store.clone();
+    let account_id = ctx.account.id;
+    let mut response = SetResponse::default();
+    for (creation_id, object) in args.get("create").and_then(Value::as_object).into_iter().flatten() {
+        let result = match object.as_object() {
+            None => Err(SetError::new("invalidArguments", "a photo source is an object")),
+            Some(object) => store.prm_create_photo_source(account_id, object.clone()).await.map_err(set_error),
+        };
+        match result {
+            Ok(source) => {
+                if let Some(id) = source["id"].as_str() {
+                    ctx.created_ids.insert(creation_id.clone(), id.to_owned());
+                }
+                response.created.insert(creation_id.clone(), source);
+            }
+            Err(err) => {
+                response.not_created.insert(creation_id.clone(), err.to_json());
+            }
+        }
+    }
+    for (wanted, patch) in args.get("update").and_then(Value::as_object).into_iter().flatten() {
+        let result = match (id_of(ctx, "pp", wanted), patch.as_object()) {
+            (None, _) => Err(SetError::not_found()),
+            (Some(_), None) => Err(SetError::new("invalidPatch", "a patch is an object")),
+            (Some(id), Some(patch)) => {
+                store.prm_update_photo_source(account_id, id, patch.clone()).await.map_err(set_error)
+            }
+        };
+        match result {
+            Ok(()) => {
+                response.updated.insert(wanted.clone(), Value::Null);
+            }
+            Err(err) => {
+                response.not_updated.insert(wanted.clone(), err.to_json());
+            }
+        }
+    }
+    for wanted in args.get("destroy").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        let result = match id_of(ctx, "pp", wanted) {
+            None => Err(SetError::not_found()),
+            Some(id) => store.prm_destroy_photo_source(account_id, id).await.map_err(set_error),
+        };
+        match result {
+            Ok(()) => response.destroyed.push(wanted.to_owned()),
+            Err(err) => {
+                response.not_destroyed.insert(wanted.to_owned(), err.to_json());
+            }
+        }
+    }
+    let new_state = ctx.state().await?;
+    Ok(response.finish(ctx.account_id(), old_state, new_state))
+}
+
+/// `PrmPhotoSource/test`: asks the library for its people now; they are kept for mapping.
+pub async fn photo_source_test(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let source = args
+        .get("sourceId")
+        .and_then(Value::as_str)
+        .and_then(|id| id_of(ctx, "pp", id))
+        .ok_or_else(|| MethodError::invalid_arguments("sourceId must be a photo source id"))?;
+    let assist = super::assist::assist(ctx)?;
+    let answer = match assist.prm_photo_test(ctx.account.id, source).await {
+        Ok(info) => json!({ "ok": true, "people": info.people }),
+        Err(uwumail_assist::AssistError::NotFound(_)) => {
+            return Err(MethodError::new("notFound", "no such photo source"));
+        }
+        Err(uwumail_assist::AssistError::Store(err)) => return Err(err.into()),
+        Err(err) => json!({ "ok": false, "error": err.to_string() }),
+    };
+    let mut answer = answer;
+    answer["accountId"] = json!(ctx.account_id());
+    Ok(answer)
+}
+
+pub async fn photo_person_get(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let (requested, ids) = requested_ids(ctx, args, "pf")?;
+    let found = ctx.jmap.store.prm_photo_people(ctx.account.id, ids).await?;
+    let state = ctx.state().await?;
+    get_response(ctx, args, state, found, requested)
+}
+
+pub async fn photo_person_query(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let filter = filter_object(args, &["sourceId", "contactId", "unassigned", "ignored"])?;
+    let filter = prm2::PersonFilter {
+        source: prefixed_filter(ctx, &filter, "sourceId", "pp")?,
+        contact: contact_filter(ctx, &filter)?,
+        unassigned: optional_bool(&filter, "unassigned")?,
+        ignored: optional_bool(&filter, "ignored")?,
+    };
+    let state = ctx.state().await?;
+    let ids = ctx.jmap.store.prm_query_photo_people(ctx.account.id, filter).await?;
+    query_response(ctx, args, state, ids.into_iter().map(|id| format!("pf{id}")).collect(), MAX_QUERY_LIMIT)
+}
+
+pub async fn photo_person_set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    check_set_size(args)?;
+    let old_state = ctx.state().await?;
+    if_in_state(args, &old_state)?;
+    let store = ctx.jmap.store.clone();
+    let account_id = ctx.account.id;
+    let mut response = SetResponse::default();
+    for creation_id in args.get("create").and_then(Value::as_object).into_iter().flatten().map(|(id, _)| id) {
+        let err = SetError::new("forbidden", "people come from the photo library");
+        response.not_created.insert(creation_id.clone(), err.to_json());
+    }
+    for (wanted, patch) in args.get("update").and_then(Value::as_object).into_iter().flatten() {
+        let result = match (id_of(ctx, "pf", wanted), patch.as_object()) {
+            (None, _) => Err(SetError::not_found()),
+            (Some(_), None) => Err(SetError::new("invalidPatch", "a patch is an object")),
+            (Some(id), Some(patch)) => {
+                let mut patch = patch.clone();
+                resolve_refs(ctx, &mut patch);
+                store.prm_update_photo_person(account_id, id, patch).await.map_err(set_error)
+            }
+        };
+        match result {
+            Ok(()) => {
+                response.updated.insert(wanted.clone(), Value::Null);
+            }
+            Err(err) => {
+                response.not_updated.insert(wanted.clone(), err.to_json());
+            }
+        }
+    }
+    for wanted in args.get("destroy").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        let err = SetError::new("forbidden", "people go with their photo source");
+        response.not_destroyed.insert(wanted.to_owned(), err.to_json());
+    }
+    let new_state = ctx.state().await?;
+    Ok(response.finish(ctx.account_id(), old_state, new_state))
+}
+
+// --- Prm/capture, Prm/summarize --------------------------------------------------------------
+
+/// `Prm/capture` (§9.2): a note or a voice note's transcript in, proposed ContactEntry creates out.
+/// Nothing is stored; the client sends the ticked ones with `ContactEntry/set`.
+pub async fn capture(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let text =
+        args.get("text").and_then(Value::as_str).ok_or_else(|| MethodError::invalid_arguments("text is required"))?;
+    let cards = match args.get("contactIds") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(ids)) => ids.iter().map(|id| card_of(ctx, id)).collect::<MethodResult<Vec<_>>>()?,
+        Some(_) => return Err(MethodError::invalid_arguments("contactIds must be a list of card ids")),
+    };
+    let assist = super::assist::assist(ctx)?;
+    let (proposals, effective) =
+        assist.prm_capture(&ctx.account, text, &cards).await.map_err(super::assist::method_error)?;
+    Ok(json!({ "accountId": ctx.account_id(), "proposals": proposals, "providerName": effective.provider_name }))
+}
+
+/// `Prm/summarize`: "Zusammenfassen" in the profile (§9.3), an answer only.
+pub async fn summarize(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let card = card_of(ctx, args.get("contactId").unwrap_or(&Value::Null))?;
+    let assist = super::assist::assist(ctx)?;
+    let (summary, effective) = assist.prm_summarize(&ctx.account, card).await.map_err(super::assist::method_error)?;
+    Ok(json!({ "accountId": ctx.account_id(), "summary": summary, "providerName": effective.provider_name }))
+}

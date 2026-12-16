@@ -6,12 +6,16 @@
 //! The store speaks the JSON shape of the JMAP objects (`k`/`y`/`v` ids included), so the JMAP
 //! layer only pages and wraps.
 
+mod ai;
 mod calendar;
 mod cards;
 mod channels;
 mod entries;
+mod photos;
 pub mod presets;
+mod suggestions;
 
+pub use ai::ChatLine;
 pub(crate) use calendar::{
     apply_setting, calendar_deleted, check_writable_name, follow_language, validate_setting_value,
 };
@@ -24,6 +28,14 @@ pub use channels::{
     import_names, normalize_handle, parse_lines_v1, parse_message, parse_prefixed,
 };
 pub use entries::{KINDS as ENTRY_KINDS, MAX_QUERY_LIMIT as MAX_ENTRY_QUERY_LIMIT};
+pub use photos::{
+    KINDS as PHOTO_KINDS, MAX_SOURCES as MAX_PHOTO_SOURCES, PERSON_TYPE as PHOTO_PERSON_TYPE, PersonFilter,
+    PhotoSourceDue, SOURCE_TYPE as PHOTO_SOURCE_TYPE,
+};
+pub use suggestions::{
+    KINDS as SUGGESTION_KINDS, MAX_OPEN as MAX_OPEN_SUGGESTIONS, Meeting, PaymentIn, SUGGESTION_TYPE, SuggestionFilter,
+    rhythm_of,
+};
 
 use chrono::{DateTime, NaiveDate};
 use chrono_tz::Tz;
@@ -233,6 +245,27 @@ impl Store {
         Ok(())
     }
 
+    /// The PRM 2 rules every sweep (docs/plans/prm-channels.md §9.3, §10): old suggestions
+    /// dropped, then per account with PRM on "Wie war …?" after meetings and the weekly digest.
+    pub async fn prm_rules(&self, now: i64) -> Result<()> {
+        let logged = self
+            .write(move |tx| {
+                let mut log = ChangeLog::new(0);
+                suggestions::sweep(tx, &mut log, now)?;
+                Ok(log.modseq())
+            })
+            .await?;
+        self.notify_log(0, logged);
+        for account_id in self.prm_ai_accounts().await? {
+            self.prm_write(account_id, move |tx, log| {
+                suggestions::after_meetings(tx, log, account_id, now)?;
+                suggestions::digest(tx, log, account_id, now)
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
     /// Once after the update (§6 "Backfill"): the last contact of the cards people already had.
     /// Idempotent, so a restart in the middle runs it again.
     pub async fn prm_backfill(&self) -> Result<()> {
@@ -272,6 +305,180 @@ impl Store {
             .await?;
         self.notify_log(account_id, logged);
         Ok(value)
+    }
+}
+
+/// PRM 2, part 2: suggestions, AI moments and photo libraries.
+impl Store {
+    pub async fn prm_suggestions(&self, account_id: i64, ids: Option<Vec<i64>>) -> Result<Vec<Value>> {
+        self.read(move |conn| suggestions::get(conn, account_id, ids.as_deref())).await
+    }
+
+    pub async fn prm_query_suggestions(&self, account_id: i64, filter: SuggestionFilter) -> Result<Vec<i64>> {
+        self.read(move |conn| suggestions::query(conn, account_id, &filter)).await
+    }
+
+    /// `PrmSuggestion/set` update; answers what accepting created or changed.
+    pub async fn prm_decide_suggestion(
+        &self,
+        account_id: i64,
+        id: i64,
+        patch: serde_json::Map<String, Value>,
+    ) -> Result<Value> {
+        self.prm_write(account_id, move |tx, log| suggestions::decide(tx, log, account_id, id, &patch, crate::now()))
+            .await
+    }
+
+    /// A payment notice from the mail pipeline (§10); `email` is the mail's JMAP id.
+    pub async fn prm_payment_mail(&self, account_id: i64, email: String, payment: PaymentIn) -> Result<Option<i64>> {
+        self.prm_write(account_id, move |tx, log| {
+            suggestions::payment_mail(tx, log, account_id, &email, &payment, crate::now())
+        })
+        .await
+    }
+
+    /// A PRM option of the account, its `balanced` value when not set.
+    pub async fn prm_option(&self, account_id: i64, key: &'static str) -> Result<Value> {
+        self.read(move |conn| suggestions::option(conn, account_id, key)).await
+    }
+
+    /// The accounts with PRM on.
+    pub async fn prm_ai_accounts(&self) -> Result<Vec<i64>> {
+        self.read(suggestions::enabled_accounts).await
+    }
+
+    /// Conversations that went quiet with new text (§9.3): id and card.
+    pub async fn prm_quiet_conversations(&self, account_id: i64, now: i64) -> Result<Vec<(i64, i64)>> {
+        self.read(move |conn| ai::quiet_conversations(conn, account_id, now)).await
+    }
+
+    /// The next chunk of unread text of a conversation.
+    pub async fn prm_new_lines(&self, conversation: i64, max_chars: usize) -> Result<Vec<ChatLine>> {
+        self.read(move |conn| ai::new_lines(conn, conversation, max_chars)).await
+    }
+
+    pub async fn prm_recent_lines(&self, account_id: i64, card: i64, max: usize) -> Result<Vec<ChatLine>> {
+        self.read(move |conn| ai::recent_lines(conn, account_id, card, max)).await
+    }
+
+    /// The AI read a conversation up to message `up_to`; its proposals for `card` with it.
+    pub async fn prm_conversation_read(
+        &self,
+        account_id: i64,
+        conversation: i64,
+        up_to: i64,
+        card: i64,
+        items: Vec<Value>,
+    ) -> Result<usize> {
+        self.prm_write(account_id, move |tx, log| {
+            ai::mark_read(tx, conversation, up_to)?;
+            ai::add_ai_suggestions(tx, log, account_id, card, &items, crate::now())
+        })
+        .await
+    }
+
+    pub async fn prm_card_context(&self, account_id: i64, card: i64) -> Result<Value> {
+        self.read(move |conn| {
+            if !visible_card(conn, account_id, card)? {
+                return Err(StoreError::NotFound(card_id(card)));
+            }
+            ai::card_context(conn, account_id, card)
+        })
+        .await
+    }
+
+    pub async fn prm_ai_tokens_today(&self, account_id: i64) -> Result<i64> {
+        self.read(move |conn| ai::tokens_today(conn, account_id)).await
+    }
+
+    pub async fn prm_cheat_sheets_due(&self, account_id: i64, now: i64) -> Result<Vec<Meeting>> {
+        self.read(move |conn| suggestions::cheat_sheets_due(conn, account_id, now)).await
+    }
+
+    pub async fn prm_add_cheat_sheet(&self, account_id: i64, meeting: Meeting, text: String) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| {
+            ai::add_cheat_sheet(tx, log, account_id, &meeting, &text, crate::now())
+        })
+        .await
+    }
+
+    pub async fn prm_photo_sources(&self, account_id: i64, ids: Option<Vec<i64>>) -> Result<Vec<Value>> {
+        self.read(move |conn| photos::sources(conn, account_id, ids.as_deref())).await
+    }
+
+    pub async fn prm_create_photo_source(
+        &self,
+        account_id: i64,
+        object: serde_json::Map<String, Value>,
+    ) -> Result<Value> {
+        self.prm_write(account_id, move |tx, log| photos::create_source(tx, log, account_id, &object)).await
+    }
+
+    pub async fn prm_update_photo_source(
+        &self,
+        account_id: i64,
+        id: i64,
+        patch: serde_json::Map<String, Value>,
+    ) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| photos::update_source(tx, log, account_id, id, &patch)).await
+    }
+
+    pub async fn prm_destroy_photo_source(&self, account_id: i64, id: i64) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| photos::destroy_source(tx, log, account_id, id)).await
+    }
+
+    pub async fn prm_photo_people(&self, account_id: i64, ids: Option<Vec<i64>>) -> Result<Vec<Value>> {
+        self.read(move |conn| photos::people(conn, account_id, ids.as_deref())).await
+    }
+
+    pub async fn prm_query_photo_people(&self, account_id: i64, filter: PersonFilter) -> Result<Vec<i64>> {
+        self.read(move |conn| photos::query_people(conn, account_id, &filter)).await
+    }
+
+    pub async fn prm_update_photo_person(
+        &self,
+        account_id: i64,
+        id: i64,
+        patch: serde_json::Map<String, Value>,
+    ) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| photos::update_person(tx, log, account_id, id, &patch)).await
+    }
+
+    /// Sources the daily job asks now; with `only` = (source, account) just that one.
+    pub async fn prm_photo_due(&self, now: i64, only: Option<(i64, i64)>) -> Result<Vec<PhotoSourceDue>> {
+        self.read(move |conn| photos::due(conn, now, only)).await
+    }
+
+    /// The people a source lists, as (reference, name).
+    pub async fn prm_photo_people_seen(
+        &self,
+        account_id: i64,
+        source: i64,
+        people: Vec<(String, String)>,
+    ) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| photos::people_seen(tx, log, account_id, source, &people)).await
+    }
+
+    /// Mapped people of a source: (id, reference, card, newest day counted).
+    pub async fn prm_photo_mapped(&self, source: i64) -> Result<Vec<(i64, String, i64, Option<NaiveDate>)>> {
+        self.read(move |conn| photos::mapped(conn, source)).await
+    }
+
+    pub async fn prm_photo_person_days(
+        &self,
+        account_id: i64,
+        source: i64,
+        person: i64,
+        days: Vec<NaiveDate>,
+    ) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| photos::person_days(tx, log, account_id, source, person, &days)).await
+    }
+
+    pub async fn prm_photo_status(&self, account_id: i64, source: i64, error: Option<String>) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| {
+            photos::status(tx, log, account_id, source, error.as_deref(), crate::now())
+        })
+        .await
     }
 }
 

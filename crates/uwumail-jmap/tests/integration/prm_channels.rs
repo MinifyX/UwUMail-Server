@@ -297,3 +297,86 @@ async fn presets_are_worked_out_and_applied() {
     let bad = server.settings(json!({ "values/prm.ai.notes": "somewhere" })).await;
     assert!(bad["notUpdated"].is_object(), "{bad}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn payments_become_suggestions_to_accept() {
+    let server = server().await;
+    let mini = server.store.account(MINI).await.unwrap().unwrap().id;
+    let nyu = server.card("Nyu Example", "+49 170 1234567").await;
+    let debt = json!({ "kind": "debt", "contactIds": [&nyu], "title": "Pizza", "direction": "iOwe",
+        "amount": { "amount": "40.00", "currency": "EUR" } });
+    let set = server.call("ContactEntry/set", json!({ "create": { "d": debt } })).await;
+    let debt_id = set["created"]["d"]["id"].as_str().unwrap_or_else(|| panic!("{set}")).to_owned();
+    let paid = |amount: &str| uwumail_store::prm2::PaymentIn {
+        out: true,
+        amount: amount.into(),
+        currency: "EUR".into(),
+        counterparty_name: Some("Nyu Example".into()),
+        counterparty_email: None,
+        note: Some("Pizza".into()),
+    };
+    // PRM off: nothing is proposed.
+    assert_eq!(server.store.prm_payment_mail(mini, "e1".into(), paid("10.00")).await.unwrap(), None);
+    server.settings(json!({ "values/prm.enabled": true })).await;
+    assert!(server.store.prm_payment_mail(mini, "e2".into(), paid("10.00")).await.unwrap().is_some());
+    assert_eq!(server.store.prm_payment_mail(mini, "e2".into(), paid("10.00")).await.unwrap(), None, "made once");
+
+    let open = server.call("PrmSuggestion/query", json!({ "filter": { "contactId": &nyu } })).await;
+    let id = open["ids"][0].as_str().unwrap_or_else(|| panic!("{open}")).to_owned();
+    let got = server.call("PrmSuggestion/get", json!({ "ids": [&id] })).await;
+    let payment = &got["list"][0];
+    assert_eq!(payment["kind"], "payment", "{got}");
+    assert_eq!(payment["payload"]["debtIds"], json!([&debt_id]));
+    assert_eq!(payment["payload"]["emailId"], "e2");
+
+    // A partial payment: the debt drops to 30, the 10 paid stay as a settled entry.
+    let accept = json!({ "state": "accepted", "accept": { "action": "subtract", "debtId": &debt_id } });
+    let done = server.call("PrmSuggestion/set", json!({ "update": { &id: accept } })).await;
+    let created = done["updated"][&id]["createdEntryIds"].as_array().unwrap_or_else(|| panic!("{done}")).clone();
+    let entries = server.call("ContactEntry/get", json!({ "ids": [&debt_id, &created[0]] })).await;
+    assert_eq!(entries["list"][0]["amount"]["amount"], "30.00", "{entries}");
+    assert_eq!(
+        (&entries["list"][1]["settled"], &entries["list"][1]["amount"]["amount"]),
+        (&json!(true), &json!("10.00"))
+    );
+    let again = server.call("PrmSuggestion/set", json!({ "update": { &id: { "state": "dismissed" } } })).await;
+    assert_eq!(again["notUpdated"][&id]["type"], "forbidden", "decided once: {again}");
+
+    // Money received without a debt: dismissed for good.
+    let mut received = paid("5.00");
+    received.out = false;
+    let second = server.store.prm_payment_mail(mini, "e3".into(), received).await.unwrap().unwrap();
+    let second = format!("ps{second}");
+    let never = server.call("PrmSuggestion/set", json!({ "update": { &second: { "state": "never" } } })).await;
+    assert!(never["updated"].get(&second).is_some(), "{never}");
+    let open = server.call("PrmSuggestion/query", json!({})).await;
+    assert_eq!(open["ids"], json!([]));
+    let made = server.call("PrmSuggestion/set", json!({ "create": { "x": { "kind": "rhythm" } } })).await;
+    assert_eq!(made["notCreated"]["x"]["type"], "forbidden");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn photo_sources_keep_their_secret() {
+    let server = server().await;
+    let create = json!({ "create": {
+        "a": { "kind": "immich", "baseUrl": "https://photos.example.com/", "secret": "key-1234" },
+        "b": { "kind": "synology", "baseUrl": "https://nas.example.com", "secret": "pw" },
+        "c": { "kind": "elsewhere", "baseUrl": "https://photos.example.com", "secret": "k" },
+        "d": { "kind": "photoprism", "baseUrl": "https://user:pw@photos.example.com", "secret": "k" },
+    } });
+    let set = server.call("PrmPhotoSource/set", create).await;
+    let id = set["created"]["a"]["id"].as_str().unwrap_or_else(|| panic!("{set}")).to_owned();
+    assert_eq!(set["notCreated"]["b"]["properties"], json!(["username"]), "{set}");
+    assert_eq!(set["notCreated"]["c"]["properties"], json!(["kind"]));
+    assert_eq!(set["notCreated"]["d"]["properties"], json!(["baseUrl"]));
+    let got = server.call("PrmPhotoSource/get", json!({ "ids": [&id] })).await;
+    let source = &got["list"][0];
+    assert_eq!(source["baseUrl"], "https://photos.example.com", "{got}");
+    assert!(source.get("secret").is_none(), "write-only");
+    let channel = source["channelId"].as_str().unwrap().to_owned();
+    let channels = server.call("PrmChannel/get", json!({ "ids": [&channel] })).await;
+    assert_eq!(channels["list"][0]["kind"], format!("photos:{}", &id[2..]), "{channels}");
+    let destroyed = server.call("PrmPhotoSource/set", json!({ "destroy": [&id] })).await;
+    assert_eq!(destroyed["destroyed"], json!([&id]), "{destroyed}");
+    assert_eq!(server.call("PrmChannel/get", json!({ "ids": [&channel] })).await["notFound"], json!([&channel]));
+}

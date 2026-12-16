@@ -64,6 +64,12 @@ pub fn validate(key: &str, v: &Value) -> Option<Result<(), String>> {
     Some(if ok { Ok(()) } else { Err(format!("{key} has a value it does not take")) })
 }
 
+/// The value of a preset-managed key nobody set: its `balanced` value.
+pub fn default_value(key: &str) -> Option<Value> {
+    let (_, choice, presets) = AREAS.iter().flat_map(|(_, rows)| rows.iter()).find(|(name, _, _)| *name == key)?;
+    Some(value(*choice, presets[1]))
+}
+
 fn area_preset(rows: &[Row], values: &Map<String, Value>) -> &'static str {
     AREA_PRESETS
         .iter()

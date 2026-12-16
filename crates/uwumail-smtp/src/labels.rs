@@ -285,6 +285,53 @@ pub(crate) async fn receipt(
     }
 }
 
+/// Notes a payment between people (PRM 2, docs/plans/prm-channels.md §10) as a suggestion, with
+/// the same time budget as the receipts and never in the way of the mail. Only from a payment
+/// service's own domain with its DKIM signature (`signed_from`), never mail the filter doubted.
+pub(crate) async fn payment(
+    ctx: &Context,
+    account_id: i64,
+    email_ids: &[i64],
+    message: &[u8],
+    parsed: &Parsed,
+    signed_from: Option<&str>,
+    doubted: bool,
+) {
+    let Some(&email_id) = email_ids.first() else { return };
+    let Some(domain) = signed_from.and_then(|from| from.rsplit_once('@')).map(|(_, domain)| domain.to_owned()) else {
+        return;
+    };
+    if doubted || uwumail_labels::Provider::of_host(&domain) != Some(uwumail_labels::Provider::PayPal) {
+        return;
+    }
+    let work = async {
+        if !ctx.store.prm_enabled(account_id).await? {
+            return Ok::<_, uwumail_store::StoreError>(());
+        }
+        let parsed = parsed.get(message).await?;
+        let found = tokio::task::spawn_blocking(move || uwumail_labels::payment(&parsed.0))
+            .await
+            .map_err(|err| uwumail_store::StoreError::Internal(err.to_string()))?;
+        if let Some(facts) = found {
+            let payment = uwumail_store::prm2::PaymentIn {
+                out: facts.out,
+                amount: facts.amount,
+                currency: facts.currency,
+                counterparty_name: facts.counterparty_name,
+                counterparty_email: facts.counterparty_email,
+                note: facts.note,
+            };
+            ctx.store.prm_payment_mail(account_id, format!("e{email_id}"), payment).await?;
+        }
+        Ok(())
+    };
+    match tokio::time::timeout(TIMEOUT, work).await {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => tracing::warn!(account = account_id, %err, "noting a payment failed"),
+        Err(_) => tracing::info!(account = account_id, "noting a payment took too long"),
+    }
+}
+
 /// Logs the labels put on the stored copies. A failure is only logged.
 pub(crate) async fn log(ctx: &Context, account_id: i64, email_ids: &[i64], labeled: &Labeled) {
     if labeled.decisions.is_empty() || email_ids.is_empty() {

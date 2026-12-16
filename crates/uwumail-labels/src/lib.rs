@@ -16,6 +16,7 @@ mod detect;
 mod facts;
 mod mail;
 mod overlap;
+mod payment;
 mod receipt;
 mod rules;
 mod shipment;
@@ -39,6 +40,7 @@ pub use mail::{
     Mail, links_in,
 };
 pub use overlap::{Overlap, OverlapLabel, overlaps};
+pub use payment::{PaymentFacts, payment};
 pub use receipt::{Provider, ReceiptFacts, ReceiptKind, receipt};
 pub use rules::{Condition, Field, MAX_CONDITIONS, MAX_VALUE_CHARS, Match, Rules};
 pub use shipment::{

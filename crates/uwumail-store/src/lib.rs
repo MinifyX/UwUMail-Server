@@ -235,6 +235,10 @@ pub mod prm2 {
         MAX_MESSAGES_PER_CALL, MAX_MESSAGES_PER_DAY, MESSAGE_TYPE, MessageFilter, MessageIn, ParsedLine,
         import_messages, import_names, normalize_handle, parse_lines_v1, parse_message, parse_prefixed,
     };
+    pub use crate::prm::{
+        ChatLine, MAX_OPEN_SUGGESTIONS, MAX_PHOTO_SOURCES, Meeting, PHOTO_KINDS, PHOTO_PERSON_TYPE, PHOTO_SOURCE_TYPE,
+        PaymentIn, PersonFilter, PhotoSourceDue, SUGGESTION_KINDS, SUGGESTION_TYPE, SuggestionFilter, rhythm_of,
+    };
 }
 pub use profile_pictures::{
     AddressPicture, GroupPicture, MAX_RECEIVED_FACES, NewPicture, PUBLIC_PICTURES_SETTING, PictureMeta, PictureOwner,
