@@ -233,7 +233,11 @@ pub(crate) fn unauthorized(inner: &Inner, error: Option<&str>) -> Response {
 
 /// Checks `Origin` (DNS rebinding) and the Bearer token. `Err` is the answer to give.
 #[allow(clippy::result_large_err)]
-pub(crate) async fn authorize(inner: &Inner, headers: &HeaderMap) -> Result<Authorized, Response> {
+pub(crate) async fn authorize(
+    inner: &Inner,
+    headers: &HeaderMap,
+    client: uwumail_jmap::ClientInfo,
+) -> Result<Authorized, Response> {
     let policy = inner.store.mcp_policy().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE.into_response())?;
     if !policy.enabled {
         return Err(StatusCode::NOT_FOUND.into_response());
@@ -259,6 +263,10 @@ pub(crate) async fn authorize(inner: &Inner, headers: &HeaderMap) -> Result<Auth
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE.into_response())?;
     let Some((connection, account)) = found else { return Err(unauthorized(inner, Some("invalid_token"))) };
+    // A network that logged in to the honeypot gets nothing of a real account (docs/honeypot.md).
+    if inner.store.is_honeypot_blocked(&client.ip.to_string()) {
+        return Err(unauthorized(inner, Some("invalid_token")));
+    }
     if !inner.store.mcp_allowed(&account).await.unwrap_or(false) {
         return Err((
             StatusCode::FORBIDDEN,

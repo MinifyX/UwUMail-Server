@@ -2482,6 +2482,8 @@ export interface HoneypotTrap {
   language: string;
   /** Unix time. */
   createdAt: number;
+  /** A real address has this name now: the trap does nothing. */
+  hidden: boolean;
 }
 
 /** One line of the honeypot log; every string is cleaned and cut by the server. */

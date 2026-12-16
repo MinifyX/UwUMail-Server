@@ -555,6 +555,11 @@ async fn collect_garbage(store: Store, smtp: uwumail_smtp::Smtp, mut shutdown: w
         if let Err(err) = store.prune_trap_blocks().await {
             tracing::warn!(%err, "cleaning up the spam trap block list failed");
         }
+        match store.prune_honeypot().await {
+            Ok(0) => {}
+            Ok(removed) => tracing::info!(removed, "forgot old honeypot log entries and blocks"),
+            Err(err) => tracing::warn!(%err, "cleaning up the honeypot failed"),
+        }
         match store.hide_tracking_backlog().await {
             Ok(0) => {}
             Ok(moved) => tracing::info!(moved, "moved earlier tracking mail out of the Inbox"),

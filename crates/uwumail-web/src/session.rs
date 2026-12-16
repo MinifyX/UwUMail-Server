@@ -55,10 +55,15 @@ impl FromRequestParts<Web> for Session {
         let client = client(parts);
         let token = token(&parts.headers, client.https).ok_or(ApiError::NotLoggedIn)?;
         // Rejected rather than deleted: lifting the block gives the person their sessions back.
-        if web.store().is_honeypot_blocked(&client.ip.to_string()) {
+        let blocked = web.store().is_honeypot_blocked(&client.ip.to_string());
+        if blocked && !admin_way_out(parts) {
             return Err(ApiError::NotLoggedIn);
         }
         let session = web.store().web_session(&token, SESSION_LIFETIME_SECS).await?.ok_or(ApiError::NotLoggedIn)?;
+        // An admin session keeps the way to lift the block, so an admin behind it is not locked out.
+        if blocked && session.account.role != Role::Admin {
+            return Err(ApiError::NotLoggedIn);
+        }
         if !matches!(parts.method, Method::GET | Method::HEAD) {
             let sent = parts.headers.get(CSRF_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
             if !same(sent, &session.csrf_token) {
@@ -73,6 +78,13 @@ impl FromRequestParts<Web> for Session {
             created_at: session.created_at,
         })
     }
+}
+
+/// What an admin session from a network the honeypot blocked may still reach: the session itself
+/// (so the portal opens), the honeypot and the network blocks.
+fn admin_way_out(parts: &Parts) -> bool {
+    let path = parts.uri.path();
+    path == "/api/session" || path.starts_with("/api/admin/honeypot") || path.starts_with("/api/admin/blocks")
 }
 
 /// A logged-in admin.

@@ -227,6 +227,14 @@ where
         }
     }
 
+    /// The largest APPEND a logged-in session takes; a decoy's fake mailbox holds no more anyway.
+    fn max_append(&self) -> usize {
+        match self.decoy {
+            Some(_) => self.imap.max_append.min(uwumail_store::HONEYPOT_QUOTA_BYTES as usize),
+            None => self.imap.max_append,
+        }
+    }
+
     /// How long the next command (or answer to a challenge) may take to arrive. Before logging
     /// in, also no longer than what is left of [`PRE_LOGIN_LIMIT`].
     fn read_limit(&self) -> Duration {
@@ -331,7 +339,7 @@ where
             // a user name and a password.
             let (limit, in_all) = match self.account {
                 None => (MAX_LITERAL_BEFORE_LOGIN, MAX_COMMAND_BEFORE_LOGIN),
-                Some(_) if is_append => (self.imap.max_append, self.imap.max_append + MAX_COMMAND),
+                Some(_) if is_append => (self.max_append(), self.max_append() + MAX_COMMAND),
                 Some(_) => (MAX_COMMAND, 2 * MAX_COMMAND),
             };
             if size > limit || command.len() + size > in_all {
@@ -424,7 +432,7 @@ where
         let result = match body {
             CommandBody::Capability => {
                 let capabilities = match self.account {
-                    Some(_) => capabilities_after_login(self.imap.max_append),
+                    Some(_) => capabilities_after_login(self.max_append()),
                     None => CAPABILITIES_BEFORE_LOGIN.to_owned(),
                 };
                 self.send(format!("* CAPABILITY {capabilities}\r\n").as_bytes()).await?;
@@ -574,6 +582,11 @@ where
     /// or the account disabled, trashed or deleted has to end it, not only the next login.
     async fn login_holds(&mut self) -> bool {
         let Some(login) = &self.login else { return true };
+        // A network that logged in to the honeypot since loses its open connections too.
+        if self.store.is_honeypot_blocked(&self.peer.to_string()) {
+            tracing::info!(account = login.account_id, peer = %self.peer, "network blocked by the honeypot, closing");
+            return false;
+        }
         match self.store.live_login(login, Some("imap")).await {
             Ok(Some(account)) => {
                 self.account = Some(account);
@@ -695,7 +708,7 @@ where
                 self.changes = Some(self.store.subscribe_changes());
                 self.login = Some(LiveLogin::new(&account, credential));
                 self.account = Some(account);
-                let capabilities = capabilities_after_login(self.imap.max_append);
+                let capabilities = capabilities_after_login(self.max_append());
                 self.send(format!("{tag} OK [CAPABILITY {capabilities}] Logged in, hi\r\n").as_bytes()).await?;
                 Ok(Flow::Continue)
             }
@@ -708,14 +721,14 @@ where
                 self.decoy = Some(session);
                 self.changes = Some(self.store.subscribe_changes());
                 self.account = Some(account);
-                let capabilities = capabilities_after_login(self.imap.max_append);
+                let capabilities = capabilities_after_login(self.max_append());
                 self.send(format!("{tag} OK [CAPABILITY {capabilities}] Logged in, hi\r\n").as_bytes()).await?;
                 Ok(Flow::Continue)
             }
             Ok(MailAuth::Denied(reason)) => {
                 match reason {
                     // A phone still using the right account password should not lock out its network.
-                    MailAuthDenied::AppPasswordRequired => {}
+                    MailAuthDenied::AppPasswordRequired | MailAuthDenied::HoneypotBlocked => {}
                     MailAuthDenied::UnknownLogin => self.store.unknown_login(self.peer.ip(), username, "imap").await,
                     // A token names its login itself; the name beside it is only believed for a
                     // real account (security audit 2026-11 N-09).

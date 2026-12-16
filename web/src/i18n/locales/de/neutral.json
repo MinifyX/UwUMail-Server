@@ -1720,12 +1720,14 @@
       "add": "Hinzufügen",
       "remove": "{{login}} entfernen",
       "removeConfirm": "{{login}} entfernen? Das falsche Postfach und das Protokoll bleiben erhalten.",
+      "hidden": "Ausgeblendet: Eine echte Adresse hat diesen Namen, die Falle tut nichts.",
       "decoys": {
         "title": "Lockkonten",
         "intro": "Adressen, die es hier nicht gibt. Jedes Passwort öffnet ein falsches Postfach; nichts darin gehört zu einem echten Konto.",
         "hint": "Eine Adresse, die hier nicht vergeben ist, z. B. admin@example.com.",
         "empty": "Noch keine Lockkonten.",
-        "suggestions": "Oft probierte Adressen, die hier frei sind:"
+        "suggestions": "Oft probierte Adressen, die hier frei sind:",
+        "blockNote": "Eine Anmeldung an einem Lockkonto sperrt die ganze öffentliche Adresse, von der sie kam, 30 Tage lang für echte Konten, also auch ein Büro oder einen Haushalt dahinter. Nimm Namen, die hier niemand aus Versehen eintippt."
       },
       "baits": {
         "title": "Köder-Zugangsdaten",

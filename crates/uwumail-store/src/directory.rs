@@ -738,6 +738,7 @@ impl Store {
                 "INSERT INTO addresses (local_part, domain_id, account_id, kind, created_at) VALUES (?1, ?2, ?3, 'primary', ?4)",
                 params![local, domain_id, id, created_at],
             )?;
+            crate::honeypot::forget_trap(tx, &login)?;
             // A service that only sends has no mailbox, so it gets no folders either.
             if protocols.has_mailbox() {
                 mail::create_default_mailboxes(tx, id)?;
@@ -982,6 +983,7 @@ impl Store {
             // shared mailbox answer from its new address too.
             let mut granted = crate::identity_grants::Granted::default();
             let address = format!("{local}@{domain}");
+            crate::honeypot::forget_trap(tx, &address)?;
             crate::identity_grants::grant_identity(tx, account_id, &address, "", &mut granted)?;
             crate::shared_mailboxes::address_changed(tx, account_id, &address, true, &mut granted)?;
             Ok(granted)

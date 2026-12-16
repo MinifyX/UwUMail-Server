@@ -175,8 +175,9 @@ pub use greylist_hold::{GreylistHold, GreylistHoldMessage, MAX_HELD_SIZE, NewGre
 pub use groups::{GROUP_MAX_MEMBERS, Group, GroupDelivery, GroupMember, GroupUpdate, NewGroup, WhoMaySend};
 pub use held::{HeldSubmission, NewHeldSubmission};
 pub use honeypot::{
-    Decoy, HONEYPOT_BLOCK_SECS, HONEYPOT_LANGUAGES, HoneypotAlert, HoneypotBlock, HoneypotEvent, HoneypotSession,
-    HoneypotTrap, HoneypotWebLogin, TRAP_BLOCK_SECS, TRAP_KINDS, TrapBlock, TrapCatches, TrapKey,
+    Decoy, HONEYPOT_BLOCK_SECS, HONEYPOT_LANGUAGES, HONEYPOT_QUOTA_BYTES, HONEYPOT_RETENTION_SECS, HoneypotAlert,
+    HoneypotBlock, HoneypotEvent, HoneypotSession, HoneypotTrap, HoneypotWebLogin, TRAP_BLOCK_SECS, TRAP_KINDS,
+    TrapBlock, TrapCatches, TrapKey,
 };
 pub use imap::{DELETED_KEYWORD, FlagChange, ImapEmail, ImapMailbox, ImapMessage, ImapMessages, ImapStatus};
 pub use import::ImportProgress;

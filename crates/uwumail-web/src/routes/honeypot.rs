@@ -37,13 +37,34 @@ pub async fn overview(
     Ok(Json(json!({
         "decoys": store.honeypot_decoys().await?,
         "baits": store.honeypot_baits().await?,
-        "suggestions": store.honeypot_suggestions().await?,
+        "suggestions": store
+            .honeypot_suggestions()
+            .await?
+            .into_iter()
+            .filter(|login| !directory_may_own(&web, login))
+            .collect::<Vec<_>>(),
         "events": store.honeypot_events(nonempty(filter.ip), nonempty(filter.login), EVENTS_SHOWN).await?,
         "blocks": store.honeypot_blocks().await?,
         "trapCatches": store.trap_catches().await?,
         "trapBlocks": store.trap_blocks(crate::health::unix_now()).await?,
         "languages": uwumail_store::HONEYPOT_LANGUAGES,
     })))
+}
+
+/// Whether `login` may be a person of the directory who has not logged in yet: their first login
+/// makes the account, so a trap there would catch them instead (docs/honeypot.md).
+fn directory_may_own(web: &Web, login: &str) -> bool {
+    let config = web.external_login().config();
+    config.ldap.enabled
+        && config.ldap.auto_create
+        && crate::external::domain_allowed(&config.ldap.allowed_domains, login)
+}
+
+fn refuse_directory_login(web: &Web, login: &str) -> ApiResult<()> {
+    if directory_may_own(web, login.trim()) {
+        return Err(ApiError::Conflict("the directory makes accounts for this domain at the first login".into()));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -57,6 +78,7 @@ pub async fn add_decoy(
     Admin(session): Admin,
     Json(request): Json<TrapRequest>,
 ) -> ApiResult<Json<Value>> {
+    refuse_directory_login(&web, &request.login)?;
     let trap = web.store().add_honeypot_decoy(&request.login, &request.language).await?;
     audit(&web, &session, "honeypot.addDecoy", &trap.login, json!({})).await;
     Ok(Json(json!(trap)))
@@ -68,6 +90,7 @@ pub async fn add_bait(
     Admin(session): Admin,
     Json(request): Json<TrapRequest>,
 ) -> ApiResult<Json<Value>> {
+    refuse_directory_login(&web, &request.login)?;
     let (trap, password) = web.store().add_honeypot_bait(&request.login, &request.language).await?;
     audit(&web, &session, "honeypot.addBait", &trap.login, json!({})).await;
     Ok(Json(json!({ "trap": trap, "password": password })))

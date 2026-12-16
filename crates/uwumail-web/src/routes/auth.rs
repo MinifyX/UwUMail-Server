@@ -106,6 +106,13 @@ pub async fn login(
     };
     // A decoy or bait login opens the fake mailbox in the webmail (docs/honeypot.md). Its session
     // exists only in the fake store, so the cookie opens nothing real; not an unknown login either.
+    // Someone the directory knows, without an account here yet (docs/login-oidc-ldap.md): asked
+    // before the honeypot, so a real person's first login never lands in a decoy.
+    if let Some(account) = super::external_login::ldap_account(&web, request.login.trim(), &request.password).await?
+        && account.can_use_portal()
+    {
+        return begin_login(&web, account, client, &headers).await;
+    }
     let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
     match web
         .store()
@@ -124,11 +131,7 @@ pub async fn login(
         Err(uwumail_store::StoreError::Invalid(_)) => {}
         Err(err) => return Err(err.into()),
     }
-    let found = match web.store().authenticate(request.login.trim(), &request.password).await.or_else(unreadable)? {
-        Some(account) => Some(account),
-        // Someone the directory knows, without an account here yet (docs/login-oidc-ldap.md).
-        None => super::external_login::ldap_account(&web, request.login.trim(), &request.password).await?,
-    };
+    let found = web.store().authenticate(request.login.trim(), &request.password).await.or_else(unreadable)?;
     let Some(account) = found.filter(Account::can_use_portal) else {
         // A wrong password counts against the account; a login nobody here could have meant
         // keeps its network out at once, like on the mail ports.

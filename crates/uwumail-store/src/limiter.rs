@@ -306,7 +306,7 @@ pub(crate) fn key(ip: IpAddr) -> IpAddr {
 /// The /48 a new IPv6 network is counted under while `failures` is full of fresh entries, so a
 /// spray from many /64s is still limited. It keys like the /64 that ends in `:0`, which then
 /// shares its count.
-fn wide_key(ip: IpAddr) -> Option<IpAddr> {
+pub(crate) fn wide_key(ip: IpAddr) -> Option<IpAddr> {
     match key(ip) {
         IpAddr::V6(v6) => {
             let mut segments = v6.segments();

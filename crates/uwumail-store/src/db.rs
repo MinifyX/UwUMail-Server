@@ -122,8 +122,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0113_receipts.sql"),
     include_str!("migrations/0114_tracking_mail_inbox.sql"),
     include_str!("migrations/0115_uwudocs.sql"),
-    include_str!("migrations/0116_prm_channels.sql"),
-    include_str!("migrations/0117_prm_suggestions.sql"),
+    include_str!("migrations/0116_trap_sources.sql"),
+    include_str!("migrations/0117_prm_channels.sql"),
+    include_str!("migrations/0118_prm_suggestions.sql"),
 ];
 const MAX_IDLE_READERS: usize = 8;
 

@@ -252,6 +252,9 @@ pub enum MailAuthDenied {
     WrongScope,
     /// The account itself may not use this protocol, whatever password was typed.
     ProtocolOff,
+    /// The login was right, but its network logged in to the honeypot: answered as a wrong
+    /// password, yet not counted as one, so the account is not slowed down everywhere else.
+    HoneypotBlocked,
 }
 
 impl std::fmt::Display for MailAuthDenied {
@@ -261,6 +264,7 @@ impl std::fmt::Display for MailAuthDenied {
             // reaches the other side, and a difference here would say which names exist.
             MailAuthDenied::Invalid => "wrong login or password",
             MailAuthDenied::UnknownLogin => "wrong login or password",
+            MailAuthDenied::HoneypotBlocked => "wrong login or password",
             MailAuthDenied::AppPasswordRequired => "main password used, but an app password is required",
             MailAuthDenied::Expired => "the app password has expired",
             MailAuthDenied::WrongScope => "the app password is not allowed for this",
@@ -781,7 +785,7 @@ impl Store {
     /// Turns a real account's login from a network the honeypot blocked into a wrong password.
     pub(crate) fn honeypot_gate(&self, auth: MailAuth, ip: &str) -> MailAuth {
         match auth {
-            MailAuth::Ok { .. } if self.is_honeypot_blocked(ip) => MailAuth::Denied(MailAuthDenied::Invalid),
+            MailAuth::Ok { .. } if self.is_honeypot_blocked(ip) => MailAuth::Denied(MailAuthDenied::HoneypotBlocked),
             auth => auth,
         }
     }

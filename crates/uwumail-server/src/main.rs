@@ -143,6 +143,16 @@ async fn run(
         Command::Spam(command) => commands::spam(&store, command).await,
         Command::Settings(command) => commands::settings(config_path.as_deref(), &store, command).await,
         Command::Backup(command) => commands::backup(&config, &store, command).await,
+        Command::Honeypot(crate::cli::HoneypotCommand::Unblock { network }) => {
+            if store.unblock_honeypot(&network).await? {
+                println!(
+                    "Unblocked {network}. A running server lets it in within an hour, or at once after a restart."
+                );
+            } else {
+                println!("{network} was not blocked by the honeypot.");
+            }
+            Ok(())
+        }
         Command::Serve | Command::CheckConfig | Command::Health => unreachable!("handled above"),
     }
 }

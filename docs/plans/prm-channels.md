@@ -11,7 +11,7 @@ an implementation has to deviate, change this file in the same commit.
 Client docs: [jmap-prm-channels.md](../jmap-prm-channels.md), [bridge-api.md](../bridge-api.md).
 Where the build differs from the text below, this list wins:
 
-- Migration `0116_prm_channels.sql`. `prm_signals` keeps a `count` per card, day, channel and
+- Migration `0117_prm_channels.sql` (first written as 0116; renumbered after 0116_trap_sources). `prm_signals` keeps a `count` per card, day, channel and
   direction instead of `source_ref`; `prm_channels` has `bridge_detail` and `day`/`day_count`
   (daily limit) and no `ai_source` yet (§9 comes with the AI part).
 - Built-in `mail` and `calendar` write **no** signal rows: they stay PRM 1 sources of the last
@@ -36,7 +36,7 @@ Where the build differs from the text below, this list wins:
 
 ## Built so far (server part 2, 16.12.2026)
 
-Migration `0117_prm_suggestions.sql` (photo sources and people, suggestions, `ai_seen` per
+Migration `0118_prm_suggestions.sql` (photo sources and people, suggestions, `ai_seen` per
 conversation). Where the build differs from §8–§11, this list wins:
 
 - Suggestion kinds: `payment`, `rhythm`, `fact`, `lifeEvent`, `task`, `gift`, `askAbout`, plus
@@ -127,7 +127,7 @@ Built-in channels exist once per account and cannot be deleted: `mail` and `cale
 their PRM 1 logic and only add signals; `call` is fed by the Android app (call log) and by the
 iOS "just talked" action; `manual` is the "Hab mich gemeldet" tap.
 
-## 3. Data (migrations 0116–0119, numbers checked at implementation time)
+## 3. Data (migrations 0117–0118, numbers checked at implementation time)
 
 | Table | Columns (main) | Notes |
 |---|---|---|

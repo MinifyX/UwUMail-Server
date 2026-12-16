@@ -1719,7 +1719,7 @@ mod tests {
 
 #[cfg(test)]
 mod migration_tests {
-    /// The switch in migration 0116: accounts that use PRM keep it, the others start with it off.
+    /// The switch in migration 0117: accounts that use PRM keep it, the others start with it off.
     #[tokio::test]
     async fn prm_users_keep_prm_on() {
         let (store, _dir) = crate::test_support::store().await;
@@ -1737,7 +1737,7 @@ mod migration_tests {
             ids.push(store.create_account(new).await.unwrap().id);
         }
         let (mini, nyu) = (ids[0], ids[1]);
-        let sql = include_str!("../migrations/0116_prm_channels.sql");
+        let sql = include_str!("../migrations/0117_prm_channels.sql");
         let switch = &sql[sql.find("-- PRM is off by default").unwrap()..];
         let switch = switch.to_owned();
         store
