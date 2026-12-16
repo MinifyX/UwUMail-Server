@@ -1393,7 +1393,11 @@ impl Session {
         }
         // A trap address answers exactly like a real one: a trap that says "no such mailbox" is
         // crossed off the spammer's list, and then it catches nothing.
-        if !self.kind.is_submission() && ctx.live().spam.traps.iter().any(|trap| trap.eq_ignore_ascii_case(&address)) {
+        // A real recipient always wins: a trap that shadows one would swallow their mail.
+        if !self.kind.is_submission()
+            && ctx.live().spam.traps.iter().any(|trap| trap.eq_ignore_ascii_case(&address))
+            && !store.address_has_owner(&address).await.unwrap_or(true)
+        {
             if !self.recipients.iter().any(|r| r.address == address) {
                 self.recipients.push(Recipient {
                     address,
@@ -2084,35 +2088,39 @@ pub(crate) async fn receive(
         let authenticated = verdict.as_ref().is_some_and(|verdict| verdict.dmarc_passed);
         abuse::receive_soon(ctx.clone(), desk.address.clone(), envelope.address.clone(), &raw, authenticated);
     }
+    // Traps teach the whole server what spam looks like: once per message, however many traps it
+    // went to, and not at all when somebody here knows the sender (docs/honeypot.md).
+    let traps: Vec<String> =
+        recipients.iter().filter(|recipient| recipient.trap).map(|recipient| recipient.address.clone()).collect();
+    if !traps.is_empty() {
+        let senders = spam::traps::proven(verdict.as_ref());
+        let ip = client.as_ref().map(|(ip, _)| *ip);
+        let keys = match score.as_ref() {
+            Some(score) => score.trap_keys.clone(),
+            None => spam::traps::keys(&ctx, ip, verdict.as_ref(), &[], "").await,
+        };
+        let network = ip.map(spam::network_of).unwrap_or_default();
+        let learn =
+            ctx.store.note_trap_catch(traps, senders, keys, network, crate::now()).await.unwrap_or_else(|err| {
+                tracing::warn!(%id, %err, "a spam trap's catch could not be noted");
+                false
+            });
+        if learn
+            && live.spam.bayes
+            && let Err(err) = ctx.store.learn_message(&message, true).await
+        {
+            tracing::warn!(%id, %err, "a trapped message could not be handed to the filter");
+        }
+    }
     for ((recipient, decision), theirs) in recipients.iter().zip(&decisions).zip(&personal) {
         if let Some(original) = &recipient.srs_return {
             returned.push(NewQueueRecipient { address: original.clone(), notify_flags: 0, orcpt: None });
             continue;
         }
-        // A trap address takes the message, teaches the whole server what spam looks like, and
-        // delivers it nowhere. The sender hears the same 250 as everyone: a trap that answers
-        // differently is crossed off the list and then it catches nothing.
+        // A trap address takes the message and delivers it nowhere (noted and learned once above).
+        // The sender hears the same 250 as everyone: a trap that answers differently is crossed off
+        // the list and then it catches nothing.
         if recipient.trap {
-            // Remember what it was caught by, unless somebody here knows the sender: then it is
-            // neither blocked nor learned from (docs/honeypot.md).
-            let senders = spam::traps::proven(verdict.as_ref());
-            let keys = match score.as_ref() {
-                Some(score) => score.trap_keys.clone(),
-                None => spam::traps::keys(&ctx, client.as_ref().map(|(ip, _)| *ip), verdict.as_ref(), &[], "").await,
-            };
-            let noted =
-                ctx.store.note_trap_catch(&recipient.address, senders, keys, crate::now()).await.unwrap_or_else(
-                    |err| {
-                        tracing::warn!(%id, %err, "a spam trap's catch could not be noted");
-                        false
-                    },
-                );
-            if noted
-                && live.spam.bayes
-                && let Err(err) = ctx.store.learn_message(&message, true).await
-            {
-                tracing::warn!(%id, %err, "a trapped message could not be handed to the filter");
-            }
             tracing::info!(%id, from = %envelope.address, to = %recipient.address, "caught in a spam trap");
             note_for(&recipient.address, SpamAction::Junk, None);
             delivered += 1;

@@ -22,6 +22,17 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
 - Honeypot: a new account, alias, group or forwarding address deletes a trap with the same name, so
   the trap does not come back later; older ones show as hidden. With LDAP accounts made at the first
   login, the directory is asked before the honeypot, and no traps can be set on its domains.
+- Spam traps: a message counts once, however many traps it went to. Links, texts and signed sender
+  domains are only blocked once traps caught them from two different networks, a sender domain also
+  on two different days, and never a domain somebody here has a contact at or wrote to. So nobody
+  can get a shop blocked alone, for example by signing a trap up for its newsletter. The spam filter
+  learns from traps at most 3 times a day per network.
+- Spam traps: a trap can no longer shadow a real address. Addresses that already get mail (mailbox,
+  alias, forwarding, group, masked address) or are not on one of our domains are refused as traps,
+  and an address that becomes real later always wins.
+- Spam traps: more freemail providers (posteo.de, mailbox.org, freenet.de, outlook.de, yahoo.de,
+  gmx.at/gmx.ch and others) are built in, so a trap never blocks a whole provider there. Many filler
+  links in front of a blocked link or text no longer hide it.
 - UwUDocs: what went to UwUDocs is remembered for clients. `UwUDocs/filed {emailIds?}` lists it
   (`{emailId, blobId, filedAt}`), `UwUDocs/send` refuses something filed already with
   `alreadyFiled` unless `again: true`, and `UwUDocs/get` also gives UwUDocs' public `serverKey` so

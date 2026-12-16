@@ -154,6 +154,12 @@ async fn settings_are_checked_locked_stored_and_logged() {
     let (status, body) =
         call(&app, "PATCH", "/api/admin/settings", change(json!({ "smtp.trusted_relays": ["nonsense"] })), &auth).await;
     assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("settingsInvalid")));
+    // A spam trap is never somebody's address, nor one of a domain that is not ours.
+    for trap in ["nyu@example.org", "nyu+tag@example.org", "trap@example.net"] {
+        let (status, body) =
+            call(&app, "PATCH", "/api/admin/settings", change(json!({ "spam.traps": [trap] })), &auth).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{trap}: {body}");
+    }
 
     let relay = json!({
         "delivery.relay.host": "relay.example.net",

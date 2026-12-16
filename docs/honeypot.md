@@ -7,26 +7,37 @@ in [plans/honeypot.md](plans/honeypot.md).
 ## A. Spam traps
 
 Addresses that only spammers write to (`spam.traps`, see
-[spam-filter.md](spam-filter.md#spam-traps)). A trap is always one exact address:
-`*@`, a bare domain or a pattern is refused. Mail to a trap is accepted with
-`250` like any other, learned as spam and dropped.
+[spam-filter.md](spam-filter.md#spam-traps)). A trap is always one exact address
+on a domain of ours: `*@`, a bare domain, a pattern, another server's domain or an
+address that already gets mail here (mailbox, alias, `+tag` of one, forwarding
+address, group, masked address; a catch-all does not count) is refused. Should an
+address become real later, the real recipient wins and the trap stops catching
+there. Mail to a trap is accepted with `250` like any other, learned as spam and
+dropped. A message counts once, however many traps it went to: the filter learns
+it once, and from one sending network at most 3 times a day.
 
 Each catch also goes on a block list that runs out 30 days after the last catch:
 
 | Kind | Value |
 |---|---|
 | network | the sending network (/24 or /64), not for private addresses and not when SPF or DKIM passed (a provider's or mail service's network, shared with everyone sending through it) |
-| domain | the domain of a `From` its domain signed for (DMARC-aligned); never one of ours |
-| address | instead of the domain, at a freemail provider |
-| link | link domains, except freemail, link shorteners, ours, very common ones and the brands' own sites of the phishing check; counts from the second catch |
-| digest | SHA-256 of the text with case and spacing evened out, from 80 characters; counts from the second catch |
+| domain | the domain of a `From` its domain signed for (DMARC-aligned); never one of ours, nor one somebody here has a contact at or wrote to; counts once two networks were caught with it on two different days |
+| address | instead of the domain, at a freemail provider (downloaded list plus a built-in one of the big international and German providers) |
+| link | link domains, except freemail, link shorteners, ours, very common ones and the brands' own sites of the phishing check; counts once two networks were caught with it |
+| digest | SHA-256 of the text with case and spacing evened out, from 80 characters; counts once two networks were caught with it |
+
+"Two networks" means catches from two different sending /24 or /64 networks:
+anybody can put a shop's link or text into a mail or sign a trap up at a shop, but
+one sender alone cannot get it listed that way. Entries older than migration 0116 have no
+networks noted and count again only after two new catches.
 
 A later message from outside that matches gets `SPAM_TRAP_LISTED` worth the junk
 score: Junk, not refused. A sender somebody here has as a contact or has written
 to is never noted, never learned from and never matched; only a `From` its
 domain signed for counts as that sender, as envelope and unsigned `From` are
 anybody's to forge. One catch adds at most
-12 entries.
+12 entries (the digest before the links); a message is matched with up to 200,
+so filler links do not hide a listed one.
 
 ## B. Login honeypot
 

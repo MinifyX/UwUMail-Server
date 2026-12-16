@@ -2728,3 +2728,28 @@ async fn the_honeypot_smtp_asks_no_name_server() {
     let hosts = tokio::time::timeout(Duration::from_secs(2), smtp.mx_hosts("example.com")).await;
     assert_eq!(hosts.expect("no waiting on a name server"), Vec::<String>::new());
 }
+
+/// A trap that is also somebody's address never swallows their mail, and one message to two traps
+/// counts as one catch for the block list.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spam_trap_never_shadows_a_real_address() {
+    let traps = vec!["alt@a.test".into(), "alt2@a.test".into(), "mini@a.test".into()];
+    let spam = SpamConfig { traps, greylist_score: 100.0, ..SpamConfig::default() };
+    let a = spam_test_server_for(&["mini"], spam, None).await;
+
+    let reply =
+        relay_message_to(&a, &["mini@a.test"], "From: news@sender.test\r\nSubject: Hallo\r\n\r\nText\r\n").await;
+    assert!(reply.starts_with("250"), "{reply}");
+    assert_eq!(a.inbox("mini@a.test").await.len(), 1, "the real mailbox gets its mail");
+
+    relay_message_to(
+        &a,
+        &["alt@a.test", "alt2@a.test"],
+        "From: news@sender.test\r\nSubject: Nur heute\r\n\r\nAngebot\r\n",
+    )
+    .await;
+    let catches = a.smtp.store().trap_catches().await.unwrap();
+    assert_eq!(catches.iter().map(|catch| catch.trap.as_str()).collect::<Vec<_>>(), ["alt2@a.test", "alt@a.test"]);
+    let blocks = a.smtp.store().trap_blocks(0).await.unwrap();
+    assert!(blocks.iter().all(|block| block.hits == 1), "one message, one catch: {blocks:?}");
+}
