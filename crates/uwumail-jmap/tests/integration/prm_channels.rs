@@ -232,10 +232,22 @@ async fn a_bridge_writes_into_its_channel_only() {
     assert_eq!(server.bridge(&token, "GET", "config", Value::Null).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(server.bridge(&new_token, "GET", "config", Value::Null).await.0, StatusCode::OK);
 
+    // The token is checked before the body is read; 20 refused tokens from one network get 429,
+    // but the valid token still gets in (security audit 0.60.0, B-2/B-3).
+    let (status, _) = server.bridge("uwub_nope", "POST", "messages", json!("no object")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let mut refused = 3;
+    while server.bridge("uwub_nope", "GET", "config", Value::Null).await.0 == StatusCode::UNAUTHORIZED {
+        refused += 1;
+        assert!(refused <= 20, "still 401 after {refused}");
+    }
+    assert_eq!(refused, 20);
+    assert_eq!(server.bridge(&new_token, "GET", "config", Value::Null).await.0, StatusCode::OK);
+
     // Deleting the channel takes everything along, and the last contact with it.
     let destroyed = server.call("PrmChannel/set", json!({ "destroy": [&channel] })).await;
     assert_eq!(destroyed["destroyed"], json!([&channel]), "{destroyed}");
-    assert_eq!(server.bridge(&new_token, "GET", "config", Value::Null).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(server.bridge(&new_token, "GET", "config", Value::Null).await.0, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(server.call("PrmHandle/query", json!({})).await["ids"], json!([]));
     assert_eq!(server.last_contact(&nyu).await, Value::Null);
 }

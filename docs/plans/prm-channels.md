@@ -33,6 +33,10 @@ Where the build differs from the text below, this list wins:
 - The Bridge API is served by the JMAP crate next to `/jmap`, outside the honeypot; tokens
   `uwub_…`, 120 requests per minute and channel, bodies ≤ 16 MB.
 - Deleting a channel logs its handles as destroyed, not each message.
+- Security audit (docs/security-audit-0.60.0.md): edits and deletions count against the 50,000
+  messages per channel and day; the Bridge API reads the body only after the token; refused
+  tokens get 429 per network (IPv6 /64) while valid ones always pass; imports are stored in
+  writes of 2,000 messages; money requests and invoices are no payments.
 
 ## Built so far (server part 2, 16.12.2026)
 

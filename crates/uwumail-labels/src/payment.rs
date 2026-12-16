@@ -32,6 +32,10 @@ const RECEIVED_FROM: &[(&str, &str)] =
 const RECEIVED_VERBS: &[&str] = &["erhalten", "bekommen", "received"];
 const NOTE_LABELS: &[&str] =
     &["mitteilung", "nachricht", "verwendungszweck", "notiz", "note", "message", "note from", "mitteilung von"];
+/// A line with one of these asks for money or bills it: nothing was paid (security audit 0.60.0,
+/// P-1). Anyone with an account at the service can send such a notice with their own words.
+const NOT_PAID: &[&str] =
+    &["aufforderung", "anfrage", "angefordert", "request", "rechnung", "invoice", "demande", "facture"];
 /// Words that are no name: the start of a sentence the phrase came after.
 const NO_NAME: &[&str] = &["you", "du", "sie", "jemand", "someone"];
 
@@ -73,6 +77,9 @@ fn name_from(original: &str, folded: &str, range: std::ops::Range<usize>) -> Opt
 fn line_facts(line: &str) -> Option<(bool, String, String, Option<String>)> {
     let original: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
     let folded = fold(&original);
+    if NOT_PAID.iter().any(|word| folded.contains(word)) {
+        return None;
+    }
     let (found, at) = amount_at(&folded)?;
     let (amount, currency) = money(&found)?;
     // "<name> hat dir 25,00 € gesendet", "<name> sent you €25.00"
@@ -211,5 +218,9 @@ mod tests {
     fn other_mail_is_no_payment() {
         assert!(payment(&mail("Ihre Rechnung", "Der Betrag von 25,00 € wird abgebucht.")).is_none());
         assert!(payment(&mail("Newsletter", "Spare 10,00 € auf alles!")).is_none());
+        // A request for money is no payment, whatever the requester wrote.
+        let asked = "Nyu Example hat dir eine Zahlungsaufforderung über 25,00 € gesendet.";
+        assert!(payment(&mail("Zahlungsaufforderung", asked)).is_none());
+        assert!(payment(&mail("Money request", "Nyu sent you a request for $5.00 USD")).is_none());
     }
 }

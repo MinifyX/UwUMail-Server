@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Mutex;
 
-use axum::extract::{DefaultBodyLimit, State};
+use axum::body::Body;
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -49,17 +50,6 @@ fn hit<K: std::hash::Hash + Eq>(map: &Mutex<HashMap<K, (i64, u32)>>, key: K, win
     true
 }
 
-fn under_limit<K: std::hash::Hash + Eq>(
-    map: &Mutex<HashMap<K, (i64, u32)>>,
-    key: &K,
-    window: i64,
-    max: u32,
-    now: i64,
-) -> bool {
-    let map = map.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    map.get(key).is_none_or(|(start, count)| now - start >= window || *count < max)
-}
-
 fn error(status: StatusCode, code: &str, detail: impl Into<String>) -> Response {
     let mut response = (status, Json(json!({ "code": code, "detail": detail.into() }))).into_response();
     response.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
@@ -81,22 +71,34 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
-/// The channel of the request's token, or the answer that refuses it.
+/// The network a refused token counts against: the address, an IPv6 one by its /64, so a client
+/// cannot step through its own prefix (security audit 0.60.0, B-3).
+fn network(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6(std::net::Ipv6Addr::from(v6.to_bits() & !((1u128 << 64) - 1))),
+        v4 => v4,
+    }
+}
+
+/// The channel of the request's token, or the answer that refuses it. A network that sent too many
+/// refused tokens gets 429 for them, but a valid token always gets in, so nobody can lock a bridge
+/// out by sending wrong tokens from the same address (B-3).
 async fn channel(
     jmap: &Jmap,
     headers: &HeaderMap,
     client: Option<Extension<ClientInfo>>,
 ) -> Result<BridgeChannel, Box<Response>> {
-    let ip = client.map(|Extension(c)| c).unwrap_or_default().ip;
+    let ip = network(client.map(|Extension(c)| c).unwrap_or_default().ip);
     let now = now();
     let limits = &jmap.inner.bridge_limits;
-    if !under_limit(&limits.refused, &ip, REFUSED_WINDOW, REFUSED_PER_WINDOW, now) {
-        return Err(Box::new(error(
-            StatusCode::TOO_MANY_REQUESTS,
-            "tooManyRequests",
-            "Too many refused tokens. Wait a while.",
-        )));
-    }
+    let refused = || {
+        let open = hit(&limits.refused, ip, REFUSED_WINDOW, REFUSED_PER_WINDOW, now);
+        Box::new(if open {
+            error(StatusCode::UNAUTHORIZED, "invalidToken", "The bridge token is missing, wrong or revoked.")
+        } else {
+            error(StatusCode::TOO_MANY_REQUESTS, "tooManyRequests", "Too many refused tokens. Wait a while.")
+        })
+    };
     let token = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -104,28 +106,18 @@ async fn channel(
         .map(str::trim)
         .unwrap_or_default()
         .to_owned();
+    // Always looked up (one indexed read): the 192-bit tokens cannot be guessed, the limit only
+    // keeps refused clients from asking forever.
     let found = if token.is_empty() {
         None
     } else {
         jmap.inner.store.prm_bridge_channel(token).await.map_err(|err| Box::new(store_error(err)))?
     };
-    let Some(channel) = found else {
-        hit(&limits.refused, ip, REFUSED_WINDOW, REFUSED_PER_WINDOW, now);
-        return Err(Box::new(error(
-            StatusCode::UNAUTHORIZED,
-            "invalidToken",
-            "The bridge token is missing, wrong or revoked.",
-        )));
-    };
+    let Some(channel) = found else { return Err(refused()) };
     // A disabled or deleted account is as good as gone; CardDAV off takes PRM with it.
     let account = jmap.inner.store.account_by_id(channel.account_id).await.map_err(|err| Box::new(store_error(err)))?;
     if !account.is_some_and(|a| a.can_log_in() && a.protocols.carddav) {
-        hit(&limits.refused, ip, REFUSED_WINDOW, REFUSED_PER_WINDOW, now);
-        return Err(Box::new(error(
-            StatusCode::UNAUTHORIZED,
-            "invalidToken",
-            "The bridge token is missing, wrong or revoked.",
-        )));
+        return Err(refused());
     }
     if !jmap.inner.store.prm_enabled(channel.account_id).await.map_err(|err| Box::new(store_error(err)))? {
         return Err(Box::new(error(
@@ -151,23 +143,34 @@ async fn config(State(jmap): State<Jmap>, client: Option<Extension<ClientInfo>>,
     }
 }
 
-/// The JSON body, or the answer to a body that is none.
-fn body(bytes: &[u8]) -> Result<Value, Box<Response>> {
-    serde_json::from_slice::<Value>(bytes)
+/// The channel and the JSON body, read only once the token was checked: nobody without a token
+/// gets the server to hold 16 MB for them (security audit 0.60.0, B-2).
+async fn channel_and_body(
+    jmap: &Jmap,
+    headers: &HeaderMap,
+    client: Option<Extension<ClientInfo>>,
+    body: Body,
+) -> Result<(BridgeChannel, Value), Box<Response>> {
+    let channel = channel(jmap, headers, client).await?;
+    let bytes = axum::body::to_bytes(body, MAX_BODY)
+        .await
+        .map_err(|_| Box::new(error(StatusCode::PAYLOAD_TOO_LARGE, "tooLarge", "The body is larger than 16 MB.")))?;
+    let body = serde_json::from_slice::<Value>(&bytes)
         .ok()
         .filter(Value::is_object)
-        .ok_or_else(|| Box::new(error(StatusCode::BAD_REQUEST, "invalidJson", "The body must be a JSON object.")))
+        .ok_or_else(|| Box::new(error(StatusCode::BAD_REQUEST, "invalidJson", "The body must be a JSON object.")))?;
+    Ok((channel, body))
 }
 
 async fn status(
     State(jmap): State<Jmap>,
     client: Option<Extension<ClientInfo>>,
     headers: HeaderMap,
-    bytes: axum::body::Bytes,
+    body: Body,
 ) -> Response {
-    let (channel, body) = match (channel(&jmap, &headers, client).await, body(&bytes)) {
-        (Ok(channel), Ok(body)) => (channel, body),
-        (Err(response), _) | (_, Err(response)) => return *response,
+    let (channel, body) = match channel_and_body(&jmap, &headers, client, body).await {
+        Ok(found) => found,
+        Err(response) => return *response,
     };
     match jmap.inner.store.prm_bridge_status(channel, body).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -179,11 +182,11 @@ async fn messages(
     State(jmap): State<Jmap>,
     client: Option<Extension<ClientInfo>>,
     headers: HeaderMap,
-    bytes: axum::body::Bytes,
+    body: Body,
 ) -> Response {
-    let (channel, body) = match (channel(&jmap, &headers, client).await, body(&bytes)) {
-        (Ok(channel), Ok(body)) => (channel, body),
-        (Err(response), _) | (_, Err(response)) => return *response,
+    let (channel, body) = match channel_and_body(&jmap, &headers, client, body).await {
+        Ok(found) => found,
+        Err(response) => return *response,
     };
     match jmap.inner.store.prm_bridge_messages(channel, body).await {
         Ok(result) => Json(result.to_json()).into_response(),
@@ -195,11 +198,11 @@ async fn handles(
     State(jmap): State<Jmap>,
     client: Option<Extension<ClientInfo>>,
     headers: HeaderMap,
-    bytes: axum::body::Bytes,
+    body: Body,
 ) -> Response {
-    let (channel, body) = match (channel(&jmap, &headers, client).await, body(&bytes)) {
-        (Ok(channel), Ok(body)) => (channel, body),
-        (Err(response), _) | (_, Err(response)) => return *response,
+    let (channel, body) = match channel_and_body(&jmap, &headers, client, body).await {
+        Ok(found) => found,
+        Err(response) => return *response,
     };
     match jmap.inner.store.prm_bridge_handles(channel, body).await {
         Ok(result) => Json(result).into_response(),
@@ -215,7 +218,6 @@ impl Jmap {
             .route("/api/bridge/v1/status", post(status))
             .route("/api/bridge/v1/messages", post(messages))
             .route("/api/bridge/v1/handles", post(handles))
-            .layer(DefaultBodyLimit::max(MAX_BODY))
             .with_state(self.clone())
     }
 }
@@ -230,7 +232,15 @@ mod tests {
         assert!(hit(&map, 1, 60, 2, 100));
         assert!(hit(&map, 1, 60, 2, 110));
         assert!(!hit(&map, 1, 60, 2, 120));
-        assert!(!under_limit(&map, &1, 60, 2, 159));
         assert!(hit(&map, 1, 60, 2, 160), "a new window");
+    }
+
+    #[test]
+    fn ipv6_counts_by_its_64() {
+        let a: IpAddr = "2001:db8:1:2:3:4:5:6".parse().unwrap();
+        let b: IpAddr = "2001:db8:1:2:ffff::1".parse().unwrap();
+        assert_eq!(network(a), network(b));
+        assert_ne!(network(a), network("2001:db8:1:3::1".parse().unwrap()));
+        assert_eq!(network("::ffff:192.0.2.7".parse().unwrap()), "192.0.2.7".parse::<IpAddr>().unwrap());
     }
 }

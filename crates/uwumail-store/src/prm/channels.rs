@@ -25,6 +25,8 @@ pub const MAX_MESSAGES_PER_CALL: usize = 500;
 pub const MAX_MESSAGES_PER_DAY: i64 = 50_000;
 pub const MAX_MESSAGE_CHARS: usize = 20_000;
 pub const MAX_IMPORT_LINES: usize = 200_000;
+/// Messages of an import stored per write.
+const IMPORT_BATCH: usize = 2_000;
 /// Contacts one check-in names.
 pub const MAX_CHECK_IN_CONTACTS: usize = 20;
 /// Calls one call-log upload carries.
@@ -713,7 +715,11 @@ pub(crate) fn ingest(
                     cards.insert(card);
                 }
             }
-            Ok(Stored::Changed) => result.accepted += 1,
+            // Edits count too, or a bridge could rewrite text without end (security audit 0.60.0, B-4).
+            Ok(Stored::Changed) => {
+                result.accepted += 1;
+                counted += 1;
+            }
             Ok(Stored::Duplicate) => result.duplicates += 1,
             Err(err @ (StoreError::Rule { .. } | StoreError::Invalid(_))) => {
                 result.rejected.push((message.external_id, reason(&err)));
@@ -1443,7 +1449,9 @@ pub fn import_messages(lines: &[ParsedLine], own: &str, tz: chrono_tz::Tz) -> Re
             .earliest()
             .map_or_else(|| line.at.and_utc().timestamp(), |at| at.timestamp());
         let out_dir = line.name == own;
-        let text: String = line.text.chars().take(MAX_MESSAGE_CHARS).collect();
+        // As from a bridge: no control characters other than line breaks and tabs.
+        let text: String =
+            line.text.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t').take(MAX_MESSAGE_CHARS).collect();
         let key = hex::encode(&Sha256::digest(format!("{at}|{out_dir}|{text}").as_bytes())[..12]);
         let n = seen.entry(key.clone()).or_default();
         *n += 1;
@@ -1583,12 +1591,28 @@ impl crate::Store {
     }
 
     /// `Prm/importChat`: parsed messages into one of the account's custom channels.
+    /// Stored in writes of [`IMPORT_BATCH`] messages, so a long export does not hold the database
+    /// for everyone else (security audit 0.60.0, I-1). Stopped half way, the next import finds the
+    /// stored part as duplicates.
     pub async fn prm_import(&self, account_id: i64, channel: i64, messages: Vec<MessageIn>) -> Result<IngestResult> {
-        self.prm_write(account_id, move |tx, log| {
-            let channel = own_channel(tx, account_id, channel)?;
-            ingest(tx, log, &channel, messages.into_iter().map(Ok).collect(), false)
-        })
-        .await
+        let mut total = IngestResult::default();
+        let mut messages = messages.into_iter().peekable();
+        // At least one write, so an empty import still checks the channel.
+        loop {
+            let batch: Vec<_> = messages.by_ref().take(IMPORT_BATCH).map(Ok).collect();
+            let done = self
+                .prm_write(account_id, move |tx, log| {
+                    let channel = own_channel(tx, account_id, channel)?;
+                    ingest(tx, log, &channel, batch, false)
+                })
+                .await?;
+            total.accepted += done.accepted;
+            total.duplicates += done.duplicates;
+            total.rejected.extend(done.rejected);
+            if messages.peek().is_none() {
+                return Ok(total);
+            }
+        }
     }
 
     /// The channel of a bridge token, if any.
@@ -1714,6 +1738,10 @@ mod tests {
         assert!(import_messages(&group, "Mini", chrono_tz::Tz::UTC).is_err());
         // The same export twice gives the same ids.
         assert_eq!(messages, import_messages(&lines, "Mini", chrono_tz::Tz::UTC).unwrap());
+        // Control characters go, as from a bridge.
+        let bell = parse_lines_v1("[14.12.26, 22:10:05] Nyu: a\u{7}b\tc").unwrap();
+        let bell = import_messages(&bell, "Mini", chrono_tz::Tz::UTC).unwrap();
+        assert_eq!(bell[0].text.as_deref(), Some("ab\tc"));
     }
 }
 
@@ -1753,5 +1781,47 @@ mod migration_tests {
             .unwrap();
         assert!(store.prm_enabled(mini).await.unwrap());
         assert!(!store.prm_enabled(nyu).await.unwrap());
+    }
+
+    /// A long import is stored in several writes and adds up (security audit 0.60.0, I-1).
+    #[tokio::test]
+    async fn long_imports_go_in_batches() {
+        let (store, _dir) = crate::test_support::store().await;
+        store.create_domain("example.org").await.unwrap();
+        let new = crate::NewAccount {
+            address: "mini@example.org".into(),
+            display_name: String::new(),
+            password: None,
+            role: crate::Role::User,
+            quota_bytes: 0,
+            protocols: None,
+        };
+        let mini = store.create_account(new).await.unwrap().id;
+        let object = serde_json::json!({ "name": "Chat" }).as_object().cloned().unwrap();
+        let channel = store.prm_create_channel(mini, object).await.unwrap();
+        let channel = super::parse_prefixed("pc", channel["id"].as_str().unwrap()).unwrap();
+        let messages: Vec<super::MessageIn> = (0..super::IMPORT_BATCH + 1)
+            .map(|n| super::MessageIn {
+                conversation_ref: "import:nyu".into(),
+                external_id: format!("m{n}"),
+                handle: "Nyu".into(),
+                out: false,
+                sent_at: 1_765_000_000 + n as i64,
+                text: Some(format!("Zeile {n}")),
+                attachments: None,
+                call: false,
+                duration_seconds: None,
+                edited_at: None,
+                deleted: false,
+            })
+            .collect();
+        let done = store.prm_import(mini, channel, messages.clone()).await.unwrap();
+        assert_eq!((done.accepted, done.duplicates), (super::IMPORT_BATCH + 1, 0));
+        let again = store.prm_import(mini, channel, messages).await.unwrap();
+        assert_eq!((again.accepted, again.duplicates), (0, super::IMPORT_BATCH + 1));
+        assert!(
+            store.prm_import(mini, channel + 1000, Vec::new()).await.is_err(),
+            "an empty import checks the channel"
+        );
     }
 }
