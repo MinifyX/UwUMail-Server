@@ -18,6 +18,7 @@ mod masked;
 pub(crate) mod mcp_approval;
 pub(crate) mod news;
 mod principal;
+mod prm_channels;
 pub mod profile;
 mod push_subscription;
 mod query_changes;
@@ -46,8 +47,8 @@ use crate::api::requires;
 use crate::error::{MethodError, MethodResult};
 use crate::session::{
     ASSIST, AVAILABILITY, BACKUPS, BIRTHDAYS, CALENDARS, CALENDARS_PARSE, CONTACTS, CORE, IMAGETEXT, MAIL, MASKED, MCP,
-    NEWS, PRM, PROFILE, RECEIPTS, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SPAMADMIN, SUBMISSION, SUGGEST,
-    UNSUBSCRIBE, UWUDOCS, VACATION, VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
+    NEWS, PRM, PRMCHANNELS, PROFILE, RECEIPTS, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SPAMADMIN, SUBMISSION,
+    SUGGEST, UNSUBSCRIBE, UWUDOCS, VACATION, VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
 };
 use crate::sharing::{self, PRINCIPALS, SharedView};
 use crate::{Inner, MAX_OBJECTS_IN_GET, MAX_OBJECTS_IN_SET, ids};
@@ -82,6 +83,7 @@ pub const KNOWN_CAPABILITIES: &[&str] = &[
     SHIPMENTS,
     RECEIPTS,
     PRM,
+    PRMCHANNELS,
     MCP,
     NEWS,
     UWUDOCS,
@@ -101,6 +103,14 @@ pub(crate) const DAV_TYPES: &[&str] = &[
     "ContactCard",
     "Birthdays",
     "ContactEntry",
+    "PrmChannel",
+    "PrmHandle",
+    "PrmMessage",
+    "PrmSignal",
+    "PrmSuggestion",
+    "PrmPhotoSource",
+    "PrmPhotoPerson",
+    "Prm",
 ];
 
 /// The most suggestions one `AddressSuggestion/query` returns.
@@ -277,6 +287,8 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         "Receipt" => RECEIPTS,
         "NewsSource" | "NewsCollection" | "NewsItem" | "NewsOpml" => NEWS,
         "ContactEntry" => PRM,
+        "PrmChannel" | "PrmHandle" | "PrmMessage" | "PrmSignal" | "PrmSuggestion" | "PrmPhotoSource"
+        | "PrmPhotoPerson" | "Prm" => PRMCHANNELS,
         "McpApproval" => MCP,
         "Birthdays" => BIRTHDAYS,
         "Assist" | "AssistProvider" | "AssistSettings" | "AssistLabel" => ASSIST,
@@ -300,7 +312,7 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         spam_admin::check_admin(ctx)?;
     }
     // Private notes on contacts live in the address books: off with CardDAV, like ContactCard.
-    if capability == PRM {
+    if capability == PRM || capability == PRMCHANNELS {
         address_book::check_enabled(ctx)?;
     }
     // News switched off by the admin: as if the server had none (docs/news.md).
@@ -358,6 +370,38 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "ContactEntry/query" => single(contact_entry::query(ctx, &args).await?),
         "ContactEntry/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
         "ContactEntry/set" => single(contact_entry::set(ctx, &args).await?),
+        "PrmChannel/get" => single(prm_channels::channel_get(ctx, &args).await?),
+        "PrmChannel/changes" => single(changes(ctx, &args, uwumail_store::prm2::CHANNEL_TYPE, "pc").await?),
+        "PrmChannel/set" => single(prm_channels::channel_set(ctx, &args).await?),
+        "PrmHandle/get" => single(prm_channels::handle_get(ctx, &args).await?),
+        "PrmHandle/changes" => single(changes(ctx, &args, uwumail_store::prm2::HANDLE_TYPE, "ph").await?),
+        "PrmHandle/query" => single(prm_channels::handle_query(ctx, &args).await?),
+        "PrmHandle/queryChanges"
+        | "PrmMessage/queryChanges"
+        | "PrmSuggestion/queryChanges"
+        | "PrmPhotoPerson/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
+        "PrmHandle/set" => single(prm_channels::handle_set(ctx, &args).await?),
+        "PrmMessage/get" => single(prm_channels::message_get(ctx, &args).await?),
+        "PrmMessage/changes" => single(changes(ctx, &args, uwumail_store::prm2::MESSAGE_TYPE, "pm").await?),
+        "PrmMessage/query" => single(prm_channels::message_query(ctx, &args).await?),
+        "PrmSignal/query" => single(prm_channels::signal_query(ctx, &args).await?),
+        "Prm/checkIn" => single(prm_channels::check_in(ctx, &args).await?),
+        "Prm/importChat" => single(prm_channels::import_chat(ctx, &args).await?),
+        "Prm/callLog" => single(prm_channels::call_log(ctx, &args).await?),
+        "PrmSuggestion/get" => single(prm_channels::suggestion_get(ctx, &args).await?),
+        "PrmSuggestion/changes" => single(changes(ctx, &args, uwumail_store::prm2::SUGGESTION_TYPE, "ps").await?),
+        "PrmSuggestion/query" => single(prm_channels::suggestion_query(ctx, &args).await?),
+        "PrmSuggestion/set" => single(prm_channels::suggestion_set(ctx, &args).await?),
+        "PrmPhotoSource/get" => single(prm_channels::photo_source_get(ctx, &args).await?),
+        "PrmPhotoSource/changes" => single(changes(ctx, &args, uwumail_store::prm2::PHOTO_SOURCE_TYPE, "pp").await?),
+        "PrmPhotoSource/set" => single(prm_channels::photo_source_set(ctx, &args).await?),
+        "PrmPhotoSource/test" => single(prm_channels::photo_source_test(ctx, &args).await?),
+        "PrmPhotoPerson/get" => single(prm_channels::photo_person_get(ctx, &args).await?),
+        "PrmPhotoPerson/changes" => single(changes(ctx, &args, uwumail_store::prm2::PHOTO_PERSON_TYPE, "pf").await?),
+        "PrmPhotoPerson/query" => single(prm_channels::photo_person_query(ctx, &args).await?),
+        "PrmPhotoPerson/set" => single(prm_channels::photo_person_set(ctx, &args).await?),
+        "Prm/capture" => single(prm_channels::capture(ctx, &args).await?),
+        "Prm/summarize" => single(prm_channels::summarize(ctx, &args).await?),
         "McpApproval/get" => single(mcp_approval::get(ctx, &args).await?),
         "McpApproval/changes" => single(changes(ctx, &args, "McpApproval", 'q').await?),
         "McpApproval/query" => single(mcp_approval::query(ctx, &args).await?),
@@ -420,6 +464,7 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "SpamSettings/set" => single(spam_admin::settings_set(ctx, &args).await?),
         "UserSettings/get" => single(settings::get(ctx, &args).await?),
         "UserSettings/set" => single(settings::set(ctx, &args).await?),
+        "UserSettings/applyPreset" => single(settings::apply_preset(ctx, &args).await?),
         "Birthdays/scan" => single(birthdays::scan(ctx, &args).await?),
         "Birthdays/import" => single(birthdays::import(ctx, &args).await?),
         "Calendar/get" => single(calendar::get(ctx, &args).await?),

@@ -96,7 +96,12 @@ fn store_row(tx: &Transaction<'_>, account_id: i64, resource_id: i64, row: &Row)
 
 fn server_values(resource_id: i64, row: &Row) -> [Value; 3] {
     let last = match (&row.last_contact, &row.last_contact_source) {
-        (Some(date), Some(source)) => json!({ "date": date, "source": source }),
+        (Some(date), Some(source)) => match source.strip_prefix("channel:").and_then(|id| id.parse().ok()) {
+            Some(channel) => {
+                json!({ "date": date, "source": "channel", "channelId": super::channels::channel_id(channel) })
+            }
+            None => json!({ "date": date, "source": source }),
+        },
         _ => Value::Null,
     };
     [last, json!(row.stay_due), json!(format!("V{}", card_id(resource_id)))]
@@ -253,7 +258,7 @@ fn last_contact(
     resource_id: i64,
     now: i64,
     today: NaiveDate,
-) -> Result<Option<(NaiveDate, &'static str)>> {
+) -> Result<Option<(NaiveDate, String)>> {
     let tz = timezone(conn, account_id)?;
     let mail: Option<i64> = conn.query_row(
         "SELECT max(s.last_at) FROM prm_mail_seen s JOIN contact_emails ce ON ce.email = s.email
@@ -281,10 +286,14 @@ fn last_contact(
         (event.map(|at| day_of(at, tz)), "event"),
         (activity.as_deref().and_then(parse_date), "activity"),
     ];
-    let mut best: Option<(NaiveDate, &'static str)> = None;
+    // Channel signals (prm-channels.md §3) last: on the same day the PRM 1 source stays.
+    let signal = super::channels::last_signal(conn, account_id, resource_id, today)?
+        .map(|(day, channel)| (Some(day), format!("channel:{channel}")));
+    let candidates = candidates.into_iter().map(|(date, source)| (date, source.to_owned())).chain(signal);
+    let mut best: Option<(NaiveDate, String)> = None;
     for (date, source) in candidates {
         if let Some(date) = date
-            && best.is_none_or(|(known, _)| date > known)
+            && best.as_ref().is_none_or(|(known, _)| date > *known)
         {
             best = Some((date, source));
         }
@@ -311,11 +320,11 @@ pub(super) fn refresh(
         let old = row(tx, account_id, resource_id)?;
         let mut new = old.clone().unwrap_or_default();
         let last = last_contact(tx, account_id, resource_id, now, today)?;
-        new.last_contact = last.map(|(date, _)| date.to_string());
-        new.last_contact_source = last.map(|(_, source)| source.to_owned());
+        new.last_contact = last.as_ref().map(|(date, _)| date.to_string());
+        new.last_contact_source = last.as_ref().map(|(_, source)| source.clone());
         new.stay_due = new.stay_days.map(|days| {
             let since = new.stay_since.as_deref().and_then(parse_date).unwrap_or(today);
-            let from = last.map_or(since, |(date, _)| date.max(since));
+            let from = last.as_ref().map_or(since, |(date, _)| (*date).max(since));
             (from + Duration::days(days)).to_string()
         });
         let old_due = old.as_ref().and_then(|row| row.stay_due.clone());
@@ -559,7 +568,9 @@ pub(crate) fn cards_gone(tx: &Transaction<'_>, log: &mut ChangeLog, resource_ids
             log.record_for(tx, owner, CARD_TYPE, card, "updated")?;
         }
     }
-    // 4. Stay events; the rows themselves go with the card (cascade).
+    // 4. Chat handles go back to the assignment list (prm-channels.md §3).
+    super::channels::cards_gone(tx, log, &gone.iter().copied().collect::<Vec<_>>())?;
+    // 5. Stay events; the rows themselves go with the card (cascade).
     for &rid in &gone {
         drop_stays(tx, log, rid)?;
     }

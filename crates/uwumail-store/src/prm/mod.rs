@@ -6,16 +6,36 @@
 //! The store speaks the JSON shape of the JMAP objects (`k`/`y`/`v` ids included), so the JMAP
 //! layer only pages and wraps.
 
+mod ai;
 mod calendar;
 mod cards;
+mod channels;
 mod entries;
+mod photos;
+pub mod presets;
+mod suggestions;
 
+pub use ai::ChatLine;
 pub(crate) use calendar::{
     apply_setting, calendar_deleted, check_writable_name, follow_language, validate_setting_value,
 };
 pub use cards::is_card_property;
 pub(crate) use cards::{card_written, cards_gone, event_changed, mail_stored, write_card};
+pub use channels::{
+    BridgeChannel, CHANNEL_TYPE, HANDLE_TYPE, HandleFilter, ICONS as CHANNEL_ICONS, IngestResult, MAX_CALLS_PER_UPLOAD,
+    MAX_CHECK_IN_CONTACTS, MAX_CUSTOM_CHANNELS, MAX_HANDLES_PER_CHANNEL, MAX_IMPORT_LINES, MAX_MESSAGE_CHARS,
+    MAX_MESSAGES_PER_CALL, MAX_MESSAGES_PER_DAY, MESSAGE_TYPE, MessageFilter, MessageIn, ParsedLine, import_messages,
+    import_names, normalize_handle, parse_lines_v1, parse_message, parse_prefixed,
+};
 pub use entries::{KINDS as ENTRY_KINDS, MAX_QUERY_LIMIT as MAX_ENTRY_QUERY_LIMIT};
+pub use photos::{
+    KINDS as PHOTO_KINDS, MAX_SOURCES as MAX_PHOTO_SOURCES, PERSON_TYPE as PHOTO_PERSON_TYPE, PersonFilter,
+    PhotoSourceDue, SOURCE_TYPE as PHOTO_SOURCE_TYPE,
+};
+pub use suggestions::{
+    KINDS as SUGGESTION_KINDS, MAX_OPEN as MAX_OPEN_SUGGESTIONS, Meeting, PaymentIn, SUGGESTION_TYPE, SuggestionFilter,
+    rhythm_of,
+};
 
 use chrono::{DateTime, NaiveDate};
 use chrono_tz::Tz;
@@ -225,6 +245,27 @@ impl Store {
         Ok(())
     }
 
+    /// The PRM 2 rules every sweep (docs/plans/prm-channels.md §9.3, §10): old suggestions
+    /// dropped, then per account with PRM on "Wie war …?" after meetings and the weekly digest.
+    pub async fn prm_rules(&self, now: i64) -> Result<()> {
+        let logged = self
+            .write(move |tx| {
+                let mut log = ChangeLog::new(0);
+                suggestions::sweep(tx, &mut log, now)?;
+                Ok(log.modseq())
+            })
+            .await?;
+        self.notify_log(0, logged);
+        for account_id in self.prm_ai_accounts().await? {
+            self.prm_write(account_id, move |tx, log| {
+                suggestions::after_meetings(tx, log, account_id, now)?;
+                suggestions::digest(tx, log, account_id, now)
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
     /// Once after the update (§6 "Backfill"): the last contact of the cards people already had.
     /// Idempotent, so a restart in the middle runs it again.
     pub async fn prm_backfill(&self) -> Result<()> {
@@ -264,6 +305,198 @@ impl Store {
             .await?;
         self.notify_log(account_id, logged);
         Ok(value)
+    }
+}
+
+/// PRM 2, part 2: suggestions, AI moments and photo libraries.
+impl Store {
+    pub async fn prm_suggestions(&self, account_id: i64, ids: Option<Vec<i64>>) -> Result<Vec<Value>> {
+        self.read(move |conn| suggestions::get(conn, account_id, ids.as_deref())).await
+    }
+
+    pub async fn prm_query_suggestions(&self, account_id: i64, filter: SuggestionFilter) -> Result<Vec<i64>> {
+        self.read(move |conn| suggestions::query(conn, account_id, &filter)).await
+    }
+
+    /// `PrmSuggestion/set` update; answers what accepting created or changed.
+    pub async fn prm_decide_suggestion(
+        &self,
+        account_id: i64,
+        id: i64,
+        patch: serde_json::Map<String, Value>,
+    ) -> Result<Value> {
+        self.prm_write(account_id, move |tx, log| suggestions::decide(tx, log, account_id, id, &patch, crate::now()))
+            .await
+    }
+
+    /// A payment notice from the mail pipeline (§10); `email` is the mail's JMAP id.
+    pub async fn prm_payment_mail(&self, account_id: i64, email: String, payment: PaymentIn) -> Result<Option<i64>> {
+        self.prm_write(account_id, move |tx, log| {
+            suggestions::payment_mail(tx, log, account_id, &email, &payment, crate::now())
+        })
+        .await
+    }
+
+    /// A PRM option of the account, its `balanced` value when not set.
+    pub async fn prm_option(&self, account_id: i64, key: &'static str) -> Result<Value> {
+        self.read(move |conn| suggestions::option(conn, account_id, key)).await
+    }
+
+    /// The accounts with PRM on.
+    pub async fn prm_ai_accounts(&self) -> Result<Vec<i64>> {
+        self.read(suggestions::enabled_accounts).await
+    }
+
+    /// Conversations that went quiet with new text (§9.3): id and card.
+    pub async fn prm_quiet_conversations(&self, account_id: i64, now: i64) -> Result<Vec<(i64, i64)>> {
+        self.read(move |conn| ai::quiet_conversations(conn, account_id, now)).await
+    }
+
+    /// The next chunk of unread text of a conversation.
+    pub async fn prm_new_lines(&self, conversation: i64, max_chars: usize) -> Result<Vec<ChatLine>> {
+        self.read(move |conn| ai::new_lines(conn, conversation, max_chars)).await
+    }
+
+    pub async fn prm_recent_lines(&self, account_id: i64, card: i64, max: usize) -> Result<Vec<ChatLine>> {
+        self.read(move |conn| ai::recent_lines(conn, account_id, card, max)).await
+    }
+
+    /// The AI read a conversation up to message `up_to`; its proposals for `card` with it.
+    pub async fn prm_conversation_read(
+        &self,
+        account_id: i64,
+        conversation: i64,
+        up_to: i64,
+        card: i64,
+        items: Vec<Value>,
+    ) -> Result<usize> {
+        self.prm_write(account_id, move |tx, log| {
+            ai::mark_read(tx, conversation, up_to)?;
+            ai::add_ai_suggestions(tx, log, account_id, card, &items, crate::now())
+        })
+        .await
+    }
+
+    /// The cards a capture text names (§9.2) when the person picked none: a name or nickname word
+    /// of three letters or more that stands as a word in the text, accent- and case-insensitive.
+    /// At most `limit`, in card order.
+    pub async fn prm_cards_named_in(&self, account_id: i64, text: String, limit: usize) -> Result<Vec<i64>> {
+        self.read(move |conn| {
+            let folded = crate::birthday_import::fold(&text);
+            let said: std::collections::BTreeSet<&str> =
+                folded.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 3).collect();
+            Ok(channels::cards_for_suggestions(conn, account_id)?
+                .into_iter()
+                .filter(|card| card.words.iter().any(|w| said.contains(w.as_str())))
+                .map(|card| card.id)
+                .take(limit)
+                .collect())
+        })
+        .await
+    }
+
+    pub async fn prm_card_context(&self, account_id: i64, card: i64) -> Result<Value> {
+        self.read(move |conn| {
+            if !visible_card(conn, account_id, card)? {
+                return Err(StoreError::NotFound(card_id(card)));
+            }
+            ai::card_context(conn, account_id, card)
+        })
+        .await
+    }
+
+    pub async fn prm_ai_tokens_today(&self, account_id: i64) -> Result<i64> {
+        self.read(move |conn| ai::tokens_today(conn, account_id)).await
+    }
+
+    pub async fn prm_cheat_sheets_due(&self, account_id: i64, now: i64) -> Result<Vec<Meeting>> {
+        self.read(move |conn| suggestions::cheat_sheets_due(conn, account_id, now)).await
+    }
+
+    pub async fn prm_add_cheat_sheet(&self, account_id: i64, meeting: Meeting, text: String) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| {
+            ai::add_cheat_sheet(tx, log, account_id, &meeting, &text, crate::now())
+        })
+        .await
+    }
+
+    pub async fn prm_photo_sources(&self, account_id: i64, ids: Option<Vec<i64>>) -> Result<Vec<Value>> {
+        self.read(move |conn| photos::sources(conn, account_id, ids.as_deref())).await
+    }
+
+    pub async fn prm_create_photo_source(
+        &self,
+        account_id: i64,
+        object: serde_json::Map<String, Value>,
+    ) -> Result<Value> {
+        self.prm_write(account_id, move |tx, log| photos::create_source(tx, log, account_id, &object)).await
+    }
+
+    pub async fn prm_update_photo_source(
+        &self,
+        account_id: i64,
+        id: i64,
+        patch: serde_json::Map<String, Value>,
+    ) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| photos::update_source(tx, log, account_id, id, &patch)).await
+    }
+
+    pub async fn prm_destroy_photo_source(&self, account_id: i64, id: i64) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| photos::destroy_source(tx, log, account_id, id)).await
+    }
+
+    pub async fn prm_photo_people(&self, account_id: i64, ids: Option<Vec<i64>>) -> Result<Vec<Value>> {
+        self.read(move |conn| photos::people(conn, account_id, ids.as_deref())).await
+    }
+
+    pub async fn prm_query_photo_people(&self, account_id: i64, filter: PersonFilter) -> Result<Vec<i64>> {
+        self.read(move |conn| photos::query_people(conn, account_id, &filter)).await
+    }
+
+    pub async fn prm_update_photo_person(
+        &self,
+        account_id: i64,
+        id: i64,
+        patch: serde_json::Map<String, Value>,
+    ) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| photos::update_person(tx, log, account_id, id, &patch)).await
+    }
+
+    /// Sources the daily job asks now; with `only` = (source, account) just that one.
+    pub async fn prm_photo_due(&self, now: i64, only: Option<(i64, i64)>) -> Result<Vec<PhotoSourceDue>> {
+        self.read(move |conn| photos::due(conn, now, only)).await
+    }
+
+    /// The people a source lists, as (reference, name).
+    pub async fn prm_photo_people_seen(
+        &self,
+        account_id: i64,
+        source: i64,
+        people: Vec<(String, String)>,
+    ) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| photos::people_seen(tx, log, account_id, source, &people)).await
+    }
+
+    /// Mapped people of a source: (id, reference, card, newest day counted).
+    pub async fn prm_photo_mapped(&self, source: i64) -> Result<Vec<(i64, String, i64, Option<NaiveDate>)>> {
+        self.read(move |conn| photos::mapped(conn, source)).await
+    }
+
+    pub async fn prm_photo_person_days(
+        &self,
+        account_id: i64,
+        source: i64,
+        person: i64,
+        days: Vec<NaiveDate>,
+    ) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| photos::person_days(tx, log, account_id, source, person, &days)).await
+    }
+
+    pub async fn prm_photo_status(&self, account_id: i64, source: i64, error: Option<String>) -> Result<()> {
+        self.prm_write(account_id, move |tx, log| {
+            photos::status(tx, log, account_id, source, error.as_deref(), crate::now())
+        })
+        .await
     }
 }
 
@@ -353,6 +586,86 @@ mod tests {
         store.put_calendar_event(mini, write).await.unwrap();
         store.prm_backfill().await.unwrap();
         assert!(store.read(cards::backfill_accounts).await.unwrap().is_empty(), "done once");
+    }
+
+    /// "Wie war …?" after a meeting with a card, a cheat sheet wanted before the next one, and the
+    /// weekly digest's rhythm, all from the rules.
+    #[tokio::test]
+    async fn meetings_and_the_digest_make_suggestions() {
+        use crate::{ContactCardWrite, DavKind, NewDavCollection};
+        let (store, _dir) = crate::test_support::store().await;
+        let mini = account(&store, "mini@example.org").await;
+        let settings = vec![("prm.enabled".to_owned(), Some(json!(true)))];
+        store.update_user_settings(mini, crate::SettingsChange::Patch(settings), None).await.unwrap();
+        let book = NewDavCollection { slug: "contacts".into(), display_name: "Kontakte".into(), ..Default::default() };
+        let book = store.dav_collections(mini, DavKind::Addressbook, book).await.unwrap()[0].clone();
+        let write = ContactCardWrite {
+            id: None,
+            address_book_id: book.id,
+            content: "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:nyu\r\nFN:Nyu\r\nEMAIL:nyu@example.net\r\nEND:VCARD\r\n".into(),
+            uid: "nyu".into(),
+            if_etag: None,
+        };
+        let (card, _) = store.put_contact_card(mini, write).await.unwrap();
+        let calendar = store
+            .dav_collections(mini, DavKind::Calendar, NewDavCollection::default_calendar("Kalender"))
+            .await
+            .unwrap()[0]
+            .clone();
+        let now = crate::now();
+        for (uid, start) in [("past", now - 3 * 3600), ("soon", now + 3600)] {
+            let at = |t: i64| DateTime::from_timestamp(t, 0).unwrap().format("%Y%m%dT%H%M%SZ").to_string();
+            let content = format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:20261201T100000Z\r\n\
+                 DTSTART:{}\r\nDTEND:{}\r\nSUMMARY:Kaffee {uid}\r\nATTENDEE:mailto:nyu@example.net\r\n\
+                 END:VEVENT\r\nEND:VCALENDAR\r\n",
+                at(start),
+                at(start + 3600)
+            );
+            let write = crate::CalendarEventWrite {
+                id: None,
+                calendar_id: calendar.id,
+                content,
+                uid: uid.into(),
+                starts_at: Some(start),
+                ends_at: Some(start + 3600),
+                if_etag: None,
+                keep_schedule_tag: false,
+                draft: None,
+                author: crate::Author::Account,
+            };
+            store.put_calendar_event(mini, write).await.unwrap();
+        }
+        store.prm_rules(now).await.unwrap();
+        let open = store.prm_query_suggestions(mini, SuggestionFilter::default()).await.unwrap();
+        let found = store.prm_suggestions(mini, Some(open.clone())).await.unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            (found[0]["kind"].as_str(), found[0]["payload"]["title"].as_str()),
+            (Some("howWas"), Some("Kaffee past"))
+        );
+        let accept = prm(json!({ "state": "accepted", "accept": { "text": "schön" } }));
+        let done = store.prm_decide_suggestion(mini, open[0], accept).await.unwrap();
+        assert_eq!(done["createdEntryIds"].as_array().map(Vec::len), Some(1), "{done}");
+        store.prm_rules(now).await.unwrap();
+        assert!(store.prm_query_suggestions(mini, SuggestionFilter::default()).await.unwrap().is_empty(), "made once");
+        let due = store.prm_cheat_sheets_due(mini, now).await.unwrap();
+        assert_eq!((due.len(), due[0].cards.as_slice()), (1, [card].as_slice()));
+
+        // Weekly check-ins, then a Sunday evening: a rhythm of 7 days, and drifting apart.
+        for date in ["2026-11-08", "2026-11-15", "2026-11-22", "2026-11-29"] {
+            store.prm_check_in(mini, vec![card], None, Some(date.into())).await.unwrap();
+        }
+        let sunday = 1_797_188_400; // 2026-12-13 19:00 UTC
+        store.prm_rules(sunday).await.unwrap();
+        let filter = SuggestionFilter { kind: Some("rhythm".into()), ..Default::default() };
+        let rhythm = store.prm_query_suggestions(mini, filter).await.unwrap();
+        let rhythm = store.prm_suggestions(mini, Some(rhythm)).await.unwrap();
+        assert_eq!(rhythm[0]["payload"]["days"], 7, "{rhythm:?}");
+        let filter = SuggestionFilter { kind: Some("digest".into()), ..Default::default() };
+        let digest =
+            store.prm_suggestions(mini, Some(store.prm_query_suggestions(mini, filter).await.unwrap())).await.unwrap();
+        assert_eq!(digest[0]["payload"]["drifting"], json!([card_id(card)]), "{digest:?}");
     }
 
     /// A From naming thousands of addresses is taken in, and PRM counts its first hundred only.

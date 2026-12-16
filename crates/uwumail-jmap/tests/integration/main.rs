@@ -19,6 +19,7 @@ mod masked_scope;
 mod news;
 mod pictures;
 mod prm;
+mod prm_channels;
 mod profile;
 mod query_changes;
 mod receipts;

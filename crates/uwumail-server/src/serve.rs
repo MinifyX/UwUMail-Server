@@ -169,15 +169,14 @@ pub async fn run(
                 _ = every.tick() => {}
                 _ = prm_shutdown.changed() => return,
             }
-            if let Err(err) = prm_store
-                .prm_sweep(
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |d| d.as_secs() as i64),
-                )
-                .await
-            {
+            let now =
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+            if let Err(err) = prm_store.prm_sweep(now).await {
                 tracing::warn!(%err, "the PRM sweep failed");
+            }
+            // PRM 2 rules: "Wie war …?", the weekly digest, old suggestions (docs/jmap-prm-channels.md).
+            if let Err(err) = prm_store.prm_rules(now).await {
+                tracing::warn!(%err, "the PRM suggestions sweep failed");
             }
         }
     });
@@ -212,6 +211,8 @@ pub async fn run(
     // What models cost: LiteLLM's and OpenRouter's price lists and the ECB's exchange rates, once a
     // day through the egress (docs/llm.md, "Costs").
     tasks.spawn(assist.clone().run_price_updater(shutdown_rx.clone()));
+    // PRM's AI moments and the photo libraries' daily sync (docs/jmap-prm-channels.md).
+    tasks.spawn(assist.clone().run_prm_worker(shutdown_rx.clone()));
     let jmap = jmap.with_assist(assist.clone());
     let backups = uwumail_backup::Backups::new(store.clone(), &config.hostname, env!("CARGO_PKG_VERSION"));
     // People find their own mail in the backups over JMAP (docs/jmap-backups.md).
@@ -296,9 +297,11 @@ pub async fn run(
     let mcp = uwumail_mcp::Mcp::new(jmap.clone());
     tasks.spawn(mcp.clone().run(shutdown_rx.clone()));
     web.set_mcp(mcp.clone(), jmap.clone());
-    // Logins that name a honeypot trap go to the fake mailbox instead (docs/honeypot.md).
+    // Logins that name a honeypot trap go to the fake mailbox instead (docs/honeypot.md). Bridge
+    // tokens are never passwords either (docs/bridge-api.md).
     let jmap = crate::honeypot::wrap(jmap.router().merge(dav.router()), store.clone(), &config.hostname, names)
-        .merge(mcp.router());
+        .merge(mcp.router())
+        .merge(jmap.bridge_router());
     tasks.spawn(web.clone().run_health_checks(shutdown_rx.clone()));
     let setup_code = web.open_setup().await;
     let gateway = gateway::GatewayManager::new(

@@ -3,6 +3,38 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.60.0
+
+Update the server before the webmail and the apps. PRM stays off for everybody who has not used it
+yet (`prm.enabled`); accounts that already have PRM data get it switched on.
+
+- PRM 2: channels. A person makes their own channels for the chat services they use (name, neutral
+  icon, colour, link template); `mail`, `calendar`, `call` and `manual` are built in. Handles on a
+  channel are assigned to contacts, with suggestions. New JMAP objects `PrmChannel`, `PrmHandle`,
+  `PrmMessage`, `PrmSignal`, `PrmSuggestion`, `PrmPhotoSource`, `PrmPhotoPerson` and the methods
+  `Prm/importChat`, `Prm/callLog`, `Prm/checkIn`, `Prm/capture`, `Prm/summarize`
+  (docs/jmap-prm-channels.md).
+- Bridge API next to `/jmap` (docs/bridge-api.md): a bridge with its channel token (`uwub_…`)
+  sends 1:1 messages and calls; groups are refused. Chats are stored in full, read only, never
+  expire, and are searched only in the contact's profile, never in the mail search. Limits: 20
+  channels, 50,000 new or changed messages per channel and day, 120 requests per minute, bodies up
+  to 16 MB. PRM off answers 403.
+- Chat exports can be imported from the share sheet (`Prm/importChat`), Android sends its call log.
+- Suggestions are never applied on their own: payments in both directions (also partial, only from
+  DKIM-aligned mail of payment services), facts, life events, tasks, gifts, "ask about", a cheat
+  sheet before a meeting, "Wie war …?" after it, a contact rhythm (at most once per person, from
+  four contacts, only in the weekly digest, with "Nicht mehr vorschlagen") and the weekly digest.
+  Clients accept with `accept`, the server applies it.
+- AI only at fixed moments (a chat went quiet, cheat sheet, capture, summary on demand), never per
+  message. Provider per source (notes, chats, mail): local, Claude or off; local never falls back
+  to a cloud provider. Daily cap 200,000 tokens, usage feature `prm`.
+- Photo libraries as a source of "seen together" (people linked to contacts).
+- Settings: every PRM option on its own, presets per area (Alles aus, Ausgewogen, Alles an) and
+  global presets (`UserSettings/applyPreset`).
+- Security review of the new code: docs/security-audit-0.60.0.md.
+- Webmail 0.54.0 (PRM 2: Heute, all contacts, channels, chats, presets).
+- Migrations 0117_prm_channels and 0118_prm_suggestions.
+
 ## 0.59.0
 
 - Honeypot: the fake mailbox cleans up after itself. What it "sent" over JMAP and message files

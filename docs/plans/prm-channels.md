@@ -1,9 +1,88 @@
 # PRM 2: channels, bridges, signals and suggestions (plan)
 
-Status: contract draft, 15.12.2026. Nothing built yet. Builds on [prm.md](prm.md) (PRM 1, shipped in
+Status: contract, 15.12.2026. Server core (§2–§7, §11 mechanics, §13) and part 2 (§8–§10)
+built on `feat/prm-channels`, see "Built so far" below. Builds on [prm.md](prm.md) (PRM 1, shipped in
 0.41). Mockups: private artifact "UwUMail Kontakte als PRM – Mockups" (round 3 shows the
 channel model). This file becomes the contract once the open questions in §16 are answered; if
 an implementation has to deviate, change this file in the same commit.
+
+## Built so far (server part 1, 16.12.2026)
+
+Client docs: [jmap-prm-channels.md](../jmap-prm-channels.md), [bridge-api.md](../bridge-api.md).
+Where the build differs from the text below, this list wins:
+
+- Migration `0117_prm_channels.sql` (first written as 0116; renumbered after 0116_trap_sources). `prm_signals` keeps a `count` per card, day, channel and
+  direction instead of `source_ref`; `prm_channels` has `bridge_detail` and `day`/`day_count`
+  (daily limit) and no `ai_source` yet (§9 comes with the AI part).
+- Built-in `mail` and `calendar` write **no** signal rows: they stay PRM 1 sources of the last
+  contact. `call` gets signals from `Prm/callLog`, `manual` from `Prm/checkIn`.
+- Built-in channels are read only (no rename, icon or link template).
+- The Android call-log upload is the JMAP method `Prm/callLog` (§5.5/§7).
+- `PrmSignal/query` answers the rows (`list`), not ids.
+- Assignment suggestions (§6.1) are the server-set `suggestedContactIds` on `PrmHandle`; the
+  `PrmSuggestion` objects of §10 come with the suggestions part.
+- `Prm/importChat` needs `ownName`; without it the names of the export come back to pick from.
+- AI per source (§9.1) is the UserSettings keys `prm.ai.notes|chats|mail` with
+  `"off" | "local" | "claude"` (Claude, else the first other provider), not AssistSettings
+  provider ids: presets cannot know provider ids.
+- Preset keys (§11): `prm.afterMeeting`, `prm.chatImport`, `prm.callLog`, `prm.photos`,
+  `prm.ai.*`, `prm.payments`, `prm.rhythm` (`off`|`weekly`), `prm.cheatSheet`; read-only
+  `presets`/`presetTable` on `UserSettings`, writes through `UserSettings/applyPreset`. Global
+  presets are named `quiet`, `balanced`, `all`.
+- PRM off (§11.1) refuses bridges with 403; the JMAP methods keep working, clients hide PRM.
+- The Bridge API is served by the JMAP crate next to `/jmap`, outside the honeypot; tokens
+  `uwub_…`, 120 requests per minute and channel, bodies ≤ 16 MB.
+- Deleting a channel logs its handles as destroyed, not each message.
+- Security audit (docs/security-audit-0.60.0.md): edits and deletions count against the 50,000
+  messages per channel and day; the Bridge API reads the body only after the token; refused
+  tokens get 429 per network (IPv6 /64) while valid ones always pass; imports are stored in
+  writes of 2,000 messages; money requests and invoices are no payments.
+
+## Built so far (server part 2, 16.12.2026)
+
+Migration `0118_prm_suggestions.sql` (photo sources and people, suggestions, `ai_seen` per
+conversation). Where the build differs from §8–§11, this list wins:
+
+- Suggestion kinds: `payment`, `rhythm`, `fact`, `lifeEvent`, `task`, `gift`, `askAbout`, plus
+  `cheatSheet` (the cheat sheet is a suggestion that expires at the meeting's end, not a card
+  property), `howWas` ("Wie war …?" after a meeting, a suggestion clients notify about) and
+  `digest` (the weekly digest). No `assignHandle`/`assignPhotoPerson` objects: assignment
+  suggestions stay `suggestedContactIds` on `PrmHandle` and `PrmPhotoPerson`. No
+  `chatImported`: an import goes through "went quiet" like any conversation (chunked, one
+  suggestion per finding).
+- `prm_suggestions` has `key` (kind + card + key unique: a proposal is made once, whatever its
+  state), `expires_at` and the state `expired` (dropped after 30 days or at `expires_at`,
+  reported as destroyed). Accepting takes `accept` (`settle`/`subtract`/`create` for payments,
+  `text` for `howWas`). A partial payment lowers the debt and adds a settled debt with the part.
+- Payments: the receipts' payment-service domain list, DKIM-aligned From, rules only (no AI
+  fallback yet; `prm.ai.mail` is not used so far). The balance per direction is summed by
+  clients from the debts.
+- The weekly digest and rhythm are rules, no AI. Rhythm: median gap of the contact days (signals
+  and activities, last year), rounded to 7/14/21/30/45/60/90/180/365.
+- AI moments: chats ("went quiet") and cheat sheets; the summary on demand is `Prm/summarize`.
+  Provider choice per source as in part 1 (`local` never falls back to a cloud provider); only
+  providers that may summarize serve PRM; usage feature `prm`; daily cap 200,000 tokens. Capture
+  proposes ContactEntry creates only (no card property changes).
+- Meetings are events in the account's own calendars with attendees of its cards; activities
+  without attendees get no cheat sheet or "Wie war …?".
+- Photos: adapters behind one `PhotoSource` type (match on the kind, no trait object);
+  `prm_photo_people` has `account_id` and `synced_day`; photo signals use direction `both`;
+  `PrmPhotoSource/test` takes a stored source (`sourceId`) and also fetches its people.
+- Requests to photo libraries use the egress' client for AI providers (`Reach` like a personal
+  provider), not a new egress purpose.
+
+## Integration (16.12.2026)
+
+Real-stack smoke (0.58.0 → this branch on the same volume, bridge by curl, DKIM-signed payment
+notices, a local fake provider, Playwright on the webmail). Changes it led to:
+
+- Channel icons are `CHANNEL_ICON_KEYS` of @uwusuite/design 2.6 (19 keys, only ever added to);
+  built-in channels use `mail`, `users`, `phone`, `heart`.
+- `Prm/capture` without `contactIds` hands the model the cards the text names (a name word of
+  three letters or more), so "Festhalten" on Heute proposes entries that can be saved.
+- Clients never apply a suggestion themselves: they send `accept` and the server does it (the
+  webmail and the app first wrote the debt or entry and then failed on the missing `accept`).
+- Photo sources: `name` and `username` (not `user`); `PrmPhotoSource/test` answers `error`.
 
 ## 1. Why
 
@@ -52,7 +131,7 @@ Built-in channels exist once per account and cannot be deleted: `mail` and `cale
 their PRM 1 logic and only add signals; `call` is fed by the Android app (call log) and by the
 iOS "just talked" action; `manual` is the "Hab mich gemeldet" tap.
 
-## 3. Data (migrations 0116–0119, numbers checked at implementation time)
+## 3. Data (migrations 0117–0118, numbers checked at implementation time)
 
 | Table | Columns (main) | Notes |
 |---|---|---|

@@ -2059,6 +2059,9 @@ pub(crate) async fn receive(
             Some(address) => labels::SenderTrust::Verified(address),
             None => labels::SenderTrust::Unverified,
         };
+    // A payment notice speaks for money between people only with a signature of the sender's
+    // own domain (PRM 2 payments, docs/plans/prm-channels.md §10).
+    let payment_sender = verdict.as_ref().filter(|v| v.dkim_aligned).and_then(|v| v.from_address.clone());
     // What happened for each of them, for the history. The message as a whole is one decision,
     // but a sender list or someone's own filter can send it two ways at once.
     let mut noted: Vec<SpamLogRecipient> = Vec::new();
@@ -2392,6 +2395,16 @@ pub(crate) async fn receive(
                     let allowed = matches!(decision, Decision::Allow(_));
                     let doubted = parcel_doubted && !allowed;
                     labels::receipt(&ctx, account_id, &email_ids, &message, &label_mail, &label_sender, doubted).await;
+                    labels::payment(
+                        &ctx,
+                        account_id,
+                        &email_ids,
+                        &message,
+                        &label_mail,
+                        payment_sender.as_deref(),
+                        doubted,
+                    )
+                    .await;
                     // An allowed sender's or an authenticated contact's mail is never moved by the
                     // check (security audit 0.38.0 S-5).
                     if let Some((carrier, numbers)) =

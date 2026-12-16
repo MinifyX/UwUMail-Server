@@ -40,7 +40,7 @@ sha2.workspace = true
 tokio = { workspace = true, features = ["process"] }
 tracing.workspace = true
 # Receipt exports (docs/jmap-receipts.md): stored, no compression.
-zip.workspace = true
+zip = { workspace = true, features = ["deflate-flate2"] }
 url.workspace = true
 
 [dev-dependencies]
