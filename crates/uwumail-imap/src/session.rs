@@ -227,8 +227,6 @@ where
         }
     }
 
-    /// How long the next command (or answer to a challenge) may take to arrive. Before logging
-    /// in, also no longer than what is left of [`PRE_LOGIN_LIMIT`].
     /// The largest APPEND a logged-in session takes; a decoy's fake mailbox holds no more anyway.
     fn max_append(&self) -> usize {
         match self.decoy {
@@ -237,6 +235,8 @@ where
         }
     }
 
+    /// How long the next command (or answer to a challenge) may take to arrive. Before logging
+    /// in, also no longer than what is left of [`PRE_LOGIN_LIMIT`].
     fn read_limit(&self) -> Duration {
         if self.account.is_some() {
             return IDLE_CLIENT_TIMEOUT;
