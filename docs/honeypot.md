@@ -79,8 +79,8 @@ lands in a decoy. Every login, real or not, costs exactly one password hash.
   and 50 in all (a JMAP push stream holds its slot until it ends; the fake
   router has no JMAP WebSocket, so every method call is logged), at most 300
   log entries per network and hour, 1,000 per IPv6 /48, and 50,000 in all.
-  Past the cap a line costs no write. Logins and blocks are never pushed out by
-  newer lines. Attacker text is cut to 300 characters and stripped of control
+  Past the cap a line costs no write. Logins and blocks count only against
+  their own network, not the /48, and are never pushed out by newer lines. Attacker text is cut to 300 characters and stripped of control
   characters before it is stored; the portal shows it as plain text.
 - Retention: log entries are deleted after 90 days, blocks once they ran out.
   The admin overview lists the newest 500 blocks.

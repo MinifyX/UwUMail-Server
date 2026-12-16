@@ -570,7 +570,7 @@ impl Store {
     ) -> Result<()> {
         let home = self.honeypot_home();
         let at = now();
-        if !home.may_log(address_of(ip), at) {
+        if !home.may_log(address_of(ip), kind, at) {
             return Ok(());
         }
         let network = network_of(ip).map(|n| n.to_string()).unwrap_or_else(|| clean(ip));
@@ -593,8 +593,9 @@ impl Store {
     }
 
     /// Counts one log line for the network of `address` this hour; false once it or its /48 is
-    /// over the cap.
-    fn may_log(&self, address: Option<IpAddr>, at: i64) -> bool {
+    /// over the cap. Logins and blocks count only against their own network: the decoy session
+    /// caps and one block per network already bound them, and a neighbour must not crowd them out.
+    fn may_log(&self, address: Option<IpAddr>, kind: &str, at: i64) -> bool {
         let address = address.unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
         let hour = at / 3600;
         let mut logged = self.inner.honeypot.logged.lock().expect("honeypot log counts poisoned");
@@ -602,13 +603,14 @@ impl Store {
             *logged = (hour, HashMap::new());
         }
         let counts = &mut logged.1;
+        let evidence = matches!(kind, "login" | "block");
         let mut keys = vec![((crate::limiter::key(address), true), EVENTS_PER_NETWORK_HOUR)];
-        if let Some(wide) = crate::limiter::wide_key(address) {
+        if let Some(wide) = crate::limiter::wide_key(address).filter(|_| !evidence) {
             keys.push(((wide, false), EVENTS_PER_WIDE_NETWORK_HOUR));
         }
         let fits = keys.iter().all(|(key, cap)| match counts.get(key) {
             Some(count) => count < cap,
-            None => counts.len() < LOG_NETWORKS_COUNTED,
+            None => evidence || counts.len() < LOG_NETWORKS_COUNTED,
         });
         if fits {
             for (key, _) in keys {
@@ -1136,6 +1138,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(wide, EVENTS_PER_WIDE_NETWORK_HOUR);
+        // A login from another /64 of the full /48 is still written.
+        store.honeypot_log("2001:db8:1:ffff::1", "admin@example.org", "imap", "", "login", "").await.unwrap();
+        assert_eq!(store.honeypot_events(Some("2001:db8:1:ffff::1".into()), None, 10).await.unwrap().len(), 1);
         // Count eviction spares the login; age does not.
         store
             .write(|tx| {
@@ -1151,7 +1156,7 @@ mod tests {
         store.honeypot_log("198.51.100.1", "x@example.org", "imap", "", "command", "NOOP").await.unwrap();
         let kinds: Vec<String> =
             store.honeypot_events(None, None, 1000).await.unwrap().into_iter().map(|e| e.kind).collect();
-        assert_eq!(kinds, ["command", "command", "login"], "the flood went, the login stayed");
+        assert_eq!(kinds, ["command", "command", "login", "login"], "the flood went, the logins stayed");
         store
             .write(|tx| Ok(tx.execute("UPDATE honeypot_events SET at = at - ?1", [HONEYPOT_RETENTION_SECS + 1])?))
             .await
