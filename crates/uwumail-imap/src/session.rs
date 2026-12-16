@@ -582,6 +582,11 @@ where
     /// or the account disabled, trashed or deleted has to end it, not only the next login.
     async fn login_holds(&mut self) -> bool {
         let Some(login) = &self.login else { return true };
+        // A network that logged in to the honeypot since loses its open connections too.
+        if self.store.is_honeypot_blocked(&self.peer.to_string()) {
+            tracing::info!(account = login.account_id, peer = %self.peer, "network blocked by the honeypot, closing");
+            return false;
+        }
         match self.store.live_login(login, Some("imap")).await {
             Ok(Some(account)) => {
                 self.account = Some(account);
@@ -723,7 +728,7 @@ where
             Ok(MailAuth::Denied(reason)) => {
                 match reason {
                     // A phone still using the right account password should not lock out its network.
-                    MailAuthDenied::AppPasswordRequired => {}
+                    MailAuthDenied::AppPasswordRequired | MailAuthDenied::HoneypotBlocked => {}
                     MailAuthDenied::UnknownLogin => self.store.unknown_login(self.peer.ip(), username, "imap").await,
                     // A token names its login itself; the name beside it is only believed for a
                     // real account (security audit 2026-11 N-09).

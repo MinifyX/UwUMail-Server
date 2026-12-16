@@ -1202,7 +1202,7 @@ impl Session {
             Ok(MailAuth::Denied(reason)) => {
                 match reason {
                     // A phone still using the right account password should not lock out its network.
-                    MailAuthDenied::AppPasswordRequired => {}
+                    MailAuthDenied::AppPasswordRequired | MailAuthDenied::HoneypotBlocked => {}
                     MailAuthDenied::UnknownLogin => ctx.store.unknown_login(self.peer, login, "smtp").await,
                     _ => ctx.auth_limiter.record_failure(self.peer, login),
                 }
@@ -1266,6 +1266,12 @@ impl Session {
         if from.size > max_size {
             self.error("552 5.3.4 Message too big\r\n").await?;
             return Ok(Next::Continue);
+        }
+        // A network that logged in to the honeypot since loses its open submission sessions too.
+        if self.account.is_some() && ctx.store.is_honeypot_blocked(&self.peer.to_string()) {
+            tracing::info!(peer = %self.peer, "network blocked by the honeypot, closing");
+            self.reply("421 4.7.0 Login no longer valid, closing connection\r\n").await?;
+            return Ok(Next::Quit);
         }
         let address = from.address.trim().to_owned();
         if let Some(account) = &self.account {

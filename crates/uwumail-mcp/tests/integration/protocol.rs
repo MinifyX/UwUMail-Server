@@ -127,3 +127,24 @@ async fn activity_is_logged_without_content() {
     let dump = serde_json::to_string(entry).unwrap();
     assert!(!dump.contains("Geheimnis") && !dump.contains("4711"), "{dump}");
 }
+
+#[tokio::test]
+async fn a_network_the_honeypot_blocked_gets_nothing() {
+    let s = server().await;
+    let token = s.token("mini", &["mcp:mail.read"]).await;
+    s.store.add_honeypot_decoy("admin@example.org", "en").await.unwrap();
+    let attacker: std::net::IpAddr = "203.0.113.9".parse().unwrap();
+    let decoy = s
+        .store
+        .authenticate_mail("admin@example.org", "x", uwumail_store::AppScope::Mail, "imap", &attacker.to_string())
+        .await
+        .unwrap();
+    assert!(matches!(decoy, uwumail_store::MailAuth::Decoy(_)));
+    let mut request = Request::post("/mcp")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(initialize()))
+        .unwrap();
+    request.extensions_mut().insert(uwumail_jmap::ClientInfo { ip: attacker, https: true });
+    assert_eq!(raw(&s.router, request).await.0, StatusCode::UNAUTHORIZED);
+}

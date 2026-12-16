@@ -537,6 +537,10 @@ pub async fn token(
             "too many failed attempts, try later",
         );
     }
+    // A network that logged in to the honeypot gets no new credentials (docs/honeypot.md).
+    if web.store().is_honeypot_blocked(&ip.to_string()) {
+        return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "the grant is not valid");
+    }
     let form = form(&body);
     let client = match find_client(&web, &headers, &form).await {
         Ok(client) => client,
@@ -629,6 +633,10 @@ pub async fn revoke(
             "temporarily_unavailable",
             "too many failed attempts, try later",
         );
+    }
+    // A network that logged in to the honeypot gets no new credentials (docs/honeypot.md).
+    if web.store().is_honeypot_blocked(&ip.to_string()) {
+        return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "the grant is not valid");
     }
     let form = form(&body);
     let client = match find_client(&web, &headers, &form).await {
@@ -742,6 +750,13 @@ pub async fn app_password(
             StatusCode::TOO_MANY_REQUESTS,
             "temporarily_unavailable",
             "too many failed attempts, try later",
+        );
+    }
+    if web.store().is_honeypot_blocked(&ip.to_string()) {
+        return app_password_problem(
+            StatusCode::UNAUTHORIZED,
+            "invalid_token",
+            "the access token is not valid, expired or was used before",
         );
     }
     let Some(token) = headers

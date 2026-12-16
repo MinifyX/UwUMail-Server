@@ -643,7 +643,7 @@ impl Session {
                     _ => MailAuthDenied::Invalid,
                 };
                 match reason {
-                    MailAuthDenied::AppPasswordRequired => {}
+                    MailAuthDenied::AppPasswordRequired | MailAuthDenied::HoneypotBlocked => {}
                     MailAuthDenied::UnknownLogin => {
                         self.sieve.store.unknown_login(self.peer.ip(), username, "managesieve").await
                     }
@@ -674,6 +674,11 @@ impl Session {
     /// Whether the login of this connection still holds; the account as it is now if so.
     async fn login_holds(&mut self) -> bool {
         let Some(login) = &self.login else { return true };
+        // A network that logged in to the honeypot since loses its open connections too.
+        if self.sieve.store.is_honeypot_blocked(&self.peer.to_string()) {
+            tracing::info!(account = login.account_id, peer = %self.peer, "network blocked by the honeypot, closing");
+            return false;
+        }
         match self.sieve.store.live_login(login, Some("managesieve")).await {
             Ok(Some(account)) => {
                 self.account = Some(account);
