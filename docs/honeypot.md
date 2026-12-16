@@ -21,7 +21,7 @@ Each catch also goes on a block list that runs out 30 days after the last catch:
 | Kind | Value |
 |---|---|
 | network | the sending network (/24 or /64), not for private addresses and not when SPF or DKIM passed (a provider's or mail service's network, shared with everyone sending through it) |
-| domain | the domain of a `From` its domain signed for (DMARC-aligned); never one of ours; counts once two networks were caught with it |
+| domain | the domain of a `From` its domain signed for (DMARC-aligned); never one of ours, nor one somebody here has a contact at or wrote to; counts once two networks were caught with it on two different days |
 | address | instead of the domain, at a freemail provider (downloaded list plus a built-in one of the big international and German providers) |
 | link | link domains, except freemail, link shorteners, ours, very common ones and the brands' own sites of the phishing check; counts once two networks were caught with it |
 | digest | SHA-256 of the text with case and spacing evened out, from 80 characters; counts once two networks were caught with it |

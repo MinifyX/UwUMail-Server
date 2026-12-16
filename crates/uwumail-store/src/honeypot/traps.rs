@@ -67,6 +67,16 @@ fn known(conn: &Connection, senders: &[String]) -> rusqlite::Result<bool> {
     Ok(false)
 }
 
+/// Whether anybody here has an address at `domain` in an address book or has written to one.
+fn known_domain(conn: &Connection, domain: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM contact_emails WHERE substr(email, -length(?1) - 1) = '@' || ?1)
+             OR EXISTS (SELECT 1 FROM sent_recipients WHERE substr(address, -length(?1) - 1) = '@' || ?1)",
+        [domain.to_lowercase()],
+        |row| row.get(0),
+    )
+}
+
 fn usable(keys: Vec<TrapKey>, max: usize) -> Vec<TrapKey> {
     let mut usable: Vec<TrapKey> = Vec::new();
     for key in keys {
@@ -120,7 +130,12 @@ impl Store {
                 )?;
             }
             let trap = traps.first().map(|trap| trap.to_lowercase()).unwrap_or_default();
+            let day = at.div_euclid(86_400);
             for key in keys {
+                // Somebody here knows people at this domain: a trap signed up there must not list it.
+                if key.kind == "domain" && known_domain(tx, &key.value)? {
+                    continue;
+                }
                 tx.execute(
                     "INSERT INTO trap_blocks (kind, value, trap, hits, since, until) VALUES (?1, ?2, ?3, 1, ?4, ?5)
                      ON CONFLICT (kind, value) DO UPDATE SET hits = hits + 1, trap = excluded.trap,
@@ -128,13 +143,18 @@ impl Store {
                     params![key.kind, key.value, trap, at, at + TRAP_BLOCK_SECS],
                 )?;
                 if !network.is_empty() {
+                    // Two rows are all trap_listed needs; a sender domain counts once per day, so a
+                    // shop's sign-up mails from two pool networks on one day do not list it.
                     tx.execute(
-                        "INSERT OR IGNORE INTO trap_block_sources (kind, value, network) VALUES (?1, ?2, ?3)",
-                        params![key.kind, key.value, network],
+                        "INSERT OR IGNORE INTO trap_block_sources (kind, value, network, day)
+                         SELECT ?1, ?2, ?3, ?4
+                         WHERE (SELECT count(*) FROM trap_block_sources WHERE kind = ?1 AND value = ?2) < 2
+                           AND NOT (?1 = 'domain' AND EXISTS (SELECT 1 FROM trap_block_sources
+                                    WHERE kind = ?1 AND value = ?2 AND day = ?4))",
+                        params![key.kind, key.value, network, day],
                     )?;
                 }
             }
-            let day = at.div_euclid(86_400);
             let count: i64 = tx.query_row(
                 "INSERT INTO trap_learned (network, day, count) VALUES (?1, ?2, 1)
                  ON CONFLICT (network) DO UPDATE SET
@@ -314,13 +334,38 @@ mod tests {
         assert_eq!(store.trap_catches().await.unwrap().len(), 2, "each trap still counts its catch");
 
         store.note_trap_catch(traps(), vec![], shared.clone(), net(2), at + 2).await.unwrap();
-        for one in &shared {
+        store.note_trap_catch(traps(), vec![], shared.clone(), net(3), at + 3).await.unwrap();
+        for one in &shared[..2] {
             assert!(store.trap_listed(vec![], vec![one.clone()], at + 60).await.unwrap().is_some(), "{one:?}");
         }
+        // A shop's mails from its pool's networks on one day: the domain also needs a second day.
+        let domain = vec![shared[2].clone()];
+        assert_eq!(store.trap_listed(vec![], domain.clone(), at + 60).await.unwrap(), None);
+        store.note_trap_catch(traps(), vec![], domain.clone(), net(2), at + 86_400).await.unwrap();
+        assert!(store.trap_listed(vec![], domain.clone(), at + 86_400).await.unwrap().is_some());
+        // Only two sources are kept per entry, however many networks send.
+        let sources: i64 = store
+            .read(|conn| Ok(conn.query_row("SELECT count(*) FROM trap_block_sources", [], |row| row.get(0))?))
+            .await
+            .unwrap();
+        assert_eq!(sources, 6);
         // Filler links in front do not push a listed key out of the lookup.
         let mut filler: Vec<TrapKey> = (0..50).map(|n| key("link", &format!("filler{n}.example.net"))).collect();
         filler.push(key("digest", "abc"));
         assert_eq!(store.trap_listed(vec![], filler, at + 60).await.unwrap(), Some(key("digest", "abc")));
+    }
+
+    #[tokio::test]
+    async fn a_domain_somebody_here_writes_to_is_never_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        let at = 1_000_000;
+        store.write(move |tx| Ok(note_sent(tx, &["Orders@Shop.example.com".to_owned()], at)?)).await.unwrap();
+        let shop = vec![key("domain", "shop.example.com")];
+        store.note_trap_catch(traps(), vec![], shop.clone(), net(1), at).await.unwrap();
+        store.note_trap_catch(traps(), vec![], shop.clone(), net(2), at + 86_400).await.unwrap();
+        assert_eq!(store.trap_listed(vec![], shop, at + 86_400).await.unwrap(), None);
+        assert!(store.trap_blocks(at).await.unwrap().is_empty());
     }
 
     #[tokio::test]
