@@ -75,8 +75,8 @@ one's own entries. Arguments: `accountId`. Response:
 | --- | --- |
 | `kind` | `redundant`, `ineffective`, `conflict` or `duplicate` |
 | `id` | the own entry the finding is about |
-| `other` | the entry it is about to: `type`, `value` and `scope` (`server`, `domain:<name>` or `account:<login>`) always; `id`, `list` and `kind` only for one's own entries, `null` otherwise. A server or domain entry is only named when it overrides one's own (`redundant`, `ineffective`); a `conflict` is always between two of one's own entries |
-| `full` | `ineffective` only: whether the block covers the whole entry |
+| `other` | the entry it is about to: `type`, `value` and `scope` (`server`, `domain:<name>` or `account:<login>`) always; `id`, `list` and `kind` only for one's own entries, `null` otherwise. A server or domain entry is only named when it overrides one's own (`redundant`, `ineffective`); a `conflict` is always between two of one's own entries, one holding the other; entries that only meet on made-up addresses are not reported |
+| `full` | `ineffective` only: always `true` (partial overrides are not reported) |
 | `wins` | `conflict` only: whether this entry decides where the two overlap |
 
 `redundant` and `duplicate` entries can be destroyed without changing what

@@ -128,10 +128,10 @@ over all scopes, people's own lists included. Arguments: `accountId`.
 
 | Field | |
 | --- | --- |
-| `kind` | `redundant` (another rule covers it), `ineffective` (an allow a server or domain block overrides), `conflict` (an allow and a block overlap) or `duplicate` (the same rule twice in one list; the only kind for words) |
+| `kind` | `redundant` (another rule covers it), `ineffective` (an allow a server or domain block overrides completely), `conflict` (an allow and a block in one list where one holds the other and the wider one decides; rules that only meet on made-up addresses, like `*-nl*` and `*@example.org`, are not reported) or `duplicate` (the same rule twice in one list; the only kind for words) |
 | `id` | the rule the finding is about, `l<n>` or `o<n>`; a person's entry has an `l` id too |
 | `other` | the rule it is about to, with `id`, `type`, `list`, `kind`, `value` and `scope` (`server`, `domain:<name>` or `account:<login>`) |
-| `full` | `ineffective` only: whether the block covers the whole allow; `null` otherwise |
+| `full` | `ineffective` only: always `true` (partial overrides are not reported); `null` otherwise |
 | `wins` | `conflict` only: whether the rule `id` decides where the two overlap; `null` otherwise |
 
 A rule can have several findings. `redundant` and `duplicate` rules can be
