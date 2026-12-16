@@ -175,7 +175,7 @@ is handed to the others.
 | `prm.enabled` | `true` or `false`: Kontakte as PRM ([jmap-prm-channels.md](jmap-prm-channels.md#prm-switch)). Not set: off |
 | `prm.start` | `"today"` or `"all"`: the start page of Kontakte with PRM on. Not set: `"today"` |
 | `prm.afterMeeting`, `prm.chatImport`, `prm.callLog`, `prm.photos`, `prm.payments`, `prm.cheatSheet` | `true` or `false`, see [Presets](#presets) for the defaults |
-| `prm.ai.notes`, `prm.ai.chats`, `prm.ai.mail` | `"off"`, `"local"` or `"claude"` (Claude, else the first other provider), see [Presets](#presets) |
+| `prm.ai.notes`, `prm.ai.chats`, `prm.ai.mail` | `"off"`, `"local"` (only a provider on the server's own network: Ollama, or a loopback/private address or a name like `llm.lan`; never falls back to a cloud provider) or `"claude"` (Claude, else the first other provider); only providers that may summarize serve PRM. See [Presets](#presets) and [jmap-prm-channels.md](jmap-prm-channels.md#ai) |
 | `prm.rhythm` | `"off"` or `"weekly"`: rhythm suggestions in the weekly digest |
 | `prm.activitiesCalendar`, `prm.remindersCalendar` | `"auto"`, `"off"` or one of the account's own calendar ids: where PRM activities and reminders go ([jmap-prm.md](jmap-prm.md#calendar-events)); the server applies them |
 | `assist.refineEvents` | `true` or `false`: ask the AI assistant for a mail's events by itself when it opens ([jmap-assist.md](jmap-assist.md)) |

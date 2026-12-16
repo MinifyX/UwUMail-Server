@@ -570,6 +570,86 @@ mod tests {
         assert!(store.read(cards::backfill_accounts).await.unwrap().is_empty(), "done once");
     }
 
+    /// "Wie war …?" after a meeting with a card, a cheat sheet wanted before the next one, and the
+    /// weekly digest's rhythm, all from the rules.
+    #[tokio::test]
+    async fn meetings_and_the_digest_make_suggestions() {
+        use crate::{ContactCardWrite, DavKind, NewDavCollection};
+        let (store, _dir) = crate::test_support::store().await;
+        let mini = account(&store, "mini@example.org").await;
+        let settings = vec![("prm.enabled".to_owned(), Some(json!(true)))];
+        store.update_user_settings(mini, crate::SettingsChange::Patch(settings), None).await.unwrap();
+        let book = NewDavCollection { slug: "contacts".into(), display_name: "Kontakte".into(), ..Default::default() };
+        let book = store.dav_collections(mini, DavKind::Addressbook, book).await.unwrap()[0].clone();
+        let write = ContactCardWrite {
+            id: None,
+            address_book_id: book.id,
+            content: "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:nyu\r\nFN:Nyu\r\nEMAIL:nyu@example.net\r\nEND:VCARD\r\n".into(),
+            uid: "nyu".into(),
+            if_etag: None,
+        };
+        let (card, _) = store.put_contact_card(mini, write).await.unwrap();
+        let calendar = store
+            .dav_collections(mini, DavKind::Calendar, NewDavCollection::default_calendar("Kalender"))
+            .await
+            .unwrap()[0]
+            .clone();
+        let now = crate::now();
+        for (uid, start) in [("past", now - 3 * 3600), ("soon", now + 3600)] {
+            let at = |t: i64| DateTime::from_timestamp(t, 0).unwrap().format("%Y%m%dT%H%M%SZ").to_string();
+            let content = format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:20261201T100000Z\r\n\
+                 DTSTART:{}\r\nDTEND:{}\r\nSUMMARY:Kaffee {uid}\r\nATTENDEE:mailto:nyu@example.net\r\n\
+                 END:VEVENT\r\nEND:VCALENDAR\r\n",
+                at(start),
+                at(start + 3600)
+            );
+            let write = crate::CalendarEventWrite {
+                id: None,
+                calendar_id: calendar.id,
+                content,
+                uid: uid.into(),
+                starts_at: Some(start),
+                ends_at: Some(start + 3600),
+                if_etag: None,
+                keep_schedule_tag: false,
+                draft: None,
+                author: crate::Author::Account,
+            };
+            store.put_calendar_event(mini, write).await.unwrap();
+        }
+        store.prm_rules(now).await.unwrap();
+        let open = store.prm_query_suggestions(mini, SuggestionFilter::default()).await.unwrap();
+        let found = store.prm_suggestions(mini, Some(open.clone())).await.unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            (found[0]["kind"].as_str(), found[0]["payload"]["title"].as_str()),
+            (Some("howWas"), Some("Kaffee past"))
+        );
+        let accept = prm(json!({ "state": "accepted", "accept": { "text": "schön" } }));
+        let done = store.prm_decide_suggestion(mini, open[0], accept).await.unwrap();
+        assert_eq!(done["createdEntryIds"].as_array().map(Vec::len), Some(1), "{done}");
+        store.prm_rules(now).await.unwrap();
+        assert!(store.prm_query_suggestions(mini, SuggestionFilter::default()).await.unwrap().is_empty(), "made once");
+        let due = store.prm_cheat_sheets_due(mini, now).await.unwrap();
+        assert_eq!((due.len(), due[0].cards.as_slice()), (1, [card].as_slice()));
+
+        // Weekly check-ins, then a Sunday evening: a rhythm of 7 days, and drifting apart.
+        for date in ["2026-11-08", "2026-11-15", "2026-11-22", "2026-11-29"] {
+            store.prm_check_in(mini, vec![card], None, Some(date.into())).await.unwrap();
+        }
+        let sunday = 1_797_188_400; // 2026-12-13 19:00 UTC
+        store.prm_rules(sunday).await.unwrap();
+        let filter = SuggestionFilter { kind: Some("rhythm".into()), ..Default::default() };
+        let rhythm = store.prm_query_suggestions(mini, filter).await.unwrap();
+        let rhythm = store.prm_suggestions(mini, Some(rhythm)).await.unwrap();
+        assert_eq!(rhythm[0]["payload"]["days"], 7, "{rhythm:?}");
+        let filter = SuggestionFilter { kind: Some("digest".into()), ..Default::default() };
+        let digest =
+            store.prm_suggestions(mini, Some(store.prm_query_suggestions(mini, filter).await.unwrap())).await.unwrap();
+        assert_eq!(digest[0]["payload"]["drifting"], json!([card_id(card)]), "{digest:?}");
+    }
+
     /// A From naming thousands of addresses is taken in, and PRM counts its first hundred only.
     #[tokio::test]
     async fn one_mail_counts_for_a_hundred_addresses_at_most() {

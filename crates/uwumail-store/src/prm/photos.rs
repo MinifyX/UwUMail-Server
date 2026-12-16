@@ -14,6 +14,11 @@ use super::{bad, card_id, forbidden, over_quota, parse_id, text, utc_date, visib
 use crate::dav::ChangeLog;
 use crate::{Result, StoreError};
 
+type PersonRow = (i64, i64, Option<String>, Option<i64>, bool);
+type SourceRow = (i64, i64, String, String, Option<String>, Vec<u8>, Option<i64>);
+/// id, library reference, card, newest day counted.
+pub(crate) type MappedPerson = (i64, String, i64, Option<NaiveDate>);
+
 pub const SOURCE_TYPE: &str = "PrmPhotoSource";
 pub const PERSON_TYPE: &str = "PrmPhotoPerson";
 /// Photo sources one account may have (§13).
@@ -222,7 +227,7 @@ pub(crate) fn people(conn: &Connection, account_id: i64, ids: Option<&[i64]>) ->
              AND (?2 IS NULL OR id IN (SELECT value FROM json_each(?2))) ORDER BY id LIMIT 5000",
     )?;
     let ids = ids.map(|ids| serde_json::to_string(ids).unwrap_or_default());
-    let rows: Vec<(i64, i64, Option<String>, Option<i64>, bool)> = stmt
+    let rows: Vec<PersonRow> = stmt
         .query_map(params![account_id, ids], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
         })?
@@ -359,7 +364,7 @@ pub(crate) fn due(conn: &Connection, now: i64, only: Option<(i64, i64)>) -> Resu
         "SELECT id, account_id, kind, base_url, username, secret, synced_at FROM prm_photo_sources
          WHERE (?2 IS NULL AND ifnull(synced_at, 0) < ?1) OR (id = ?2 AND account_id = ?3) ORDER BY id",
     )?;
-    let rows: Vec<(i64, i64, String, String, Option<String>, Vec<u8>, Option<i64>)> = stmt
+    let rows: Vec<SourceRow> = stmt
         .query_map(params![now - 20 * 3600, only.map(|o| o.0), only.map(|o| o.1)], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?))
         })?
@@ -423,7 +428,7 @@ pub(crate) fn people_seen(
 
 /// A person mapped to a card, for the daily job: id, the library's reference, the card, and
 /// the newest day already counted.
-pub(crate) fn mapped(conn: &Connection, source: i64) -> Result<Vec<(i64, String, i64, Option<NaiveDate>)>> {
+pub(crate) fn mapped(conn: &Connection, source: i64) -> Result<Vec<MappedPerson>> {
     let mut stmt = conn.prepare_cached(
         "SELECT id, person_ref, resource_id, synced_day FROM prm_photo_people
          WHERE source_id = ?1 AND resource_id IS NOT NULL AND NOT ignored ORDER BY id",

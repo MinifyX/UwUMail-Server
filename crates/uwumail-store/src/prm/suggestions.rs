@@ -546,7 +546,8 @@ pub(crate) fn digest(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64,
     let since = (today - chrono::Duration::days(365)).to_string();
     let rhythm = option(tx, account_id, "prm.rhythm")? == "weekly";
     let (mut proposed, mut drifting) = (Vec::new(), Vec::new());
-    for (card, days) in contact_days(tx, account_id, &since)? {
+    for (card, mut days) in contact_days(tx, account_id, &since)? {
+        days.retain(|day| *day <= today);
         let Some(step) = rhythm_of(&days) else { continue };
         if !visible_card(tx, account_id, card)? {
             continue;
@@ -563,7 +564,7 @@ pub(crate) fn digest(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64,
             continue;
         }
         let last = days.last().copied().unwrap_or(today);
-        if (today - last).num_days() > 2 * stay.unwrap_or(step) {
+        if (today - last).num_days() >= 2 * stay.unwrap_or(step) {
             drifting.push(card_id(card));
         }
         if rhythm && stay.is_none() {

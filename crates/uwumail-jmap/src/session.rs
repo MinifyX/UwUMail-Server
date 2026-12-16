@@ -345,7 +345,11 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             "maxMessageChars": uwumail_store::prm2::MAX_MESSAGE_CHARS,
             "maxCallsPerUpload": uwumail_store::prm2::MAX_CALLS_PER_UPLOAD,
             "icons": uwumail_store::prm2::CHANNEL_ICONS,
-            "importFormats": ["lines-v1"]
+            "importFormats": ["lines-v1"],
+            "photoKinds": uwumail_store::prm2::PHOTO_KINDS,
+            "maxPhotoSources": uwumail_store::prm2::MAX_PHOTO_SOURCES,
+            "suggestionKinds": uwumail_store::prm2::SUGGESTION_KINDS,
+            "maxOpenSuggestions": uwumail_store::prm2::MAX_OPEN_SUGGESTIONS
         });
         document["primaryAccounts"][PRMCHANNELS] = json!(account_id);
     }

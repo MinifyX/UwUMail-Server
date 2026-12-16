@@ -1,4 +1,4 @@
-# JMAP PRM channels: chats, calls and check-ins
+# JMAP PRM channels: chats, calls, check-ins, suggestions and photos
 
 PRM 2 adds the places where people actually talk: chats fed by bridges or by chat exports,
 calls from the phone and one-tap check-ins. Each becomes a **signal** ("contact with card C on
@@ -24,7 +24,12 @@ a login with the `dav` use):
   "maxCallsPerUpload": 500,
   "icons": ["chat", "bubble", "phone", "video", "camera", "game", "mail", "calendar", "check",
             "people", "heart", "work", "star", "music", "globe", "lock"],
-  "importFormats": ["lines-v1"]
+  "importFormats": ["lines-v1"],
+  "photoKinds": ["immich", "photoprism", "synology"],
+  "maxPhotoSources": 3,
+  "suggestionKinds": ["payment", "rhythm", "fact", "lifeEvent", "task", "gift", "askAbout",
+                      "cheatSheet", "howWas", "digest"],
+  "maxOpenSuggestions": 500
 }
 ```
 
@@ -145,3 +150,122 @@ with exactly one `.txt`, ≤ 50 MB, ≤ 200,000 lines) into a custom channel.
   of the same export adds nothing. An export with more than one other person is refused with
   `groupNotAllowed`.
 - Imports are history: they do not count against the bridge's messages per day.
+
+## PrmSuggestion (`ps…`)
+
+What the rules and the AI propose; nothing is applied until the person accepts it
+(docs/plans/prm-channels.md §10). Types: get, changes, query, set (update only).
+
+| Property | |
+|---|---|
+| `kind` | `payment`, `rhythm`, `fact`, `lifeEvent`, `task`, `gift`, `askAbout`, `cheatSheet`, `howWas`, `digest` |
+| `contactId` | the card, or `null` (a payment nobody matched, a digest) |
+| `payload` | by kind, see below |
+| `source` | `rule` or `ai` |
+| `state` | `open`, `accepted`, `dismissed`, `never` |
+| `expiresAt` | `cheatSheet`: the meeting's end; `howWas`: three days after; `digest`: a week |
+| `createdAt`, `decidedAt` | UTCDate |
+
+Payloads:
+
+- `payment`: `{ direction: "out"|"in", amount: {amount, currency}, counterparty: {name, email},
+  note, emailId, debtIds }`. `debtIds` are open debts of the card in the direction the payment
+  settles (`iOwe` for money sent, `owesMe` for money received), best first: same amount, then the
+  note in the title, then the oldest.
+- `rhythm`: `{ days, contacts, name }`: the usual gap between contact days, rounded to 7, 14, 21,
+  30, 45, 60, 90, 180 or 365. At most once per card, only for cards without a rhythm, from four
+  contact days (signals and activities of the last year).
+- `fact`, `lifeEvent`, `task`, `gift`, `askAbout`: `{ entry, reason }`, `entry` a ready
+  `ContactEntry` create (`fact` and `askAbout` become a `note`).
+- `cheatSheet`: `{ text, title, eventStart, contactIds }`, for a notification and the profile.
+- `howWas`: `{ title, date, eventStart, contactIds }`: "Wie war …?" 15 minutes after a meeting
+  with the card ends (`prm.afterMeeting`). Clients turn the new object into a notification.
+- `digest`: `{ week, rhythm: [contactId], drifting: [contactId] }`: the weekly digest, Sunday
+  from 18:00 in the account's time zone. `drifting`: cards whose last contact is twice their
+  rhythm (their own, else the usual gap) ago.
+
+`PrmSuggestion/query` filters `contactId`, `kind`, `state` (default `open`); newest first.
+
+`PrmSuggestion/set` update `{ state, accept? }` decides an open suggestion (`never` may follow a
+`dismissed`); `create` and `destroy` are `forbidden`. With `state: "accepted"`:
+
+| kind | `accept` | does |
+|---|---|---|
+| `payment` | `{ action: "settle", debtId }` | sets the debt settled |
+| `payment` | `{ action: "subtract", debtId }` | partial payment: the debt's amount drops, a settled debt with the part paid is added (same title, today); a payment as large as the debt settles it |
+| `payment` | `{ action: "create", contactId?, title? }` | a new debt: money sent becomes `owesMe`, money received `iOwe` |
+| `rhythm` | – | sets `uwuStayInTouchDays` |
+| AI kinds | – | creates `payload.entry` |
+| `howWas` | `{ text? }` | creates an `activity` from the meeting |
+| `cheatSheet`, `digest` | – | nothing but the state |
+
+The answer's `updated` value tells what changed: `createdEntryIds`, `updatedEntryIds`,
+`updatedContactIds`. The same proposal (kind + card + key: the mail of a payment, the AI's title,
+the meeting) is never made twice, whatever its state. Open suggestions older than 30 days, and
+those past `expiresAt`, are dropped (`destroyed` in `/changes`); at most 500 stay open per account.
+
+### Payments
+
+The mail pipeline reads payment notices next to receipts: only mail with a DKIM signature of the
+From domain (aligned) from a payment service's own domain (the receipt detector's list), never
+mail the spam filter doubted, only with PRM and `prm.payments` on. Money in both directions,
+amount, currency, the other side's name and address, and the note. The other side's card is found
+by its e-mail, then its name.
+
+## AI
+
+Never per message (§9.3). Each source uses its setting: `prm.ai.notes` for capture and the cheat
+sheet without chats, `prm.ai.chats` for chats. Requests count against the provider's quotas as
+feature `prm` and against a cap of 200,000 tokens per account and day; when it is reached, the
+next round waits for the next day.
+
+- **A conversation went quiet:** an assigned one-to-one conversation with at least 10 new
+  messages with text and none for 3 hours is read in chunks (about 24,000 characters per round);
+  the result are `fact`/`lifeEvent`/`task`/`gift`/`askAbout` suggestions. A chat import and a
+  bridge's backfill go the same way (no separate `chatImported`).
+- **Before a meeting:** for events in the account's own calendars with people of its cards that
+  start within 2 hours (`prm.cheatSheet`), a `cheatSheet` suggestion.
+- Rounds run every 15 minutes.
+
+### Prm/capture
+
+`{ text, contactIds? }` (text ≤ 10,000 characters, ≤ 20 cards) → `{ proposals: [{ entry, reason
+}], providerName }`. `entry` is a ready `ContactEntry` create of kind `note`, `activity` (today
+when no day is said), `task`, `gift` or `lifeEvent`, with only the `contactIds` given. Nothing is
+stored: the client sends the ticked ones with `ContactEntry/set`. Errors as `Assist/*`
+(`assistUnavailable` when `prm.ai.notes` is off).
+
+### Prm/summarize
+
+`{ contactId }` → `{ summary, providerName }`: "Zusammenfassen" in the profile, from the card's
+entries and newest chat lines. Nothing is stored.
+
+## PrmPhotoSource (`pp…`) and PrmPhotoPerson (`pf…`)
+
+Photo libraries (§8): only "photos of person X on day D" is used, as signals in the source's own
+channel (`kind: "photos:<id>"`, read only, direction `both`). No pictures, no asset ids.
+
+`PrmPhotoSource`: get, changes, set. Properties `kind` (`immich`, `photoprism`, `synology`),
+`name`, `baseUrl` (http/https, no login in it), `username` (Synology only, required there),
+`secret` (write-only: the API key, the app password or the password; sealed like the passwords
+of fetched mailboxes), and server-set `channelId`, `status` (`new`, `ok`, `error`), `detail`,
+`syncedAt`, `createdAt`. At most 3 per account. Deleting one deletes its channel, people and
+signals.
+
+`PrmPhotoSource/test` `{ sourceId }` → `{ ok, people }` or `{ ok: false, error }`: asks the
+library for its people now and keeps them for mapping.
+
+`PrmPhotoPerson`: get, changes, query (`sourceId`, `contactId`, `unassigned`, `ignored`), set
+(update `contactId`, `ignored` only). `name`, `sourceId`, `suggestedContactIds` (by name).
+Mapping a person reads all their days at the next sync; unmapping drops the card's photo signals.
+
+Once a day per source (`prm.photos` on): the people, then the days of every mapped person since
+two days before the last sync. Requests leave like those to AI providers people set up: through
+the egress (proxy when `[egress] assist` says so), to the local network only when the admin
+allows private addresses for personal providers.
+
+| Library | Asked |
+|---|---|
+| Immich | `GET /api/people`, `POST /api/search/metadata` with `personIds` and `takenAfter` (`x-api-key`) |
+| PhotoPrism | `GET /api/v1/subjects`, `GET /api/v1/photos?q=subject:<uid>&after=` (Bearer app password) |
+| Synology Photos | `/webapi/entry.cgi`: `SYNO.API.Auth` login, `SYNO.Foto.Browse.Person`, `SYNO.Foto.Browse.Item` with `person_id` (personal space) |
