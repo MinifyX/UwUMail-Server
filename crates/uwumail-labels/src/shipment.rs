@@ -294,6 +294,9 @@ pub struct ShipmentFacts {
     pub expected: Option<DateWindow>,
     pub merchant: Option<String>,
     pub order_ref: Option<String>,
+    /// Other Amazon orders the mail names: one parcel can carry several (the shipment of one order,
+    /// the items of another).
+    pub more_orders: Vec<String>,
     pub pickup: Option<Pickup>,
     pub confidence: f32,
 }
@@ -388,6 +391,38 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
     }
     no_card |= guessed;
 
+    // One parcel can carry several orders: Amazon's own mail about it then links another order's
+    // tracker. Only Amazon's authenticated mail about a parcel under way names them.
+    let mut more_orders: Vec<String> = Vec::new();
+    let amazon_sends = facts.authenticated && Carrier::of_host(mail.from_domain()) == Some(Carrier::AmazonLogistics);
+    let parcel_status = matches!(
+        status,
+        Some(
+            ShipmentStatus::Shipped
+                | ShipmentStatus::InTransit
+                | ShipmentStatus::OutForDelivery
+                | ShipmentStatus::DeliveryFailed
+                | ShipmentStatus::Delivered
+                | ShipmentStatus::ReadyForPickup
+        )
+    );
+    if amazon_sends && parcel_status {
+        for link in links.iter().filter(|link| link.carrier == Carrier::AmazonLogistics) {
+            let Some(parts) = Url::split(&link.url).filter(|parts| parts.path.contains("progress-tracker")) else {
+                continue;
+            };
+            let order = parts.query_pairs().find(|(key, _)| key.eq_ignore_ascii_case("orderId"));
+            if let Some(order) = order.and_then(|(_, value)| amazon_order(value))
+                && Some(&order) != order_ref.as_ref()
+                && !more_orders.contains(&order)
+            {
+                more_orders.push(order);
+                if more_orders.len() == MAX_NUMBERS {
+                    break;
+                }
+            }
+        }
+    }
     let order_subject = find_any(subject, ORDER_SUBJECT_WORDS).is_some() || find_any(subject, SHIPPING_WORDS).is_some();
     let mut confidence;
     if numbers.is_empty() {
@@ -463,6 +498,7 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         status,
         expected,
         order_ref,
+        more_orders,
         pickup,
         confidence,
     })

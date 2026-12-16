@@ -38,6 +38,11 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   `alreadyFiled` unless `again: true`, and `UwUDocs/get` also gives UwUDocs' public `serverKey` so
   the apps can reach UwUDocs themselves. Each file now tells UwUDocs where it comes from
   (`source`, `uwumail:<emailId>/<blobId>`; older UwUDocs ignore it) (docs/jmap-uwudocs.md).
+- Shipments: Amazon orders that arrive in one parcel become one card. When Amazon's own,
+  authenticated mail about a parcel under way links another order's tracker (the „In Zustellung“
+  mail shows one order's number and the other's *Lieferung verfolgen* link), that order's one open
+  card of the last 30 days is merged into the parcel's card, as a manual merge would. Cards the
+  person took apart stay apart, ignored orders and delivered parcels are left alone.
 
 ## 0.58.0
 
