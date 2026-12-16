@@ -16,7 +16,7 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
 - Honeypot: a decoy login from a public address several real accounts use (office, carrier NAT, VPN)
   no longer blocks it, it is only logged. A right password from a blocked network no longer counts
   as a wrong one against the account, and open IMAP, SMTP and ManageSieve connections from there end.
-  The block now also covers MCP, new OAuth tokens and app passwords.
+  The block now also covers MCP, new OAuth tokens and app passwords; revoking a token still works.
 - Honeypot: an admin behind a blocked address can still open the honeypot page and lift the block;
   without a portal session `uwumail-server honeypot unblock <address>` does it.
 - Honeypot: a new account, alias, group or forwarding address deletes a trap with the same name, so

@@ -634,10 +634,6 @@ pub async fn revoke(
             "too many failed attempts, try later",
         );
     }
-    // A network that logged in to the honeypot gets no new credentials (docs/honeypot.md).
-    if web.store().is_honeypot_blocked(&ip.to_string()) {
-        return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "the grant is not valid");
-    }
     let form = form(&body);
     let client = match find_client(&web, &headers, &form).await {
         Ok(client) => client,

@@ -101,7 +101,7 @@ always shows the same harmless page, whether the token exists or not.
   minutes; it is mailed when it starts.
 - The first honeypot login blocks the network for real accounts for 30 days on
   every login path (portal, IMAP, SMTP, JMAP, DAV, ManageSieve, MCP) and for
-  OAuth tokens and app passwords. Private, loopback, link-local and CGNAT
+  new OAuth tokens and app passwords (revoking a token still works). Private, loopback, link-local and CGNAT
   addresses are never blocked, so a reverse proxy must pass the client address
   through. Neither is a public address several real accounts logged in from
   lately (office, carrier NAT, VPN exit, see the login limiter's *shared*
