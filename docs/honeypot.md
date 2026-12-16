@@ -38,9 +38,13 @@ Only two things lead into it, never a real account:
   meant to be left lying around. Only that password works.
 
 A login that exists as an account, address or alias cannot be made a decoy or
-bait, and real accounts are always checked first: a decoy that later becomes a
-real address stops working. Every login, real or not, costs exactly one
-password hash.
+bait, and real accounts are always checked first. A real account, alias, group
+or forwarding address made later with a trap's name deletes the trap, so it does
+not come back when that address is deleted again; an older trap hidden that way
+is marked *hidden* in the portal. With LDAP and `auto_create` on, no trap can be
+made (or is suggested) on a domain the directory makes accounts for, and the
+portal asks the directory before the honeypot, so a person's first login never
+lands in a decoy. Every login, real or not, costs exactly one password hash.
 
 ### Where it works
 
@@ -96,12 +100,24 @@ always shows the same harmless page, whether the token exists or not.
 - An admin alert (`honeypot`, warning) while there was activity in the last 15
   minutes; it is mailed when it starts.
 - The first honeypot login blocks the network for real accounts for 30 days on
-  every login path. Private, loopback, link-local and CGNAT addresses are never
-  blocked, so a reverse proxy must pass the client address through.
-  A blocked login gets the same answer as a wrong password.
+  every login path (portal, IMAP, SMTP, JMAP, DAV, ManageSieve, MCP) and for
+  OAuth tokens and app passwords. Private, loopback, link-local and CGNAT
+  addresses are never blocked, so a reverse proxy must pass the client address
+  through. Neither is a public address several real accounts logged in from
+  lately (office, carrier NAT, VPN exit, see the login limiter's *shared*
+  networks): there the login is logged as `notBlocked`, and a block that exists
+  stops counting once the address turns out shared.
+  A blocked login gets the same answer as a wrong password, but is not counted
+  as a wrong password against the account. Open IMAP, ManageSieve and SMTP
+  submission connections of real accounts from the network end at their next
+  command.
   Portal and webmail sessions that real accounts already have are not deleted
   but refused while the block lasts: a shared NAT or a stolen cookie gets
   nothing, and after an unblock the people there are still signed in.
-  The fake mailbox stays open. Admins can unblock in the portal.
+  The fake mailbox stays open. Admins can unblock in the portal; an admin
+  session from the blocked network still reaches the honeypot and block pages
+  (and nothing else) to do that. Without a portal session:
+  `uwumail-server honeypot unblock <address>` (any address of the network); a
+  running server takes it within an hour, or at once after a restart.
 - JMAP and DAV send the password with every request; their login is logged
   once per network, login and protocol within 15 minutes, not per request.

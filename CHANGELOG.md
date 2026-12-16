@@ -13,6 +13,15 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   lines (also from many IPv6 /64s of one /48) is capped without writing, and can no longer push the
   logins and blocks out of the log. The block overview shows the newest 500. New decoys are only
   suggested as `admin@` and `test@`.
+- Honeypot: a decoy login from a public address several real accounts use (office, carrier NAT, VPN)
+  no longer blocks it, it is only logged. A right password from a blocked network no longer counts
+  as a wrong one against the account, and open IMAP, SMTP and ManageSieve connections from there end.
+  The block now also covers MCP, new OAuth tokens and app passwords.
+- Honeypot: an admin behind a blocked address can still open the honeypot page and lift the block;
+  without a portal session `uwumail-server honeypot unblock <address>` does it.
+- Honeypot: a new account, alias, group or forwarding address deletes a trap with the same name, so
+  the trap does not come back later; older ones show as hidden. With LDAP accounts made at the first
+  login, the directory is asked before the honeypot, and no traps can be set on its domains.
 - UwUDocs: what went to UwUDocs is remembered for clients. `UwUDocs/filed {emailIds?}` lists it
   (`{emailId, blobId, filedAt}`), `UwUDocs/send` refuses something filed already with
   `alreadyFiled` unless `again: true`, and `UwUDocs/get` also gives UwUDocs' public `serverKey` so
