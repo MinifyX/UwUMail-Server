@@ -3,6 +3,12 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- Spam filter rule check: no more false overlaps. Rules that could only meet on a made-up address
+  (`*-nl*` and `*@example.org`) are no longer reported as overlapping or partly ineffective; only a
+  rule that holds another one counts.
+
 ## 0.60.0
 
 Update the server before the webmail and the apps. PRM stays off for everybody who has not used it

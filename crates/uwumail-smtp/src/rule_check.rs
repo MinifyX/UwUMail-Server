@@ -16,17 +16,17 @@ use crate::sender_lists::specificity_of;
 
 /// Overlaps reported for one rule at most; a wide pattern can touch hundreds of entries.
 const MAX_CONFLICTS: usize = 5;
-/// Blocks named for a partly overridden allow at most.
-const MAX_PARTLY: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FindingKind {
     /// Inside another rule with the same effect that decides at least as early: deleting it changes nothing.
     Redundant,
-    /// An allow a server or domain block overrides, fully or partly.
+    /// An allow a server or domain block overrides completely.
     Ineffective,
-    /// An allow and a block that both decide and overlap partly.
+    /// An allow and a block where one holds the other and the wider one decides. Rules that only
+    /// could meet on some made-up address (`*-nl*` and `*@example.org`) are not reported: nearly
+    /// every pattern meets every domain that way, so it says nothing.
     Conflict,
     /// The same rule again in the same list.
     Duplicate,
@@ -598,59 +598,32 @@ impl<'a> Checker<'a> {
 
         // An allow a block above overrides.
         if !entry.block {
-            let mut partly = Vec::new();
             for scope in &above {
                 for other in self.near(*scope, index).into_iter().map(|other| &self.entries[other]) {
-                    if !other.block
-                        || other.shape.dimension() != entry.shape.dimension()
-                        || !may_overlap(&other.shape, &entry.shape)
+                    if other.block
+                        && other.shape.dimension() == entry.shape.dimension()
+                        && contains(&other.shape, &entry.shape)
+                        && !self.ranks_between(*scope, index, false, other.key, None)
                     {
-                        continue;
-                    }
-                    let full = contains(&other.shape, &entry.shape)
-                        && !self.ranks_between(*scope, index, false, other.key, None);
-                    if full {
                         found.push(Finding { full: Some(true), ..finding(FindingKind::Ineffective, other) });
                         return;
                     }
-                    partly.push(other);
                 }
-            }
-            for other in partly.into_iter().take(MAX_PARTLY) {
-                found.push(Finding { full: Some(false), ..finding(FindingKind::Ineffective, other) });
             }
         }
 
-        // An allow and a block that overlap: in one list the narrower decides; a person's or domain's block
-        // wins over an allow above. A narrower exception inside a wider rule is what lists are for, and
-        // an allow overridden from above is reported as such.
-        let mut conflicts = 0;
-        let mut overlaps = |others: Vec<usize>, same: bool, found: &mut Vec<Finding>| {
-            for other in others.into_iter().map(|other| &self.entries[other]) {
-                if conflicts >= MAX_CONFLICTS {
-                    return;
-                }
-                if other.block == entry.block
-                    || other.shape.dimension() != entry.shape.dimension()
-                    || !may_overlap(&other.shape, &entry.shape)
-                {
-                    continue;
-                }
-                let (inner, outer) = (contains(&other.shape, &entry.shape), contains(&entry.shape, &other.shape));
-                let exception = (inner && entry.key > other.key) || (outer && other.key > entry.key);
-                if (same && exception) || (!same && (inner || outer)) {
-                    continue;
-                }
-                let wins = if same { entry.key > other.key } else { true };
-                found.push(Finding { wins: Some(wins), ..finding(FindingKind::Conflict, other) });
-                conflicts += 1;
+        // An allow and a block in one list where one holds the other: the narrower decides, so a narrower
+        // rule inside a wider one is an exception (what lists are for) unless the wider one ranks higher.
+        // Across lists an allow overridden from above is reported as ineffective.
+        let conflicts = near.into_iter().map(|other| &self.entries[other]).filter(|other| {
+            if other.block == entry.block || other.shape.dimension() != entry.shape.dimension() {
+                return false;
             }
-        };
-        overlaps(near, true, found);
-        if entry.block {
-            for scope in above {
-                overlaps(self.near(scope, index), false, found);
-            }
+            let (inner, outer) = (contains(&other.shape, &entry.shape), contains(&entry.shape, &other.shape));
+            (inner && entry.key <= other.key) || (outer && other.key <= entry.key)
+        });
+        for other in conflicts.take(MAX_CONFLICTS) {
+            found.push(Finding { wins: Some(entry.key > other.key), ..finding(FindingKind::Conflict, other) });
         }
     }
 }
@@ -765,15 +738,8 @@ mod tests {
         ]);
         assert_eq!(
             found,
-            vec![
-                "2 Redundant spam.example.com",
-                "4 Ineffective example.net",
-                "6 Ineffective *news*",
-                "5 Conflict *@example.org"
-            ]
-            .into_iter()
-            .filter(|line| !line.starts_with('5'))
-            .collect::<Vec<_>>()
+            vec!["2 Redundant spam.example.com", "4 Ineffective example.net"],
+            "*news* only meets *@example.org on made-up addresses: not a finding"
         );
         let all = findings(
             &rules(&[
@@ -784,8 +750,8 @@ mod tests {
             ]),
             0,
         );
+        assert_eq!(all.len(), 1);
         assert_eq!(all[0].full, Some(true));
-        assert_eq!(all[1].full, Some(false), "only news addresses are refused");
 
         let allowed_above = found_in(&[
             "s block domain spam.example.com",
@@ -800,7 +766,7 @@ mod tests {
         let set =
             rules(&["s allow pattern *@partner.example", "d allow domain partner.example", "p block pattern *news*"]);
         let admin = findings_for(&set, ListOwner::Admin, 0);
-        assert!(admin.iter().any(|finding| finding.kind == FindingKind::Conflict), "{admin:?}");
+        assert!(admin.iter().all(|finding| finding.kind != FindingKind::Conflict), "{admin:?}");
         assert!(findings_for(&set, ListOwner::Account(LENI), 0).is_empty());
         let probe = rule(9, "p block pattern *@*partner*");
         assert!(check_for(&set, ListOwner::Account(LENI), &probe, None, 0).is_empty());
@@ -808,17 +774,15 @@ mod tests {
 
     #[test]
     fn overlapping_allow_and_block_name_the_winner_but_not_exceptions() {
-        let all = findings(&rules(&["p allow pattern *@strato.example", "p block pattern *-nl*"]), 0);
-        let summary: Vec<_> = all.iter().map(|finding| (finding.id, finding.kind, finding.wins)).collect();
-        assert_eq!(summary, vec![(1, FindingKind::Conflict, Some(true)), (2, FindingKind::Conflict, Some(false))]);
+        let unrelated = findings(&rules(&["p allow pattern *@strato.example", "p block pattern *-nl*"]), 0);
+        assert!(unrelated.is_empty(), "patterns that only meet on made-up addresses: {unrelated:?}");
 
         let exception = found_in(&["p block domain example.test", "p allow address boss@example.test"]);
         assert!(exception.is_empty(), "{exception:?}");
         let overruled = found_in(&["p allow pattern *@example.test", "p block domain example.test"]);
         assert_eq!(overruled, vec!["1 Conflict example.test", "2 Conflict *@example.test"], "the domain always wins");
         let person_over_server = findings(&rules(&["s allow pattern *@example.test", "p block pattern *news*"]), 0);
-        assert_eq!(person_over_server.len(), 1);
-        assert_eq!((person_over_server[0].id, person_over_server[0].wins), (2, Some(true)));
+        assert!(person_over_server.is_empty(), "{person_over_server:?}");
     }
 
     #[test]
