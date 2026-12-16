@@ -182,6 +182,7 @@ impl Store {
             )?;
             // Offered as a sender right away (see `Store::add_alias`).
             let address = format!("{local}@{domain}");
+            crate::honeypot::forget_trap(tx, &address)?;
             let mut granted = Granted::default();
             grant_identity(tx, account_id, &address, "", &mut granted)?;
             Ok((OwnAddress { address, kind: "alias".into(), own: true, created_at }, granted))

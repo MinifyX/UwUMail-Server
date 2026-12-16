@@ -154,6 +154,9 @@ pub struct HoneypotTrap {
     pub login: String,
     pub language: String,
     pub created_at: i64,
+    /// A real account or address has this name (from before traps were dropped with it): the
+    /// trap does nothing.
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -223,6 +226,14 @@ fn taken(conn: &Connection, login: &str) -> Result<bool> {
         Some(id) => crate::forward_addresses::address_in_use(conn, local, id),
         None => Ok(false),
     }
+}
+
+/// Drops the decoy or bait named `login`: a real account or address takes the name now, and the
+/// trap must not come back when that one is deleted later.
+pub(crate) fn forget_trap(conn: &Connection, login: &str) -> Result<()> {
+    conn.execute("DELETE FROM honeypot_decoys WHERE login = ?1", [login])?;
+    conn.execute("DELETE FROM honeypot_baits WHERE login = ?1", [login])?;
+    Ok(())
 }
 
 fn is_trap(conn: &Connection, login: &str) -> Result<bool> {
@@ -432,10 +443,15 @@ impl Store {
         let Some(address) = address_of(ip) else {
             return Ok(());
         };
-        // The admin's own networks are never blocked, so testing the honeypot locks nobody out.
+        // Networks the admin exempted are never blocked, so testing the honeypot locks nobody out.
         // Nor are house, container or carrier networks: behind a proxy or NAT one decoy login would lock out everyone.
         if self.auth_limiter().is_exempt(address) || !crate::limiter::public(address) {
             return Ok(());
+        }
+        // A public address several real accounts log in from (office, carrier NAT, VPN exit): one
+        // stranger there says nothing about the rest, so it is only logged.
+        if self.auth_limiter().is_shared(address) {
+            return self.honeypot_log(&address.to_string(), login, "", "", "notBlocked", "shared").await;
         }
         let network = crate::limiter::key(address);
         let since = now();
@@ -490,8 +506,9 @@ impl Store {
         let Some(address) = address_of(ip) else {
             return false;
         };
-        // Nor are house, container or carrier networks: behind a proxy or NAT one decoy login would lock out everyone.
-        if self.auth_limiter().is_exempt(address) || !crate::limiter::public(address) {
+        // Nor are house, container, carrier or shared networks: behind a proxy or NAT one decoy login would lock out everyone.
+        let limiter = self.auth_limiter();
+        if limiter.is_exempt(address) || !crate::limiter::public(address) || limiter.is_shared(address) {
             return false;
         }
         let blocks = self.inner.honeypot.blocks.read().expect("honeypot blocks poisoned");
@@ -523,7 +540,12 @@ impl Store {
     }
 
     /// Lets real accounts log in from `network` again. Returns whether it was blocked.
+    /// Any address of the network will do, with or without a `/64` or `/32`.
     pub async fn unblock_honeypot(&self, network: &str) -> Result<bool> {
+        let bare = network.trim().split('/').next().unwrap_or_default();
+        let network =
+            bare.parse::<IpAddr>().map(|ip| crate::limiter::key(ip).to_string()).unwrap_or_else(|_| network.to_owned());
+        let network = network.as_str();
         let key = network.to_owned();
         let found =
             self.write(move |tx| Ok(tx.execute("DELETE FROM honeypot_blocks WHERE network = ?1", [key])? > 0)).await?;
@@ -607,7 +629,9 @@ impl Store {
                 Ok(events + tx.execute("DELETE FROM honeypot_blocks WHERE until <= ?1", [at])?)
             })
             .await?;
-        self.inner.honeypot.blocks.write().expect("honeypot blocks poisoned").retain(|_, until| *until > at);
+        // Read again rather than only trimmed, so `uwumail-server honeypot unblock` reaches a running server too.
+        // shortcut: a block written during this re-read may drop out of memory until the next round; a notify channel would close that.
+        self.restore_honeypot_blocks().await?;
         if let Some(decoy) = self.inner.honeypot.decoy.get() {
             decoy
                 .write(|tx| {
@@ -682,9 +706,13 @@ impl Store {
         self.read(move |conn| {
             let mut stmt = conn.prepare(&format!("SELECT login, language, created_at FROM {table} ORDER BY login"))?;
             let rows = stmt.query_map([], |row| {
-                Ok(HoneypotTrap { login: row.get(0)?, language: row.get(1)?, created_at: row.get(2)? })
+                Ok(HoneypotTrap { login: row.get(0)?, language: row.get(1)?, created_at: row.get(2)?, hidden: false })
             })?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            let mut traps = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            for trap in &mut traps {
+                trap.hidden = taken(conn, &trap.login)?;
+            }
+            Ok(traps)
         })
         .await
     }
@@ -739,7 +767,7 @@ impl Store {
                     params![login, hash, language, seed, created_at],
                 )?,
             };
-            Ok(HoneypotTrap { login, language, created_at })
+            Ok(HoneypotTrap { login, language, created_at, hidden: false })
         })
         .await
     }
@@ -1173,5 +1201,37 @@ mod tests {
         assert_eq!(rows, 0);
         assert!(store.inner.honeypot.blocks.read().unwrap().is_empty());
         assert_eq!(store.honeypot_suggestions().await.unwrap(), ["test@example.org"]);
+    }
+
+    #[tokio::test]
+    async fn a_shared_address_is_logged_but_not_blocked() {
+        let (_dir, store, _) = server().await;
+        store.add_honeypot_decoy("admin@example.org", "en").await.unwrap();
+        let ip: IpAddr = ATTACKER.parse().unwrap();
+        store.auth_limiter().record_success(ip, "leni@example.org");
+        store.auth_limiter().record_success(ip, "kai@example.org");
+        assert!(matches!(login(&store, "admin@example.org", "x", "imap", ATTACKER).await, MailAuth::Decoy(_)));
+        assert!(store.honeypot_blocks().await.unwrap().is_empty());
+        assert!(!store.is_honeypot_blocked(ATTACKER));
+        let kinds: Vec<String> =
+            store.honeypot_events(Some(ATTACKER.into()), None, 10).await.unwrap().into_iter().map(|e| e.kind).collect();
+        assert_eq!(kinds, ["login", "notBlocked"]);
+    }
+
+    #[tokio::test]
+    async fn a_real_address_with_a_trap_s_name_drops_the_trap() {
+        let (_dir, store, _) = server().await;
+        store.add_honeypot_decoy("admin@example.org", "en").await.unwrap();
+        store.add_alias("admin@example.org", "leni@example.org").await.unwrap();
+        assert!(store.honeypot_decoys().await.unwrap().is_empty(), "the alias took the name for good");
+        // A trap from before that rule shows as hidden while the name is taken.
+        store
+            .write(|tx| {
+                tx.execute("INSERT INTO honeypot_baits (login, password_hash, seed, created_at) VALUES ('admin@example.org', 'x', 1, 0)", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert!(store.honeypot_baits().await.unwrap()[0].hidden);
     }
 }

@@ -138,6 +138,7 @@ impl Store {
                  ON CONFLICT (local_part, domain_id) DO UPDATE SET targets = excluded.targets, note = excluded.note",
                 params![local, domain_id, normalized.join("\n"), note, created_at],
             )?;
+            crate::honeypot::forget_trap(tx, &own)?;
             let created_at = tx.query_row(
                 "SELECT created_at FROM forward_addresses WHERE local_part = ?1 AND domain_id = ?2",
                 params![local, domain_id],

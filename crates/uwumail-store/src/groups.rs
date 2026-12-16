@@ -266,6 +266,7 @@ impl Store {
                 let id = tx.last_insert_rowid();
                 let mut granted = Granted::default();
                 let address = format!("{local}@{domain}");
+                crate::honeypot::forget_trap(tx, &address)?;
                 set_members(tx, id, &address, &name, Some(&members), new.members_may_send_as, &mut granted)?;
                 Ok((load_one(tx, id)?, granted))
             })

@@ -51,6 +51,16 @@ pub enum Command {
     /// Backups to an SFTP server, an S3 bucket or a folder, set up in the admin panel.
     #[command(subcommand)]
     Backup(BackupCommand),
+    /// The login honeypot.
+    #[command(subcommand)]
+    Honeypot(HoneypotCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HoneypotCommand {
+    /// Let real accounts log in from a network the honeypot blocked again (any address of it). A
+    /// running server takes it within an hour, or at once after a restart.
+    Unblock { network: String },
 }
 
 #[derive(Debug, Subcommand)]
