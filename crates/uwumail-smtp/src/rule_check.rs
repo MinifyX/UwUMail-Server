@@ -776,6 +776,14 @@ mod tests {
     fn overlapping_allow_and_block_name_the_winner_but_not_exceptions() {
         let unrelated = findings(&rules(&["p allow pattern *@strato.example", "p block pattern *-nl*"]), 0);
         assert!(unrelated.is_empty(), "patterns that only meet on made-up addresses: {unrelated:?}");
+        let set = rules(&[
+            "p allow pattern *@accounts.google.example",
+            "p block pattern *@inwx.example",
+            "p allow pattern *@revolut.example",
+        ]);
+        let probe = rule(9, "p block pattern *hoosport*");
+        let found = check_for(&set, ListOwner::Account(LENI), &probe, None, 0);
+        assert!(found.is_empty(), "a word pattern next to whole domains: {found:?}");
 
         let exception = found_in(&["p block domain example.test", "p allow address boss@example.test"]);
         assert!(exception.is_empty(), "{exception:?}");
