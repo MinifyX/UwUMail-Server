@@ -3,6 +3,12 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.60.2
+
+- UwUDocs: Receipts filed by themselves leave out PDFs that are no receipt by their name (terms,
+  cancellation forms, privacy notes, activity reports). A mail with only such PDFs is filed as a
+  whole mail.
+
 ## 0.60.1
 
 - Spam filter rule check: no more false overlaps. Rules that could only meet on a made-up address

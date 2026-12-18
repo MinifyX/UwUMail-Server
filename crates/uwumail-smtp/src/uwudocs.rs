@@ -56,6 +56,35 @@ pub async fn file(
     result
 }
 
+/// A PDF next to the bill that is no receipt (terms, cancellation form, activity report), by its
+/// name: the mail's PDFs cannot be read here. A name with a word that begins with bill or receipt always counts.
+fn side_paper(name: &str) -> bool {
+    let name = name.to_lowercase();
+    const RECEIPT: &[&str] = &["rechnung", "invoice", "beleg", "quittung", "receipt", "gutschrift", "credit"];
+    const SIDE: &[&str] = &[
+        "agb",
+        "geschäftsbedingungen",
+        "bedingungen",
+        "terms",
+        "conditions",
+        "widerruf",
+        "withdrawal",
+        "datenschutz",
+        "privacy",
+        "policy",
+        "bericht",
+        "report",
+        "aktivität",
+        "activity",
+        "preisliste",
+        "produktinformation",
+        "newsletter",
+    ];
+    // At a word's start only: „Abrechnungsaktivitäten“ is no „Rechnung“.
+    let receipt = name.split(|c: char| !c.is_alphanumeric()).any(|word| RECEIPT.iter().any(|w| word.starts_with(w)));
+    !receipt && SIDE.iter().any(|w| name.contains(w))
+}
+
 /// Files a delivered receipt in the background when the account wants that: its PDFs, or the
 /// whole mail when it has none. Never in the way of the delivery.
 pub(crate) fn file_receipt(
@@ -87,7 +116,8 @@ pub async fn file_receipt_now(
         return Ok(());
     }
     let Some(record) = store.emails_by_ids(account_id, vec![email_id]).await?.pop() else { return Ok(()) };
-    let documents = store.receipt_documents_of_email(email_id).await?;
+    let mut documents = store.receipt_documents_of_email(email_id).await?;
+    documents.retain(|(_, name)| name.as_deref().is_none_or(|name| !side_paper(name)));
     let files = if documents.is_empty() {
         let head = IntakeHead {
             filename: mail_filename(subject),
@@ -135,6 +165,22 @@ pub async fn file_receipt_now(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn side_papers_are_not_filed() {
+        for name in [
+            "AGB.pdf",
+            "Widerrufsformular.pdf",
+            "Bericht zu den Abrechnungsaktivitäten.pdf",
+            "billing_activity_report.pdf",
+            "Datenschutzhinweise.pdf",
+        ] {
+            assert!(side_paper(name), "{name}");
+        }
+        for name in ["Rechnung_4711.pdf", "Invoice-2026-12.pdf", "Beleg.pdf", "Rechnungsbericht.pdf", "scan.pdf"] {
+            assert!(!side_paper(name), "{name}");
+        }
+    }
 
     #[test]
     fn mail_file_names() {
