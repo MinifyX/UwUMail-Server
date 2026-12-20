@@ -125,6 +125,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0116_trap_sources.sql"),
     include_str!("migrations/0117_prm_channels.sql"),
     include_str!("migrations/0118_prm_suggestions.sql"),
+    include_str!("migrations/0119_space.sql"),
 ];
 const MAX_IDLE_READERS: usize = 8;
 

@@ -388,6 +388,18 @@ impl ChangeLog {
         before: Option<&str>,
         after: Option<&str>,
     ) -> Result<()> {
+        // Tasks of a Space list are SpaceTasks, for its owner (docs/jmap-space.md).
+        if crate::space::is_list(conn, collection)? {
+            let change = match (before == Some("VTODO"), after == Some("VTODO")) {
+                (false, true) => Some("created"),
+                (true, true) => Some("updated"),
+                (true, false) => Some("destroyed"),
+                (false, false) => None,
+            };
+            if let Some(change) = change {
+                self.record_for(conn, collection.account_id, crate::space::TASK_TYPE, resource_id, change)?;
+            }
+        }
         // Only events are CalendarEvents; tasks and journal entries stay CalDAV's.
         let (_, entry_type, component) = collection.kind.jmap_types();
         let change = match (before == Some(component), after == Some(component)) {
@@ -416,6 +428,13 @@ impl ChangeLog {
         resource_id: i64,
         component: &str,
     ) -> Result<()> {
+        if component == "VTODO" {
+            for (collection, change) in [(source, "destroyed"), (target, "created")] {
+                if crate::space::is_list(conn, collection)? {
+                    self.record_for(conn, collection.account_id, crate::space::TASK_TYPE, resource_id, change)?;
+                }
+            }
+        }
         let (_, entry_type, wanted) = target.kind.jmap_types();
         if component != wanted {
             return Ok(());
@@ -636,6 +655,14 @@ pub(crate) fn delete_collection(tx: &Transaction<'_>, log: &mut ChangeLog, colle
     }
     for account_id in audience(tx, collection)? {
         log.whole_collection(tx, account_id, collection, "destroyed")?;
+    }
+    if crate::space::is_list(tx, collection)? {
+        let mut stmt = tx.prepare("SELECT id FROM dav_resources WHERE collection_id = ?1 AND component = 'VTODO'")?;
+        let tasks: Vec<i64> = stmt.query_map([collection.id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        drop(stmt);
+        for task in tasks {
+            log.record_for(tx, collection.account_id, crate::space::TASK_TYPE, task, "destroyed")?;
+        }
     }
     tx.execute("DELETE FROM dav_collections WHERE id = ?1", [collection.id])?;
     crate::prm::calendar_deleted(tx, log, collection)?;

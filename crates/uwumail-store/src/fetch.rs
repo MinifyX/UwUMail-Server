@@ -449,34 +449,54 @@ fn secret_key(conn: &Connection) -> Result<[u8; 32]> {
 
 fn cipher(key: &[u8; 32]) -> Result<LessSafeKey> {
     let unbound = UnboundKey::new(&AES_256_GCM, key)
-        .map_err(|_| StoreError::Internal("the key for provider passwords is unusable".into()))?;
+        .map_err(|_| StoreError::Internal("the server's sealing key is unusable".into()))?;
     Ok(LessSafeKey::new(unbound))
+}
+
+/// The server's sealing key, ready for [`seal_with`] and [`unseal_with`] over many rows.
+pub(crate) fn sealer(conn: &Connection) -> Result<LessSafeKey> {
+    cipher(&secret_key(conn)?)
+}
+
+/// The sealing key if there is one yet; never makes it, so it works on a read-only connection.
+pub(crate) fn existing_sealer(conn: &Connection) -> Result<Option<LessSafeKey>> {
+    match get_setting(conn, SECRET_KEY)?.and_then(|value| <[u8; 32]>::try_from(hex::decode(value).ok()?).ok()) {
+        Some(key) => Ok(Some(cipher(&key)?)),
+        None => Ok(None),
+    }
 }
 
 /// Seals a password: a fresh nonce, then the sealed bytes behind it.
 pub(crate) fn seal(conn: &Connection, password: &str) -> Result<Vec<u8>> {
-    let key = cipher(&secret_key(conn)?)?;
+    seal_with(&sealer(conn)?, password, b"")
+}
+
+/// `aad` binds the sealed bytes to where they belong; the same is needed to unseal.
+pub(crate) fn seal_with(key: &LessSafeKey, plain: &str, aad: &[u8]) -> Result<Vec<u8>> {
     let nonce = random_bytes::<NONCE_LEN>();
-    let mut sealed = password.as_bytes().to_vec();
-    key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut sealed)
-        .map_err(|_| StoreError::Internal("sealing a provider password failed".into()))?;
+    let mut sealed = plain.as_bytes().to_vec();
+    key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), &mut sealed)
+        .map_err(|_| StoreError::Internal("sealing failed".into()))?;
     let mut out = nonce.to_vec();
     out.append(&mut sealed);
     Ok(out)
 }
 
 pub(crate) fn unseal(conn: &Connection, sealed: &[u8]) -> Result<String> {
+    unseal_with(&sealer(conn)?, sealed, b"")
+}
+
+pub(crate) fn unseal_with(key: &LessSafeKey, sealed: &[u8], aad: &[u8]) -> Result<String> {
     if sealed.len() <= NONCE_LEN {
-        return Err(StoreError::Internal("a stored provider password is too short to be one".into()));
+        return Err(StoreError::Internal("a sealed value is too short to be one".into()));
     }
-    let key = cipher(&secret_key(conn)?)?;
     let mut nonce = [0u8; NONCE_LEN];
     nonce.copy_from_slice(&sealed[..NONCE_LEN]);
     let mut buffer = sealed[NONCE_LEN..].to_vec();
     let plain = key
-        .open_in_place(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut buffer)
-        .map_err(|_| StoreError::Internal("a stored provider password could not be read".into()))?;
-    String::from_utf8(plain.to_vec()).map_err(|_| StoreError::Internal("a stored provider password is not text".into()))
+        .open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(aad), &mut buffer)
+        .map_err(|_| StoreError::Internal("a sealed value could not be read".into()))?;
+    String::from_utf8(plain.to_vec()).map_err(|_| StoreError::Internal("a sealed value is not text".into()))
 }
 
 /// Keeps a provider's error message short enough for a table and a page.

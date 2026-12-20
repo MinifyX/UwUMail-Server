@@ -17,7 +17,7 @@ const MAX_QUERY_LIMIT: usize = 1000;
 /// Signal rows one PrmSignal/query returns at most.
 const MAX_SIGNALS: usize = 2000;
 
-fn id_of(ctx: &Ctx<'_>, prefix: &str, value: &str) -> Option<i64> {
+pub(super) fn id_of(ctx: &Ctx<'_>, prefix: &str, value: &str) -> Option<i64> {
     ctx.resolve(value).and_then(|id| parse_prefixed(prefix, id))
 }
 
@@ -29,7 +29,7 @@ fn card_of(ctx: &Ctx<'_>, value: &Value) -> MethodResult<i64> {
 }
 
 /// A /get over objects the store already turned into JSON.
-fn get_response(
+pub(super) fn get_response(
     ctx: &Ctx<'_>,
     args: &Value,
     state: String,
@@ -64,7 +64,7 @@ fn get_response(
 /// The ids a /get asks for, as sent and as row ids.
 type Requested = (Option<Vec<String>>, Option<Vec<i64>>);
 
-fn requested_ids(ctx: &Ctx<'_>, args: &Value, prefix: &str) -> MethodResult<Requested> {
+pub(super) fn requested_ids(ctx: &Ctx<'_>, args: &Value, prefix: &str) -> MethodResult<Requested> {
     let requested = get_ids(args)?;
     if requested.as_ref().is_some_and(|ids| ids.len() > MAX_OBJECTS_IN_GET) {
         return Err(MethodError::kind("requestTooLarge"));
@@ -330,7 +330,7 @@ pub async fn signal_query(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
 
 // --- Prm/* -----------------------------------------------------------------------------------
 
-fn method_error(err: uwumail_store::StoreError) -> MethodError {
+pub(super) fn method_error(err: uwumail_store::StoreError) -> MethodError {
     match err {
         uwumail_store::StoreError::Rule { code: "invalidProperties", message } => {
             MethodError::invalid_arguments(message)

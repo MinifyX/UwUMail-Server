@@ -104,6 +104,9 @@ const TYPES: &[&str] = &[
     "NewsSource",
     "NewsCollection",
     "NewsItem",
+    "SpaceNote",
+    "Journal",
+    "SpaceTask",
 ];
 
 #[derive(Deserialize)]

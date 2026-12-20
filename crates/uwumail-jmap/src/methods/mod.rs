@@ -29,6 +29,7 @@ mod shipment;
 mod sieve;
 pub mod signatures;
 mod snippet;
+mod space;
 pub(crate) mod spam_admin;
 mod submission;
 mod suggest;
@@ -47,8 +48,8 @@ use crate::api::requires;
 use crate::error::{MethodError, MethodResult};
 use crate::session::{
     ASSIST, AVAILABILITY, BACKUPS, BIRTHDAYS, CALENDARS, CALENDARS_PARSE, CONTACTS, CORE, IMAGETEXT, MAIL, MASKED, MCP,
-    NEWS, PRM, PRMCHANNELS, PROFILE, RECEIPTS, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SPAMADMIN, SUBMISSION,
-    SUGGEST, UNSUBSCRIBE, UWUDOCS, VACATION, VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
+    NEWS, PRM, PRMCHANNELS, PROFILE, RECEIPTS, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SPACE, SPAMADMIN,
+    SUBMISSION, SUGGEST, UNSUBSCRIBE, UWUDOCS, VACATION, VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
 };
 use crate::sharing::{self, PRINCIPALS, SharedView};
 use crate::{Inner, MAX_OBJECTS_IN_GET, MAX_OBJECTS_IN_SET, ids};
@@ -87,6 +88,7 @@ pub const KNOWN_CAPABILITIES: &[&str] = &[
     MCP,
     NEWS,
     UWUDOCS,
+    SPACE,
 ];
 
 pub(crate) use calendar_event::event_for_alerts;
@@ -111,6 +113,10 @@ pub(crate) const DAV_TYPES: &[&str] = &[
     "PrmPhotoSource",
     "PrmPhotoPerson",
     "Prm",
+    "SpaceNote",
+    "Journal",
+    "SpaceTask",
+    "Space",
 ];
 
 /// The most suggestions one `AddressSuggestion/query` returns.
@@ -294,6 +300,7 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         "Assist" | "AssistProvider" | "AssistSettings" | "AssistLabel" => ASSIST,
         "BackupEmail" => BACKUPS,
         "UwUDocs" => UWUDOCS,
+        "SpaceNote" | "Journal" | "SpaceTask" | "Space" => SPACE,
         _ => return Err(MethodError::kind("unknownMethod")),
     };
     if !requires(capability, &ctx.using) {
@@ -314,6 +321,10 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
     // Private notes on contacts live in the address books: off with CardDAV, like ContactCard.
     if capability == PRM || capability == PRMCHANNELS {
         address_book::check_enabled(ctx)?;
+    }
+    // Tasks live in a calendar: Space goes with CalDAV (docs/jmap-space.md).
+    if capability == SPACE {
+        calendar::check_enabled(ctx)?;
     }
     // News switched off by the admin: as if the server had none (docs/news.md).
     if capability == NEWS && !crate::session::news_on(&ctx.jmap.store, &ctx.account) {
@@ -546,11 +557,28 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "AssistLabel/apply" => single(assist::label_apply(ctx, &args).await?),
         "AssistLabel/suggest" => single(assist::label_suggest(ctx, &args).await?),
         "AssistLabel/checkOverlap" => single(assist::label_check_overlap(ctx, &args).await?),
+        "Space/capture" => single(space::capture(ctx, &args).await?),
+        _ if capability_of_space(name).is_some() => {
+            let (type_name, method) = name.split_once('/').unwrap_or_default();
+            let kind = capability_of_space(name).unwrap_or(uwumail_store::space::Kind::Note);
+            match method {
+                "get" => single(space::get(ctx, &args, kind).await?),
+                "changes" => single(changes(ctx, &args, type_name, kind.prefix()).await?),
+                "query" => single(space::query(ctx, &args, kind).await?),
+                "queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
+                "set" => single(space::set(ctx, &args, kind).await?),
+                _ => Err(MethodError::kind("unknownMethod")),
+            }
+        }
         "BackupEmail/query" => single(backup_email::query(ctx, &args).await?),
         "BackupEmail/get" => single(backup_email::get(ctx, &args).await?),
         "BackupEmail/restore" => single(backup_email::restore(ctx, &args).await?),
         _ => Err(MethodError::kind("unknownMethod")),
     }
+}
+
+fn capability_of_space(name: &str) -> Option<uwumail_store::space::Kind> {
+    space::kind_of(name.split('/').next().unwrap_or_default())
 }
 
 /// `ids` of a /get call: `None` means all, which the caller may refuse for large types.
