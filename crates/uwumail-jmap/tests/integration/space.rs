@@ -91,6 +91,11 @@ async fn capture_keeps_raw_text_sealed_in_the_inbox() {
     let off = server.call_as("solo@example.org", "SpaceNote/get", json!({})).await;
     assert_eq!(off["type"], "accountNotSupportedByMethod", "{off}");
 
+    // Reads before anything was sealed must not try to make the key on a read-only connection.
+    let all = server.call("SpaceNote/get", json!({})).await;
+    assert_eq!(all["list"], json!([]), "{all}");
+    let found = server.call("Journal/query", json!({ "filter": { "text": "x" } })).await;
+    assert_eq!(found["ids"], json!([]), "{found}");
     let before = server.call("SpaceNote/get", json!({ "ids": [] })).await["state"].clone();
     let captured = server.call("Space/capture", json!({ "text": "Geheimnis Zahnarzt anrufen" })).await;
     let id = captured["id"].as_str().unwrap_or_else(|| panic!("{captured}")).to_owned();
@@ -227,6 +232,22 @@ async fn tasks_are_vtodos_in_the_space_list() {
     let apple = server.call("SpaceTask/get", json!({ "ids": inbox })).await["list"][0].clone();
     assert_eq!(apple["title"], "Blumen gießen");
     assert_eq!(apple["order"], 5);
+
+    // A new due date drops Apple's DTSTART; a repeating task is not ticked off as a whole.
+    let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Apple Inc.//Reminders//EN\r\nBEGIN:VTODO\r\nUID:apple-2\r\n\
+               DTSTAMP:20261220T100000Z\r\nSUMMARY:Gießen\r\nDTSTART;TZID=Europe/Berlin:20990105T090000\r\n\
+               DUE;TZID=Europe/Berlin:20990105T100000\r\nRRULE:FREQ=WEEKLY\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+    let (status, body) = server.send(MINI, "PUT", &format!("{path}apple-2.ics"), ics.into()).await;
+    assert!(status.is_success(), "{status} {body}");
+    let planned = server.call("SpaceTask/query", json!({ "filter": { "text": "Gießen" } })).await["ids"].clone();
+    let weekly =
+        planned.as_array().unwrap().iter().find(|id| id != &&apple["id"]).unwrap().as_str().unwrap().to_owned();
+    let moved = server.call("SpaceTask/set", json!({ "update": { &weekly: { "due": "2099-01-02" } } })).await;
+    assert_eq!(moved["updated"][&weekly]["due"], "2099-01-02", "{moved}");
+    let (_, body) = server.send(MINI, "GET", &format!("{path}apple-2.ics"), String::new()).await;
+    assert!(!body.contains("DTSTART") && body.contains("DUE;VALUE=DATE:20990102"), "{body}");
+    let done = server.call("SpaceTask/set", json!({ "update": { &weekly: { "done": true } } })).await;
+    assert_eq!(done["notUpdated"][&weekly]["properties"], json!(["done"]), "{done}");
 
     // Deleting over CalDAV is a destroyed SpaceTask.
     let state = server.call("SpaceTask/get", json!({ "ids": [] })).await["state"].clone();

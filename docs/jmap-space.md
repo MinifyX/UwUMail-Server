@@ -26,8 +26,8 @@ Only the account itself gets it, never shared accounts. Without it in `using`, t
 are `unknownMethod`; with CalDAV off they are `accountNotSupportedByMethod`.
 
 Every type has `/get`, `/changes`, `/query` and `/set` (`/queryChanges` answers
-`cannotCalculateChanges`). `/get` with `ids: null` returns at most `maxObjectsInGet` objects; page
-with `/query` (`limit` at most 5,000). Patches replace whole properties (`tags/0` is refused).
+`cannotCalculateChanges`). `/get` with `ids: null` answers `requestTooLarge` when there are more
+than `maxObjectsInGet` objects; ask for ids from `/query` (`limit` at most 5,000). Patches replace whole properties (`tags/0` is refused).
 Server-set properties (`id`, `createdAt`, `updatedAt`, ...) may be echoed unchanged; any other
 value or an unknown property gives `invalidProperties`. All three are push types.
 
@@ -77,9 +77,9 @@ VTODO properties of the task properties that changed and keeps everything else.
 |---|---|---|
 | `title` | `SUMMARY` (≤ `maxTitleChars`) | client |
 | `notes` | `DESCRIPTION` (≤ `maxTextChars`) | client |
-| `due` | `DUE`: `YYYY-MM-DD` (`VALUE=DATE`) or local `YYYY-MM-DDTHH:MM:SS` in the account's time zone (stored in UTC) \| `null` | client |
+| `due` | `DUE`: `YYYY-MM-DD` (`VALUE=DATE`) or local `YYYY-MM-DDTHH:MM:SS` in the account's time zone (stored in UTC; a client's `TZID` is converted) \| `null`. A new `due` drops `DTSTART` | client |
 | `bucket` | see below | client |
-| `done` | `STATUS:COMPLETED` (+ `COMPLETED`, `PERCENT-COMPLETE:100`); `false` writes `NEEDS-ACTION` | client |
+| `done` | `STATUS:COMPLETED` (+ `COMPLETED`, `PERCENT-COMPLETE:100`); `false` writes `NEEDS-ACTION`. Refused (`invalidProperties`) on a repeating task (`RRULE`) | client |
 | `order` | `X-APPLE-SORT-ORDER` (integer) \| `null` | client |
 | `parentId` | `RELATED-TO;RELTYPE=PARENT` with the parent's UID \| `null` (no cycles) | client |
 | `updatedAt` | `UTCDate` of the last write | server |
@@ -97,7 +97,7 @@ Filter: `bucket`, `done`, `parentId` (id or `null`), `text` (title or notes). So
 
 Notes and journal entries are rows of their own; their text and tags are sealed with AES-256-GCM
 under the server key that already seals the passwords of fetched mailboxes (setting
-`fetch.secret_key`). Only state, pinned, the day, the private flag and times stay readable. The
+`fetch.secret_key`), bound to the table and account. The key is made on the first write. Only state, pinned, the day, the private flag and times stay readable. The
 server can read everything, so search, the AI and reminders work without the person logged in.
 
 The key sits in the settings table of the same database, so a database backup or restore carries

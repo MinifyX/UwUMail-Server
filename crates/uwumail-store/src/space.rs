@@ -22,7 +22,7 @@ use crate::dav::{
     ChangeLog, DavCollection, DavKind, DavPrecondition, DavWrite, DavWriteOutcome, NewDavCollection, delete_entry,
     insert_collection, own_collection, put_entry,
 };
-use crate::fetch::{seal_with, sealer, unseal_with};
+use crate::fetch::{existing_sealer, seal_with, sealer, unseal_with};
 use crate::itip::{Component, Property, unescape};
 use crate::prm::{bad, day_of, forbidden, over_quota, parse_date, timezone, utc_date};
 use crate::prm2::parse_prefixed;
@@ -229,6 +229,27 @@ fn query(kind: Kind, mut objects: Vec<Value>, filter: Option<&Value>, sort: Opti
     Ok(objects.iter().map(id).collect())
 }
 
+/// Binds sealed text to its table and account, so it cannot be moved to another row's account.
+fn aad(table: &str, account_id: i64) -> Vec<u8> {
+    format!("{table}:{account_id}").into_bytes()
+}
+
+/// The key to unseal with (`Some(None)` when only plain columns are wanted), or `None` when there
+/// is no key yet: then nothing was ever sealed, and the caller answers empty without making one,
+/// since readers are read-only connections.
+fn read_key(conn: &Connection, unseal: bool) -> Result<Option<Option<LessSafeKey>>> {
+    if !unseal {
+        return Ok(Some(None));
+    }
+    Ok(existing_sealer(conn)?.map(Some))
+}
+
+fn unseal_content(key: Option<&LessSafeKey>, sealed: &[u8], aad: &[u8]) -> Result<Value> {
+    let Some(key) = key else { return Ok(Value::Null) };
+    serde_json::from_str(&unseal_with(key, sealed, aad)?)
+        .map_err(|_| StoreError::Internal("a sealed Space entry is not JSON".into()))
+}
+
 fn count(conn: &Connection, table: &str, account_id: i64) -> Result<i64> {
     Ok(conn.query_row(&format!("SELECT count(*) FROM {table} WHERE account_id = ?1"), [account_id], |row| row.get(0))?)
 }
@@ -255,10 +276,8 @@ fn check_bytes(conn: &Connection, account_id: i64, table: &str, replacing: Optio
 
 const NOTE_COLUMNS: &str = "id, state, pinned, source_id, sealed, created_at, updated_at";
 
-fn note_row(key: &LessSafeKey, row: &rusqlite::Row<'_>) -> Result<Value> {
-    let sealed: Vec<u8> = row.get(4)?;
-    let content: Value = serde_json::from_str(&unseal_with(key, &sealed)?)
-        .map_err(|_| StoreError::Internal("a sealed note is not JSON".into()))?;
+fn note_row(key: Option<&LessSafeKey>, account_id: i64, row: &rusqlite::Row<'_>) -> Result<Value> {
+    let content = unseal_content(key, &row.get::<_, Vec<u8>>(4)?, &aad("space_notes", account_id))?;
     Ok(json!({
         "id": format!("sn{}", row.get::<_, i64>(0)?),
         "state": row.get::<_, String>(1)?,
@@ -271,8 +290,11 @@ fn note_row(key: &LessSafeKey, row: &rusqlite::Row<'_>) -> Result<Value> {
     }))
 }
 
-fn notes(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<Value>> {
-    let key = sealer(conn)?;
+/// Notes with their text and tags, or with those `null` when `unseal` is false (a /query that
+/// needs neither).
+fn notes(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool) -> Result<Vec<Value>> {
+    let Some(key) = read_key(conn, unseal)? else { return Ok(Vec::new()) };
+    let key = key.as_ref();
     let mut out = Vec::new();
     match ids {
         None => {
@@ -280,7 +302,7 @@ fn notes(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<
                 conn.prepare(&format!("SELECT {NOTE_COLUMNS} FROM space_notes WHERE account_id = ?1 ORDER BY id"))?;
             let mut rows = stmt.query([account_id])?;
             while let Some(row) = rows.next()? {
-                out.push(note_row(&key, row)?);
+                out.push(note_row(key, account_id, row)?);
             }
         }
         Some(ids) => {
@@ -288,7 +310,7 @@ fn notes(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<
                 .prepare_cached(&format!("SELECT {NOTE_COLUMNS} FROM space_notes WHERE account_id = ?1 AND id = ?2"))?;
             for id in ids {
                 if let Some(row) = stmt.query(params![account_id, id])?.next()? {
-                    out.push(note_row(&key, row)?);
+                    out.push(note_row(key, account_id, row)?);
                 }
             }
         }
@@ -298,8 +320,8 @@ fn notes(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<
 
 fn one(conn: &Connection, kind: Kind, account_id: i64, id: i64) -> Result<Map<String, Value>> {
     let found = match kind {
-        Kind::Note => notes(conn, account_id, Some(&[id]))?,
-        Kind::Journal => journal(conn, account_id, Some(&[id]))?,
+        Kind::Note => notes(conn, account_id, Some(&[id]), true)?,
+        Kind::Journal => journal(conn, account_id, Some(&[id]), true)?,
         Kind::Task => tasks(conn, account_id, Some(&[id]))?,
     };
     found.into_iter().next().and_then(|object| object.as_object().cloned()).ok_or_else(|| not_found(kind, id))
@@ -313,7 +335,7 @@ fn write_note(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object: &M
         _ => return Err(bad("state", "inbox or note")),
     };
     let content = json!({ "text": text(object, "text", MAX_TEXT_CHARS)?, "tags": tags(object)? });
-    let sealed = seal_with(&sealer(tx)?, &content.to_string())?;
+    let sealed = seal_with(&sealer(tx)?, &content.to_string(), &aad("space_notes", account_id))?;
     check_bytes(tx, account_id, "space_notes", id, sealed.len())?;
     let pinned = flag(object, "pinned")?;
     let now = now();
@@ -343,8 +365,9 @@ fn write_note(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object: &M
 
 const JOURNAL_COLUMNS: &str = "id, day, private, sealed, created_at, updated_at";
 
-fn journal(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<Value>> {
-    let key = sealer(conn)?;
+fn journal(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool) -> Result<Vec<Value>> {
+    let Some(key) = read_key(conn, unseal)? else { return Ok(Vec::new()) };
+    let aad = aad("space_journal", account_id);
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {JOURNAL_COLUMNS} FROM space_journal WHERE account_id = ?1 AND (?2 IS NULL OR id = ?2) ORDER BY day"
     ))?;
@@ -356,9 +379,7 @@ fn journal(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Ve
     for id in wanted {
         let mut rows = stmt.query(params![account_id, id])?;
         while let Some(row) = rows.next()? {
-            let sealed: Vec<u8> = row.get(3)?;
-            let content: Value = serde_json::from_str(&unseal_with(&key, &sealed)?)
-                .map_err(|_| StoreError::Internal("a sealed journal entry is not JSON".into()))?;
+            let content = unseal_content(key.as_ref(), &row.get::<_, Vec<u8>>(3)?, &aad)?;
             out.push(json!({
                 "id": format!("sj{}", row.get::<_, i64>(0)?),
                 "date": row.get::<_, String>(1)?,
@@ -388,7 +409,7 @@ fn write_journal(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object:
         return Err(unsupported("alreadyExists", format!("sj{other}")));
     }
     let content = json!({ "text": text(object, "text", MAX_TEXT_CHARS)? });
-    let sealed = seal_with(&sealer(tx)?, &content.to_string())?;
+    let sealed = seal_with(&sealer(tx)?, &content.to_string(), &aad("space_journal", account_id))?;
     check_bytes(tx, account_id, "space_journal", id, sealed.len())?;
     let private = flag(object, "private")?;
     let now = now();
@@ -511,8 +532,14 @@ fn read_due(property: &Property, tz: Tz) -> Option<(String, NaiveDate)> {
             let at = NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S").ok()?.and_utc();
             at.with_timezone(&tz).naive_local()
         }
-        // shortcut: a DUE with a TZID is read as if in the account's zone; convert when clients mix zones.
-        None => NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S").ok()?,
+        None => {
+            let at = NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S").ok()?;
+            // shortcut: a TZID that is no IANA name (VTIMEZONE only) is read in the account's zone.
+            match property.param("TZID").and_then(|id| id.parse::<Tz>().ok()) {
+                Some(zone) if zone != tz => zone.from_local_datetime(&at).earliest()?.with_timezone(&tz).naive_local(),
+                _ => at,
+            }
+        }
     };
     Some((local.format("%Y-%m-%dT%H:%M:%S").to_string(), local.date()))
 }
@@ -592,7 +619,7 @@ fn write_task(
     let (mut calendar, name, uid) = match existing {
         Some(row) => {
             let calendar = Component::parse(&row.content).ok_or_else(|| forbidden("the stored task is unreadable"))?;
-            let uid = task_uid(&row.content).unwrap_or_default();
+            let uid = task_uid(&row.content).ok_or_else(|| forbidden("the stored task has no UID"))?;
             (calendar, row.name.clone(), uid)
         }
         None => {
@@ -642,6 +669,8 @@ fn write_task(
         }
     }
     if changed("due") {
+        // A DTSTART a client wrote next to DUE could end up after it or of another value type.
+        todo.remove("DTSTART");
         todo.remove("DUE");
         match merged.get("due") {
             None | Some(Value::Null) => {}
@@ -669,6 +698,10 @@ fn write_task(
         }
     }
     if changed("done") {
+        if todo.property("RRULE").is_some() {
+            // Completing one occurrence needs RECURRENCE-ID handling; the whole series would end.
+            return Err(bad("done", "a repeating task is ticked off in its calendar app"));
+        }
         if flag(merged, "done")? {
             todo.set(Property::new("STATUS", "COMPLETED"));
             todo.set(Property::new("COMPLETED", utc_stamp(now)));
@@ -818,8 +851,9 @@ fn destroy(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, kind: Kin
     match kind {
         Kind::Note => {
             // Notes made from this one lose their source.
-            let mut stmt = tx.prepare("SELECT id FROM space_notes WHERE source_id = ?1")?;
-            let children: Vec<i64> = stmt.query_map([id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let mut stmt = tx.prepare("SELECT id FROM space_notes WHERE source_id = ?1 AND account_id = ?2")?;
+            let children: Vec<i64> =
+                stmt.query_map(params![id, account_id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
             drop(stmt);
             if tx.execute("DELETE FROM space_notes WHERE id = ?1 AND account_id = ?2", params![id, account_id])? == 0 {
                 return Err(not_found(kind, id));
@@ -849,9 +883,13 @@ fn destroy(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, kind: Kin
 impl Store {
     /// The objects of a kind; all of the account's with `ids` `None`, unknown ids left out.
     pub async fn space_get(&self, account_id: i64, kind: Kind, ids: Option<Vec<i64>>) -> Result<Vec<Value>> {
+        self.space_read(account_id, kind, ids, true).await
+    }
+
+    async fn space_read(&self, account_id: i64, kind: Kind, ids: Option<Vec<i64>>, unseal: bool) -> Result<Vec<Value>> {
         self.read(move |conn| match kind {
-            Kind::Note => notes(conn, account_id, ids.as_deref()),
-            Kind::Journal => journal(conn, account_id, ids.as_deref()),
+            Kind::Note => notes(conn, account_id, ids.as_deref(), unseal),
+            Kind::Journal => journal(conn, account_id, ids.as_deref(), unseal),
             Kind::Task => tasks(conn, account_id, ids.as_deref()),
         })
         .await
@@ -865,7 +903,10 @@ impl Store {
         filter: Option<Value>,
         sort: Option<Value>,
     ) -> Result<Vec<i64>> {
-        let all = self.space_get(account_id, kind, None).await?;
+        // Only a filter by text or tag needs the sealed part; sorts are all on plain columns.
+        let unseal =
+            filter.as_ref().and_then(Value::as_object).is_some_and(|f| f.contains_key("text") || f.contains_key("tag"));
+        let all = self.space_read(account_id, kind, None, unseal).await?;
         query(kind, all, filter.as_ref(), sort.as_ref())
     }
 
@@ -940,6 +981,11 @@ mod tests {
         assert_eq!(read_due(&date, tz).unwrap().0, "2026-12-24");
         assert_eq!(read_due(&Property::new("DUE", "20261224T080000Z"), tz).unwrap().0, "2026-12-24T09:00:00");
         assert!(read_due(&Property::new("DUE", "morgen"), tz).is_none());
+        let mut zoned = Property::new("DUE", "20261224T080000");
+        zoned.set_param("TZID", "America/New_York");
+        assert_eq!(read_due(&zoned, tz).unwrap().0, "2026-12-24T14:00:00");
+        zoned.set_param("TZID", "Custom/Zone");
+        assert_eq!(read_due(&zoned, tz).unwrap().0, "2026-12-24T08:00:00");
     }
 
     #[test]

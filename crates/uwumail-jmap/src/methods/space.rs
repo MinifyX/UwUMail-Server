@@ -8,6 +8,7 @@ use uwumail_store::space::{self, Kind};
 use super::contact_entry::set_error;
 use super::prm_channels::{get_response, id_of, method_error, requested_ids};
 use super::{Ctx, SetResponse, check_filter_size, check_set_size, check_sort_size, if_in_state, query_response};
+use crate::MAX_OBJECTS_IN_GET;
 use crate::error::{MethodError, MethodResult, SetError};
 
 pub fn kind_of(type_name: &str) -> Option<Kind> {
@@ -28,8 +29,16 @@ fn error(err: StoreError) -> Value {
 }
 
 pub async fn get(ctx: &Ctx<'_>, args: &Value, kind: Kind) -> MethodResult<Value> {
-    let (requested, ids) = requested_ids(ctx, args, kind.prefix())?;
+    let (requested, mut ids) = requested_ids(ctx, args, kind.prefix())?;
     let state = ctx.state().await?;
+    if ids.is_none() {
+        // ids null: refuse rather than unseal a whole account; the ids come cheap from /query.
+        let all = ctx.jmap.store.space_query(ctx.account.id, kind, None, None).await.map_err(method_error)?;
+        if all.len() > MAX_OBJECTS_IN_GET {
+            return Err(MethodError::new("requestTooLarge", "too many to fetch at once; ask for ids"));
+        }
+        ids = Some(all);
+    }
     let found = ctx.jmap.store.space_get(ctx.account.id, kind, ids).await?;
     get_response(ctx, args, state, found, requested)
 }
@@ -129,9 +138,6 @@ pub async fn capture(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     if text.chars().count() > space::MAX_TEXT_CHARS {
         return Err(MethodError::invalid_arguments(format!("text has at most {} characters", space::MAX_TEXT_CHARS)));
     }
-    let note = ctx.jmap.store.space_capture(ctx.account.id, text.to_owned()).await.map_err(|err| match err {
-        StoreError::Rule { message, .. } => MethodError::invalid_arguments(message),
-        other => other.into(),
-    })?;
+    let note = ctx.jmap.store.space_capture(ctx.account.id, text.to_owned()).await.map_err(method_error)?;
     Ok(json!({ "accountId": ctx.account_id(), "id": note["id"] }))
 }

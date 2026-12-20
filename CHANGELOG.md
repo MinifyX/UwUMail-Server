@@ -10,7 +10,8 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   `Journal/*` and `SpaceTask/*`. Note and journal text is sealed with the server key. Tasks are
   VTODOs in a CalDAV list "Space", so Apple Reminders and Thunderbird sync them both ways; buckets
   Heute/Bald/Geplant/Irgendwann map to `DUE` and `X-UWUMAIL-SPACE-BUCKET`, sub-tasks to
-  `RELATED-TO`. Migration 0119.
+  `RELATED-TO`. Migration 0119. The server key sits in the same database, so a stolen database or
+  backup reads as well; the sealing keeps text out of extracts and logs only.
 
 ## 0.60.2
 
