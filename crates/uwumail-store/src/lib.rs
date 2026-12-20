@@ -84,6 +84,7 @@ mod sharing;
 mod shipments;
 mod sieve;
 mod signatures;
+pub mod space;
 mod spam;
 mod spam_log;
 mod stats;
