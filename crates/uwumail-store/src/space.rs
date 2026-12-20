@@ -358,11 +358,9 @@ fn write_journal(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object:
         .filter(|day| parse_date(day).is_some())
         .ok_or_else(|| bad("date", "a date YYYY-MM-DD"))?;
     let taken: Option<i64> = tx
-        .query_row(
-            "SELECT id FROM space_journal WHERE account_id = ?1 AND day = ?2",
-            params![account_id, day],
-            |row| row.get(0),
-        )
+        .query_row("SELECT id FROM space_journal WHERE account_id = ?1 AND day = ?2", params![account_id, day], |row| {
+            row.get(0)
+        })
         .optional()?;
     if let Some(other) = taken.filter(|other| Some(*other) != id) {
         // The message is the id: JMAP answers alreadyExists with it as existingId.
@@ -669,8 +667,9 @@ fn write_task(
         }
     }
     if changed("parentId") {
-        todo.properties
-            .retain(|p| p.name != "RELATED-TO" || p.param("RELTYPE").is_some_and(|t| !t.eq_ignore_ascii_case("PARENT")));
+        todo.properties.retain(|p| {
+            p.name != "RELATED-TO" || p.param("RELTYPE").is_some_and(|t| !t.eq_ignore_ascii_case("PARENT"))
+        });
         if let Some(parent) = parent_uid {
             let mut property = Property::new("RELATED-TO", parent);
             property.set_param("RELTYPE", "PARENT");
@@ -730,7 +729,13 @@ fn type_of(kind: Kind) -> &'static str {
     }
 }
 
-fn create(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, kind: Kind, input: &Map<String, Value>) -> Result<Value> {
+fn create(
+    tx: &Transaction<'_>,
+    log: &mut ChangeLog,
+    account_id: i64,
+    kind: Kind,
+    input: &Map<String, Value>,
+) -> Result<Value> {
     let blank = blank(kind);
     let merged = merge(kind, &blank, input)?;
     let id = match kind {
@@ -803,7 +808,8 @@ fn destroy(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, kind: Kin
             }
         }
         Kind::Journal => {
-            if tx.execute("DELETE FROM space_journal WHERE id = ?1 AND account_id = ?2", params![id, account_id])? == 0 {
+            if tx.execute("DELETE FROM space_journal WHERE id = ?1 AND account_id = ?2", params![id, account_id])? == 0
+            {
                 return Err(not_found(kind, id));
             }
             log.record(tx, JOURNAL_TYPE, id, "destroyed")?;
@@ -898,7 +904,10 @@ mod tests {
         let down = json!([{ "property": "order", "isAscending": false }]);
         assert_eq!(query(Kind::Task, tasks.clone(), None, Some(&down)).unwrap(), [2, 3, 1]);
         let wrong = json!({ "tag": "x" });
-        assert!(matches!(query(Kind::Task, tasks, Some(&wrong), None), Err(StoreError::Rule { code: "unsupportedFilter", .. })));
+        assert!(matches!(
+            query(Kind::Task, tasks, Some(&wrong), None),
+            Err(StoreError::Rule { code: "unsupportedFilter", .. })
+        ));
     }
 
     #[test]

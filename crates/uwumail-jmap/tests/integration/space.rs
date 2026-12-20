@@ -85,7 +85,8 @@ impl Server {
 #[tokio::test(flavor = "multi_thread")]
 async fn capture_keeps_raw_text_sealed_in_the_inbox() {
     let server = server().await;
-    let session: Value = serde_json::from_str(&server.send(MINI, "GET", "/jmap/session", String::new()).await.1).unwrap();
+    let session: Value =
+        serde_json::from_str(&server.send(MINI, "GET", "/jmap/session", String::new()).await.1).unwrap();
     assert!(session["capabilities"].get(SPACE).is_some(), "{session}");
     let off = server.call_as("solo@example.org", "SpaceNote/get", json!({})).await;
     assert_eq!(off["type"], "accountNotSupportedByMethod", "{off}");
@@ -122,7 +123,8 @@ async fn notes_are_written_queried_and_destroyed() {
     let b = server.create("SpaceNote", json!({ "text": "Idee Blog", "pinned": true })).await;
     let (a, b) = (a["id"].as_str().unwrap().to_owned(), b["id"].as_str().unwrap().to_owned());
 
-    let bad = server.call("SpaceNote/set", json!({ "create": { "x": { "state": "trash" }, "y": { "id": "sn9" } } })).await;
+    let bad =
+        server.call("SpaceNote/set", json!({ "create": { "x": { "state": "trash" }, "y": { "id": "sn9" } } })).await;
     assert_eq!(bad["notCreated"]["x"]["type"], "invalidProperties", "{bad}");
     assert_eq!(bad["notCreated"]["y"]["type"], "invalidProperties", "{bad}");
     let long = "x".repeat(100_001);
@@ -140,7 +142,8 @@ async fn notes_are_written_queried_and_destroyed() {
     let wrong = server.call("SpaceNote/query", json!({ "filter": { "mood": 3 } })).await;
     assert_eq!(wrong["type"], "unsupportedFilter", "{wrong}");
 
-    let set = server.call("SpaceNote/set", json!({ "update": { &a: { "state": "inbox", "text": "Einkaufen!" } } })).await;
+    let set =
+        server.call("SpaceNote/set", json!({ "update": { &a: { "state": "inbox", "text": "Einkaufen!" } } })).await;
     assert_eq!(set["updated"][&a]["text"], "Einkaufen!", "{set}");
     let set = server.call("SpaceNote/set", json!({ "destroy": [&a, "sn999"] })).await;
     assert_eq!(set["destroyed"], json!([&a]));

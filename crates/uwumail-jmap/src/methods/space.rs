@@ -124,10 +124,8 @@ pub async fn set(ctx: &mut Ctx<'_>, args: &Value, kind: Kind) -> MethodResult<Va
 
 /// Space/capture: keeps the raw text as a note in the inbox.
 pub async fn capture(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
-    let text = args
-        .get("text")
-        .and_then(Value::as_str)
-        .ok_or_else(|| MethodError::invalid_arguments("text is required"))?;
+    let text =
+        args.get("text").and_then(Value::as_str).ok_or_else(|| MethodError::invalid_arguments("text is required"))?;
     if text.chars().count() > space::MAX_TEXT_CHARS {
         return Err(MethodError::invalid_arguments(format!("text has at most {} characters", space::MAX_TEXT_CHARS)));
     }
