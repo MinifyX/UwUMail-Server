@@ -27,6 +27,7 @@ mod remote_images;
 mod sharing;
 mod shipments;
 mod sieve;
+mod space;
 mod signatures;
 mod spam_admin;
 mod submission;

@@ -3,6 +3,15 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+- Space, phase 1 (docs/jmap-space.md): a private area for quick notes, notes, one journal entry per
+  day and tasks. New capability `urn:uwumail:jmap:space` with `Space/capture`, `SpaceNote/*`,
+  `Journal/*` and `SpaceTask/*`. Note and journal text is sealed with the server key. Tasks are
+  VTODOs in a CalDAV list "Space", so Apple Reminders and Thunderbird sync them both ways; buckets
+  Heute/Bald/Geplant/Irgendwann map to `DUE` and `X-UWUMAIL-SPACE-BUCKET`, sub-tasks to
+  `RELATED-TO`. Migration 0119.
+
 ## 0.60.2
 
 - UwUDocs: Receipts filed by themselves leave out PDFs that are no receipt by their name (terms,

@@ -84,6 +84,8 @@ pub const SPAMADMIN: &str = "urn:uwumail:jmap:spamadmin";
 pub const SIGNATURES: &str = "urn:uwumail:jmap:signatures";
 /// Our own extension: filing mail and attachments into the person's UwUDocs (docs/jmap-uwudocs.md).
 pub const UWUDOCS: &str = "urn:uwumail:jmap:uwudocs";
+/// Our own extension: notes, journal and tasks (docs/jmap-space.md).
+pub const SPACE: &str = "urn:uwumail:jmap:space";
 /// The server's VAPID key for Web Push subscriptions (RFC 9749); see docs/jmap-push.md.
 pub const WEBPUSH_VAPID: &str = "urn:ietf:params:jmap:webpush-vapid";
 
@@ -317,6 +319,16 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
         document["accounts"][&account_id]["accountCapabilities"][AVAILABILITY] =
             json!({ "maxAvailabilityDuration": crate::availability::MAX_DURATION });
         document["primaryAccounts"][AVAILABILITY] = json!(account_id);
+        document["capabilities"][SPACE] = json!({});
+        document["accounts"][&account_id]["accountCapabilities"][SPACE] = json!({
+            "maxTextChars": uwumail_store::space::MAX_TEXT_CHARS,
+            "maxTitleChars": uwumail_store::space::MAX_TITLE_CHARS,
+            "maxTags": uwumail_store::space::MAX_TAGS,
+            "maxTagChars": uwumail_store::space::MAX_TAG_CHARS,
+            "maxNotes": uwumail_store::space::MAX_NOTES,
+            "buckets": uwumail_store::space::BUCKETS
+        });
+        document["primaryAccounts"][SPACE] = json!(account_id);
         document["capabilities"][CALENDARS_PARSE] = json!({});
         document["accounts"][&account_id]["accountCapabilities"][CALENDARS_PARSE] = json!({});
         document["primaryAccounts"][CALENDARS_PARSE] = json!(account_id);

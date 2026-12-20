@@ -218,7 +218,11 @@ fn query(kind: Kind, mut objects: Vec<Value>, filter: Option<&Value>, sort: Opti
             .iter()
             .map(|(property, ascending)| compare(&a[property], &b[property], *ascending))
             .find(|order| order.is_ne())
-            .unwrap_or_else(|| id(a).cmp(&id(b)))
+            .unwrap_or_else(|| {
+                // Ties (same second) follow the first comparator's direction by id.
+                let order = id(a).cmp(&id(b));
+                if comparators[0].1 { order } else { order.reverse() }
+            })
     });
     Ok(objects.iter().map(id).collect())
 }
@@ -470,6 +474,11 @@ fn vtodo(calendar: &mut Component) -> Option<&mut Component> {
     calendar.components.iter_mut().find(|c| c.name == "VTODO")
 }
 
+/// The UID of a task (itip's looks at events only).
+fn task_uid(content: &str) -> Option<String> {
+    Component::parse(content)?.components.iter().find(|c| c.name == "VTODO")?.value("UID").map(str::to_owned)
+}
+
 /// DUE as the client sees it: a date, or a local date and time in the account's time zone.
 fn read_due(property: &Property, tz: Tz) -> Option<(String, NaiveDate)> {
     let value = property.value.trim();
@@ -563,7 +572,7 @@ fn write_task(
     let (mut calendar, name, uid) = match existing {
         Some(row) => {
             let calendar = Component::parse(&row.content).ok_or_else(|| forbidden("the stored task is unreadable"))?;
-            let uid = crate::itip::uid(&calendar).unwrap_or_default();
+            let uid = task_uid(&row.content).unwrap_or_default();
             (calendar, row.name.clone(), uid)
         }
         None => {
@@ -597,7 +606,7 @@ fn write_task(
                     .and_then(|row| task_object(tx, list.id, &row, tz, NaiveDate::MIN).ok().flatten())
                     .and_then(|object| object["parentId"].as_str().and_then(|p| parse_prefixed("st", p)));
             }
-            Component::parse(&parent.content).as_ref().and_then(crate::itip::uid)
+            task_uid(&parent.content)
         }
         _ => None,
     };
