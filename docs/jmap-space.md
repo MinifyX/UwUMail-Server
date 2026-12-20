@@ -49,7 +49,8 @@ later fails; phase 2 sorts captured notes with the AI and sets `sourceNoteId` on
 | `createdAt`, `updatedAt` | `UTCDate` | server |
 
 Filter: `state`, `pinned`, `tag` (one tag), `text` (case-insensitive substring). Sort:
-`createdAt` (default, newest first), `updatedAt`. At most 50,000 notes per account (`overQuota`).
+`createdAt` (default, newest first), `updatedAt`. At most 50,000 notes per account, and notes and
+journal together hold at most 64 MiB of sealed text (`overQuota`).
 
 ## Journal (id prefix `sj`)
 

@@ -38,6 +38,8 @@ pub const MAX_TAGS: usize = 50;
 pub const MAX_TAG_CHARS: usize = 64;
 /// Notes per account; journal entries are one a day, so the same is plenty for them.
 pub const MAX_NOTES: i64 = 50_000;
+/// All sealed notes and journal entries of an account together: a /query unseals them all.
+pub const MAX_BYTES: i64 = 64 * 1024 * 1024;
 pub const MAX_QUERY_LIMIT: usize = 5_000;
 pub const BUCKETS: [&str; 5] = ["inbox", "today", "soon", "planned", "someday"];
 /// Where a bucket that a due date cannot tell is kept in the VTODO.
@@ -231,6 +233,24 @@ fn count(conn: &Connection, table: &str, account_id: i64) -> Result<i64> {
     Ok(conn.query_row(&format!("SELECT count(*) FROM {table} WHERE account_id = ?1"), [account_id], |row| row.get(0))?)
 }
 
+/// Refuses a write that would take the account's sealed text over [`MAX_BYTES`]; `replacing` is
+/// the row being rewritten, whose old size does not count.
+fn check_bytes(conn: &Connection, account_id: i64, table: &str, replacing: Option<i64>, size: usize) -> Result<()> {
+    let used: i64 = conn.query_row(
+        &format!(
+            "SELECT (SELECT COALESCE(SUM(length(sealed)), 0) FROM space_notes WHERE account_id = ?1)
+                  + (SELECT COALESCE(SUM(length(sealed)), 0) FROM space_journal WHERE account_id = ?1)
+                  - COALESCE((SELECT length(sealed) FROM {table} WHERE id = ?2), 0)"
+        ),
+        params![account_id, replacing],
+        |row| row.get(0),
+    )?;
+    if used + size as i64 > MAX_BYTES {
+        return Err(over_quota(format!("notes and journal hold at most {MAX_BYTES} bytes")));
+    }
+    Ok(())
+}
+
 // --- Notes -------------------------------------------------------------------------------------
 
 const NOTE_COLUMNS: &str = "id, state, pinned, source_id, sealed, created_at, updated_at";
@@ -294,6 +314,7 @@ fn write_note(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object: &M
     };
     let content = json!({ "text": text(object, "text", MAX_TEXT_CHARS)?, "tags": tags(object)? });
     let sealed = seal_with(&sealer(tx)?, &content.to_string())?;
+    check_bytes(tx, account_id, "space_notes", id, sealed.len())?;
     let pinned = flag(object, "pinned")?;
     let now = now();
     match id {
@@ -368,6 +389,7 @@ fn write_journal(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object:
     }
     let content = json!({ "text": text(object, "text", MAX_TEXT_CHARS)? });
     let sealed = seal_with(&sealer(tx)?, &content.to_string())?;
+    check_bytes(tx, account_id, "space_journal", id, sealed.len())?;
     let private = flag(object, "private")?;
     let now = now();
     match id {
