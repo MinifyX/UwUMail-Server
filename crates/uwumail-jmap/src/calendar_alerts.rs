@@ -494,7 +494,8 @@ impl crate::Jmap {
                     uid,
                     recurrence_id: None,
                     alert_id: due.alert.alert_id.clone(),
-                    task_title: Some(title),
+                    // Short and plain enough for a notification and a 4 KB push.
+                    task_title: Some(title.chars().filter(|c| !c.is_control()).take(120).collect()),
                 });
             }
             return;
