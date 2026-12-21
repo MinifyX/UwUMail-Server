@@ -184,8 +184,15 @@ pub(crate) fn all_types() -> Vec<String> {
         .iter()
         .map(|t| t.to_string())
         .chain(
-            ["EmailDelivery", "CalendarAlert", "SpaceReminder", "VerificationCode", "McpApprovalRequest", "NewsNotification"]
-                .map(str::to_owned),
+            [
+                "EmailDelivery",
+                "CalendarAlert",
+                "SpaceReminder",
+                "VerificationCode",
+                "McpApprovalRequest",
+                "NewsNotification",
+            ]
+            .map(str::to_owned),
         )
         .collect()
 }

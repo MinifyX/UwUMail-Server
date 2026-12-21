@@ -151,10 +151,8 @@ pub async fn capture(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
 
 /// SpaceNote/process: sorts inbox notes with the AI in the background, also with `space.ai` off.
 pub async fn process(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
-    let ids = args
-        .get("ids")
-        .and_then(Value::as_array)
-        .ok_or_else(|| MethodError::invalid_arguments("ids is required"))?;
+    let ids =
+        args.get("ids").and_then(Value::as_array).ok_or_else(|| MethodError::invalid_arguments("ids is required"))?;
     if ids.len() > crate::MAX_OBJECTS_IN_SET {
         return Err(MethodError::kind("requestTooLarge"));
     }
@@ -168,7 +166,9 @@ pub async fn process(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     let mut not_processing = serde_json::Map::new();
     for wanted in ids.iter().filter_map(Value::as_str) {
         let note = match id_of(ctx, Kind::Note.prefix(), wanted) {
-            Some(id) => ctx.jmap.store.space_get(ctx.account.id, Kind::Note, Some(vec![id])).await?.pop().map(|n| (id, n)),
+            Some(id) => {
+                ctx.jmap.store.space_get(ctx.account.id, Kind::Note, Some(vec![id])).await?.pop().map(|n| (id, n))
+            }
             None => None,
         };
         match note {

@@ -166,11 +166,9 @@ mod tests {
         }
         assert_eq!(current(&values)["all"], "quiet");
         values.insert("prm.callLog".into(), json!(true));
-        assert_eq!(
-            current(&values),
-            json!({ "all": "custom", "areas": { "contacts": "custom", "space": "off" } })
-        );
-        for (key, v) in writes(Some("contacts"), "on").unwrap().into_iter().chain(writes(Some("space"), "on").unwrap()) {
+        assert_eq!(current(&values), json!({ "all": "custom", "areas": { "contacts": "custom", "space": "off" } }));
+        for (key, v) in writes(Some("contacts"), "on").unwrap().into_iter().chain(writes(Some("space"), "on").unwrap())
+        {
             assert_eq!(validate(&key, v.as_ref().unwrap()), Some(Ok(())));
             values.insert(key, v.unwrap());
         }

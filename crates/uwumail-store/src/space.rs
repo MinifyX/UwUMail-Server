@@ -611,14 +611,19 @@ fn tasks(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<
 fn local_time(text: &str, tz: Tz) -> Option<i64> {
     let local = NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").ok()?;
     // A time skipped by the clock change (02:30 on the spring day) is read an hour later.
-    let at = tz.from_local_datetime(&local).earliest().or_else(|| {
-        tz.from_local_datetime(&(local + chrono::Duration::hours(1))).earliest()
-    })?;
+    let at = tz
+        .from_local_datetime(&local)
+        .earliest()
+        .or_else(|| tz.from_local_datetime(&(local + chrono::Duration::hours(1))).earliest())?;
     Some(at.timestamp())
 }
 
 fn local_text(at: i64, tz: Tz) -> String {
-    chrono::DateTime::from_timestamp(at, 0).unwrap_or_default().with_timezone(&tz).format("%Y-%m-%dT%H:%M:%S").to_string()
+    chrono::DateTime::from_timestamp(at, 0)
+        .unwrap_or_default()
+        .with_timezone(&tz)
+        .format("%Y-%m-%dT%H:%M:%S")
+        .to_string()
 }
 
 /// A DATE-TIME value as a Unix time: UTC, with an IANA `TZID`, or else floating in `tz`.
@@ -661,7 +666,10 @@ fn alarms(todo: &Component, tz: Tz) -> Vec<(String, i64)> {
         if alarm.property("ACKNOWLEDGED").and_then(|p| instant(p, tz)).is_some_and(|ack| ack >= at) {
             continue;
         }
-        let id = alarm.value("UID").or_else(|| alarm.value("X-WR-ALARMUID")).map_or_else(|| index.to_string(), str::to_owned);
+        let id = alarm
+            .value("X-WR-ALARMUID")
+            .or_else(|| alarm.value("UID"))
+            .map_or_else(|| index.to_string(), str::to_owned);
         out.push((id, at));
     }
     out
@@ -815,7 +823,7 @@ fn write_task(
             Some(Value::String(at)) => {
                 let at = local_time(at, tz).ok_or_else(|| bad("alert", "YYYY-MM-DDTHH:MM:SS"))?;
                 let mut alarm = Component::new("VALARM");
-                alarm.set(Property::new("UID", hex::encode(random_bytes::<16>())));
+                alarm.set(Property::new("X-WR-ALARMUID", hex::encode(random_bytes::<16>())));
                 alarm.set(Property::new("ACTION", "DISPLAY"));
                 alarm.set(Property::new("DESCRIPTION", "Reminder"));
                 let mut trigger = Property::new("TRIGGER", utc_stamp(at));
@@ -1110,7 +1118,14 @@ fn journal_day(conn: &Connection, account_id: i64, day: &str) -> Result<Option<(
     Ok(Some((id, entry["text"].as_str().unwrap_or_default().to_owned(), entry["private"] == true)))
 }
 
-fn write_day(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, day: &str, text: &str, private: bool) -> Result<i64> {
+fn write_day(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    id: Option<i64>,
+    day: &str,
+    text: &str,
+    private: bool,
+) -> Result<i64> {
     let object = json!({ "date": day, "text": text, "private": private });
     write_journal(tx, account_id, id, object.as_object().unwrap_or(&Map::new()))
 }
@@ -1221,7 +1236,9 @@ fn apply_one(
             match write_event(tx, log, account_id, (&title, &notes, &start, end.as_deref()), &source)? {
                 Some(id) => Some(json!({ "type": "CalendarEvent", "id": format!("v{id}") })),
                 // No calendar of its own to write to: offered like an event with others.
-                None => Some(json!({ "type": "EventSuggestion", "title": title, "start": start, "end": end, "people": [] })),
+                None => {
+                    Some(json!({ "type": "EventSuggestion", "title": title, "start": start, "end": end, "people": [] }))
+                }
             }
         }
         SpaceResult::Suggestion(mut suggestion) => {
@@ -1297,7 +1314,8 @@ fn undo(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, note_id: i64
                 let added = result["text"].as_str().unwrap_or_default();
                 let Some(id) = parse_prefixed("sj", id) else { continue };
                 let Ok(entry) = one(tx, Kind::Journal, account_id, id) else { continue };
-                let (day, text) = (entry["date"].as_str().unwrap_or_default(), entry["text"].as_str().unwrap_or_default());
+                let (day, text) =
+                    (entry["date"].as_str().unwrap_or_default(), entry["text"].as_str().unwrap_or_default());
                 let joined = format!("\n\n{added}");
                 let rest = if let Some(at) = text.rfind(&joined) {
                     format!("{}{}", &text[..at], &text[at + joined.len()..])
@@ -1347,7 +1365,8 @@ fn open_task(conn: &Connection, account_id: i64, resource_id: i64) -> Result<Opt
     let Some(row) = task_rows(conn, list, Some(&[resource_id]))?.pop() else { return Ok(None) };
     let Some(mut calendar) = Component::parse(&row.content) else { return Ok(None) };
     let Some(todo) = vtodo(&mut calendar).cloned() else { return Ok(None) };
-    if todo.value("STATUS").is_some_and(|s| s.eq_ignore_ascii_case("COMPLETED") || s.eq_ignore_ascii_case("CANCELLED")) {
+    if todo.value("STATUS").is_some_and(|s| s.eq_ignore_ascii_case("COMPLETED") || s.eq_ignore_ascii_case("CANCELLED"))
+    {
         return Ok(None);
     }
     Ok(Some((todo, timezone(conn, account_id)?)))
@@ -1367,7 +1386,12 @@ fn task_alerts(todo: &Component, tz: Tz, now: i64) -> Vec<crate::PlannedAlert> {
     times
         .into_iter()
         .filter(|(_, at)| *at > now)
-        .map(|(alert_id, fire_at)| crate::PlannedAlert { alert_id, recurrence_id: None, fire_at, action: "display".into() })
+        .map(|(alert_id, fire_at)| crate::PlannedAlert {
+            alert_id,
+            recurrence_id: None,
+            fire_at,
+            action: "display".into(),
+        })
         .collect()
 }
 
