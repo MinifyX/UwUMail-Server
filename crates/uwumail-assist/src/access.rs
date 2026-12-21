@@ -1197,6 +1197,13 @@ impl Assist {
         self.ticket(account, "prm", provider, model, policy).await
     }
 
+    /// A ticket for Space's AI sorting (docs/jmap-space.md): the provider and model the person's
+    /// settings give summaries, counted as feature `space`.
+    pub(crate) async fn prepare_space(&self, account: &Account) -> Result<Ticket<'_>> {
+        let (provider, model, policy) = self.resolve_for(account, "summarize", false).await?;
+        self.ticket(account, "space", provider, model, policy).await
+    }
+
     async fn ticket(
         &self,
         account: &Account,

@@ -105,13 +105,13 @@ another write slipped in between the check and the write.
 
 ### Presets
 
-Settings of an area (today only `contacts`) can be set at once with a preset `off`,
+Settings of an area (`contacts`, `space`) can be set at once with a preset `off`,
 `balanced` or `on`; global presets `quiet`, `balanced` and `all` set every area. Presets are not
 stored: `presets` says which one the current values match, `custom` when none does. A key that
 is not set counts as its `balanced` value.
 
 ```json
-"presets": { "all": "balanced", "areas": { "contacts": "balanced" } }
+"presets": { "all": "balanced", "areas": { "contacts": "balanced", "space": "balanced" } }
 ```
 
 | Key | off | balanced | on |
@@ -126,8 +126,10 @@ is not set counts as its `balanced` value.
 | `prm.payments` | `false` | `true` | `true` |
 | `prm.rhythm` | `"off"` | `"weekly"` | `"weekly"` |
 | `prm.cheatSheet` | `false` | `true` | `true` |
+| `space.ai` | `false` | `true` | `true` |
 
-`prm.enabled` and bridges are never part of a preset.
+`prm.enabled` and bridges are never part of a preset. An area whose `on` and `balanced` values are the same (`space`) reads
+as `balanced` after either.
 
 `UserSettings/applyPreset` writes every key of a preset in one write:
 
@@ -178,6 +180,7 @@ is handed to the others.
 | `prm.ai.notes`, `prm.ai.chats`, `prm.ai.mail` | `"off"`, `"local"` (only a provider on the server's own network: Ollama, or a loopback/private address or a name like `llm.lan`; never falls back to a cloud provider) or `"claude"` (Claude, else the first other provider); only providers that may summarize serve PRM. See [Presets](#presets) and [jmap-prm-channels.md](jmap-prm-channels.md#ai) |
 | `prm.rhythm` | `"off"` or `"weekly"`: rhythm suggestions in the weekly digest |
 | `prm.activitiesCalendar`, `prm.remindersCalendar` | `"auto"`, `"off"` or one of the account's own calendar ids: where PRM activities and reminders go ([jmap-prm.md](jmap-prm.md#calendar-events)); the server applies them |
+| `space.ai` | `true` or `false`: the AI sorts captured Space notes by itself ([jmap-space.md](jmap-space.md#ai-sorting)). Not set: on |
 | `assist.refineEvents` | `true` or `false`: ask the AI assistant for a mail's events by itself when it opens ([jmap-assist.md](jmap-assist.md)) |
 | `nyu.animations` | `"on"`, `"reduced"` or `"off"`: Nyu's little animations in the webmail and the app. Not set: on, or reduced when the system asks for less motion |
 | `assist.currency` | `"EUR"` or `"USD"`: the currency of AI costs for someone reading in English; other languages have their own (Japanese yen, Chinese yuan, euros for the rest) and ignore it. Not set: euros |

@@ -19,6 +19,16 @@ pub struct CalendarAlertFired {
     pub uid: String,
     pub recurrence_id: Option<String>,
     pub alert_id: String,
+    /// The title of a Space task whose reminder this is (`SpaceReminder`, docs/jmap-space.md);
+    /// `None` for an event's alert.
+    pub task_title: Option<String>,
+}
+
+impl CalendarAlertFired {
+    /// The push type it goes out as.
+    pub fn push_type(&self) -> &'static str {
+        if self.task_title.is_some() { "SpaceReminder" } else { "CalendarAlert" }
+    }
 }
 
 /// When one alert of an event goes off next for an account.

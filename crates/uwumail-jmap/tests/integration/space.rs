@@ -19,6 +19,7 @@ const USING: [&str; 3] = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:cal
 
 struct Server {
     router: Router,
+    jmap: Jmap,
     store: Store,
     dir: tempfile::TempDir,
 }
@@ -43,7 +44,8 @@ async fn server() -> Server {
     let smtp = super::common::smtp(&store);
     let dav =
         Dav::new(store.clone(), DavSettings { calendar_name: "Kalender".into(), addressbook_name: "Kontakte".into() });
-    Server { router: Jmap::new(smtp).router().merge(dav.router()), store, dir }
+    let jmap = Jmap::new(smtp);
+    Server { router: jmap.router().merge(dav.router()), jmap, store, dir }
 }
 
 impl Server {
@@ -255,4 +257,79 @@ async fn tasks_are_vtodos_in_the_space_list() {
     assert!(status.is_success());
     let changes = server.call("SpaceTask/changes", json!({ "sinceState": state })).await;
     assert_eq!(changes["destroyed"], json!([apple["id"]]), "{changes}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn task_reminders_ring_at_their_local_time() {
+    let server = server().await;
+    let calendars = server.call("Calendar/get", json!({})).await;
+    let default = calendars["list"][0]["id"].as_str().unwrap_or_else(|| panic!("{calendars}")).to_owned();
+    let zone = server.call("Calendar/set", json!({ "update": { &default: { "timeZone": "Europe/Berlin" } } })).await;
+    assert!(zone["updated"].get(&default).is_some(), "{zone}");
+
+    // Spring forward: 02:30 does not exist that night and rings at 03:30 CEST; a due time without
+    // an alarm rings at the due time; a done task never rings.
+    let set = server
+        .call(
+            "SpaceTask/set",
+            json!({ "create": {
+                "a": { "title": "Müll", "due": "2027-03-28T09:00:00", "alert": "2027-03-28T02:30:00" },
+                "b": { "title": "Bäcker", "due": "2027-03-28T09:00:00" },
+                "c": { "title": "Erledigt", "alert": "2027-03-28T08:00:00", "done": true },
+            } }),
+        )
+        .await;
+    let a = set["created"]["a"].clone();
+    assert_eq!(a["alert"], "2027-03-28T03:30:00", "{set}");
+    let (a, b) = (a["id"].as_str().unwrap().to_owned(), set["created"]["b"]["id"].as_str().unwrap().to_owned());
+    // Fall back, written by Apple Reminders: 15 minutes before the due time (CET again).
+    let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Apple Inc.//Reminders//EN\r\nBEGIN:VTODO\r\nUID:apple-3\r\n\
+               DTSTAMP:20261220T100000Z\r\nSUMMARY:Uhr stellen\r\nDUE;TZID=Europe/Berlin:20271031T090000\r\n\
+               BEGIN:VALARM\r\nX-WR-ALARMUID:alarm-1\r\nACTION:DISPLAY\r\nDESCRIPTION:Reminder\r\n\
+               TRIGGER;RELATED=END:-PT15M\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+    let (status, body) =
+        server.send(MINI, "PUT", &format!("/dav/calendars/{MINI}/space/apple-3.ics"), ics.into()).await;
+    assert!(status.is_success(), "{status} {body}");
+
+    let time = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().timestamp();
+    let mut alerts = server.store.subscribe_calendar_alerts();
+    server.jmap.calendar_alerts_tick(time("2027-03-01T00:00:00Z")).await;
+    assert!(alerts.try_recv().is_err(), "nothing yet");
+    server.jmap.calendar_alerts_tick(time("2027-03-28T01:29:50Z")).await;
+    assert!(alerts.try_recv().is_err(), "not before 03:30 CEST");
+    server.jmap.calendar_alerts_tick(time("2027-03-28T01:30:05Z")).await;
+    let fired = uwumail_jmap::calendar_alerts::alert_json(&alerts.try_recv().unwrap());
+    assert_eq!((fired["@type"].as_str(), fired["spaceTaskId"].as_str()), (Some("SpaceReminder"), Some(a.as_str())));
+    assert_eq!(fired["title"], "Müll");
+    assert!(alerts.try_recv().is_err());
+    server.jmap.calendar_alerts_tick(time("2027-03-28T07:00:05Z")).await;
+    let fired = uwumail_jmap::calendar_alerts::alert_json(&alerts.try_recv().unwrap());
+    assert_eq!((fired["spaceTaskId"].as_str(), fired["alertId"].as_str()), (Some(b.as_str()), Some("due")));
+    server.jmap.calendar_alerts_tick(time("2027-10-31T07:44:50Z")).await;
+    assert!(alerts.try_recv().is_err(), "09:00 CET minus 15 minutes is 07:45 UTC");
+    server.jmap.calendar_alerts_tick(time("2027-10-31T07:45:05Z")).await;
+    let fired = uwumail_jmap::calendar_alerts::alert_json(&alerts.try_recv().unwrap());
+    assert_eq!((fired["title"].as_str(), fired["alertId"].as_str()), (Some("Uhr stellen"), Some("alarm-1")));
+    server.jmap.calendar_alerts_tick(time("2027-12-01T00:00:00Z")).await;
+    assert!(alerts.try_recv().is_err(), "each rings once, the done task never");
+
+    // Snoozing is a new alert; done stops it.
+    let snooze = server.call("SpaceTask/set", json!({ "update": { &a: { "alert": "2027-12-02T09:00:00" } } })).await;
+    assert_eq!(snooze["updated"][&a]["alert"], "2027-12-02T09:00:00", "{snooze}");
+    server.call("SpaceTask/set", json!({ "update": { &a: { "done": true } } })).await;
+    server.jmap.calendar_alerts_tick(time("2027-12-02T08:00:05Z")).await;
+    assert!(alerts.try_recv().is_err(), "a done task does not ring");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sorting_needs_an_assistant_and_undo_a_processed_note() {
+    let server = server().await;
+    let note = server.call("Space/capture", json!({ "text": "Milch kaufen" })).await["id"].clone();
+    let process = server.call("SpaceNote/process", json!({ "ids": [&note] })).await;
+    assert_eq!(process["type"], "assistUnavailable", "{process}");
+    let undo = server.call("SpaceNote/undo", json!({ "id": &note })).await;
+    assert_eq!(undo["type"], "invalidArguments", "{undo}");
+    let forged =
+        server.call("SpaceNote/set", json!({ "update": { note.as_str().unwrap(): { "state": "processed" } } })).await;
+    assert_eq!(forged["notUpdated"][note.as_str().unwrap()]["type"], "invalidProperties", "{forged}");
 }

@@ -23,10 +23,11 @@ pub use prm_photos::{PhotoPerson, PhotoSource, SourceInfo};
 mod rescan;
 pub use rescan::{LOGO_GATE_BYTES, LogoGate, from_authentic, logo_gate, logo_gate_of};
 mod shipments;
+pub mod space;
 pub mod spam;
 mod worker;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::Semaphore;
@@ -159,6 +160,8 @@ struct Inner {
     estimating: Mutex<HashMap<i64, usize>>,
     /// `AssistLabel/apply` calls running, per person.
     applying: Mutex<HashMap<i64, usize>>,
+    /// Space notes being sorted, so one asked for twice is sent to the model once.
+    sorting: Mutex<HashSet<i64>>,
     /// The text in a mail's pictures, for `Assist/extractEvents` with `includeImages`.
     image_text: Option<ImageText>,
     /// What models cost, once loaded from the database.
@@ -181,6 +184,7 @@ impl Assist {
                 running: Mutex::new(HashMap::new()),
                 estimating: Mutex::new(HashMap::new()),
                 applying: Mutex::new(HashMap::new()),
+                sorting: Mutex::new(HashSet::new()),
                 image_text: None,
                 prices: std::sync::RwLock::new(None),
                 price_sources: prices::PriceSources::default(),
