@@ -127,9 +127,13 @@ is not set counts as its `balanced` value.
 | `prm.rhythm` | `"off"` | `"weekly"` | `"weekly"` |
 | `prm.cheatSheet` | `false` | `true` | `true` |
 | `space.ai` | `false` | `true` | `true` |
+| `space.journal.mood` | `false` | `true` | `true` |
+| `space.journal.photos` | `false` | `true` | `true` |
+| `space.journal.prompts` | `"off"` | `"list"` | `"ai"` |
+| `space.journal.review` | `false` | `false` | `true` |
 
-`prm.enabled` and bridges are never part of a preset. An area whose `on` and `balanced` values are the same (`space`) reads
-as `balanced` after either.
+`prm.enabled`, bridges and `space.journal.reviewTime` are never part of a preset. An area whose
+`on` and `balanced` values are the same reads as `balanced` after either.
 
 `UserSettings/applyPreset` writes every key of a preset in one write:
 
@@ -181,6 +185,10 @@ is handed to the others.
 | `prm.rhythm` | `"off"` or `"weekly"`: rhythm suggestions in the weekly digest |
 | `prm.activitiesCalendar`, `prm.remindersCalendar` | `"auto"`, `"off"` or one of the account's own calendar ids: where PRM activities and reminders go ([jmap-prm.md](jmap-prm.md#calendar-events)); the server applies them |
 | `space.ai` | `true` or `false`: the AI sorts captured Space notes by itself ([jmap-space.md](jmap-space.md#ai-sorting)). Not set: on |
+| `space.journal.mood`, `space.journal.photos` | `true` or `false`: the apps offer a mood or photos in the journal ([jmap-space.md](jmap-space.md#journal)). Not set: on |
+| `space.journal.prompts` | `"off"`, `"list"` (the built-in prompt of the day) or `"ai"` (made by the AI when `space.ai` is on, else the list's): what `Space/prompt` answers ([jmap-space.md](jmap-space.md#writing-prompts)). Not set: `"list"` |
+| `space.journal.review` | `true` or `false`: the evening review push ([jmap-space.md](jmap-space.md#evening-review)). Not set: off |
+| `space.journal.reviewTime` | `"HH:MM"`: when the evening review goes out, in the account's time zone. Not set: `"20:00"` |
 | `assist.refineEvents` | `true` or `false`: ask the AI assistant for a mail's events by itself when it opens ([jmap-assist.md](jmap-assist.md)) |
 | `nyu.animations` | `"on"`, `"reduced"` or `"off"`: Nyu's little animations in the webmail and the app. Not set: on, or reduced when the system asks for less motion |
 | `assist.currency` | `"EUR"` or `"USD"`: the currency of AI costs for someone reading in English; other languages have their own (Japanese yen, Chinese yuan, euros for the rest) and ignore it. Not set: euros |

@@ -62,5 +62,7 @@ Terminen und UwUDocs-Dokumenten nur, wenn man will. Rückblick über ein oder me
 1. Speicher + JMAP + Space-Bereich in Desktop und Webmail + Schnell-Erfassen (ohne KI).
 2. KI-Sortieren, Erinnerungen/Push, CalDAV-Liste für Apple Erinnerungen.
 3. Journal-Extras (Stimmung, Fotos, Impulse, Abend-Rückblick, Voreinstellungen), Verknüpfen.
+   Server: Fotos nur als Upload (verschlüsselt); Immich-Auswahl offen, weil die PRM-Fotoquellen
+   bewusst keine Bilder und Asset-IDs speichern – braucht eine eigene Entscheidung.
 4. Mobil: iPhone-Widget/Teilen/Kurzbefehle, Android-Kachel/Widget, Sprache.
 5. Rückblick. Parallel: UwUDocs-Schlüssel auf dem Server.
