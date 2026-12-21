@@ -430,6 +430,26 @@ impl crate::Jmap {
     /// One turn of the alert worker at time `now`.
     pub async fn calendar_alerts_tick(&self, now: i64) {
         let store = &self.inner.store;
+        // Space's evening reviews ride along (docs/jmap-space.md#evening-review).
+        match store.space_reviews_due(now).await {
+            Ok(reviews) => {
+                for review in reviews {
+                    let Ok(Some(account)) = store.account_by_id(review.account_id).await else { continue };
+                    if account.protocols.caldav && account.deleted_at.is_none() {
+                        store.announce_calendar_alert(uwumail_store::CalendarAlertFired {
+                            account_id: review.account_id,
+                            event_id: 0,
+                            uid: String::new(),
+                            recurrence_id: None,
+                            alert_id: String::new(),
+                            task_title: None,
+                            review: Some(review),
+                        });
+                    }
+                }
+            }
+            Err(err) => tracing::warn!(%err, "reading due Space reviews failed"),
+        }
         match store.calendar_alerts_to_plan(BATCH).await {
             Ok(pairs) => {
                 for (account_id, event_id) in pairs {
@@ -496,6 +516,7 @@ impl crate::Jmap {
                     alert_id: due.alert.alert_id.clone(),
                     // Short and plain enough for a notification and a 4 KB push.
                     task_title: Some(title.chars().filter(|c| !c.is_control()).take(120).collect()),
+                    review: None,
                 });
             }
             return;
@@ -544,12 +565,23 @@ impl crate::Jmap {
             recurrence_id: due.alert.recurrence_id.clone(),
             alert_id: due.alert.alert_id.clone(),
             task_title: None,
+            review: None,
         });
     }
 }
 
-/// The CalendarAlert object a push carries, or the SpaceReminder of a task.
+/// The CalendarAlert object a push carries, the SpaceReminder of a task or a SpaceReview.
 pub fn alert_json(alert: &uwumail_store::CalendarAlertFired) -> Value {
+    if let Some(review) = &alert.review {
+        return json!({
+            "@type": "SpaceReview",
+            "accountId": crate::ids::account(alert.account_id),
+            "date": review.date,
+            "done": review.done,
+            "doneCount": review.done_count,
+            "left": review.left,
+        });
+    }
     if let Some(title) = &alert.task_title {
         return json!({
             "@type": "SpaceReminder",

@@ -17,6 +17,7 @@ enum Choice {
     Bool,
     Ai,
     Rhythm,
+    Prompt,
 }
 
 const CONTACTS: &[Row] = &[
@@ -32,8 +33,15 @@ const CONTACTS: &[Row] = &[
     ("prm.cheatSheet", Choice::Bool, ["false", "true", "true"]),
 ];
 
-/// Space (docs/jmap-space.md): the AI sorts captured notes.
-const SPACE: &[Row] = &[("space.ai", Choice::Bool, ["false", "true", "true"])];
+/// Space (docs/jmap-space.md): the AI sorts captured notes; the journal's extras. The evening
+/// review is off in `balanced`: the review worker only looks at accounts that stored `true`.
+const SPACE: &[Row] = &[
+    ("space.ai", Choice::Bool, ["false", "true", "true"]),
+    ("space.journal.mood", Choice::Bool, ["false", "true", "true"]),
+    ("space.journal.photos", Choice::Bool, ["false", "true", "true"]),
+    ("space.journal.prompts", Choice::Prompt, ["off", "list", "ai"]),
+    ("space.journal.review", Choice::Bool, ["false", "false", "true"]),
+];
 
 const AREAS: &[(&str, &[Row])] = &[("contacts", CONTACTS), ("space", SPACE)];
 const AREA_PRESETS: [&str; 3] = ["off", "balanced", "on"];
@@ -43,7 +51,7 @@ const GLOBAL_PRESETS: [(&str, &str); 3] = [("quiet", "off"), ("balanced", "balan
 fn value(choice: Choice, text: &str) -> Value {
     match choice {
         Choice::Bool => Value::Bool(text == "true"),
-        Choice::Ai | Choice::Rhythm => Value::String(text.into()),
+        Choice::Ai | Choice::Rhythm | Choice::Prompt => Value::String(text.into()),
     }
 }
 
@@ -63,6 +71,7 @@ pub fn validate(key: &str, v: &Value) -> Option<Result<(), String>> {
         Choice::Bool => v.is_boolean(),
         Choice::Ai => matches!(v.as_str(), Some("off" | "local" | "claude")),
         Choice::Rhythm => matches!(v.as_str(), Some("off" | "weekly")),
+        Choice::Prompt => matches!(v.as_str(), Some("off" | "list" | "ai")),
     };
     Some(if ok { Ok(()) } else { Err(format!("{key} has a value it does not take")) })
 }
@@ -179,5 +188,7 @@ mod tests {
         assert_eq!(validate("theme", &json!("dark")), None);
         assert_eq!(table()["areas"]["contacts"]["off"]["prm.ai.chats"], "off");
         assert_eq!(table()["areas"]["space"]["balanced"]["space.ai"], true);
+        assert_eq!(table()["areas"]["space"]["on"]["space.journal.prompts"], "ai");
+        assert_eq!(default_value("space.journal.review"), Some(json!(false)));
     }
 }

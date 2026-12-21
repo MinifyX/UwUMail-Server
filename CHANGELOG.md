@@ -23,6 +23,16 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   Reminders and other CalDAV clients ring too; migration 0120 plans the tasks already there. Local
   times fall back to Europe/Berlin while the default calendar has no zone. A note nothing could be
   made of stays in the inbox with `sortError`; undo leaves results changed since alone.
+- Space, phase 3 (docs/jmap-space.md): the journal gets `mood` (1–5 and a label), `prompt` and
+  `photos` (uploads checked by their bytes and sealed with the server key, served as `J…` blobs);
+  `Space/prompt` gives the writing prompt of the day from a built-in German/English list or, with
+  `space.journal.prompts: "ai"`, made by the AI from recent entries that are not private. The
+  evening review pushes `SpaceReview` (done tasks, open ones) at `space.journal.reviewTime`;
+  `SpaceTask/moveToTomorrow` moves the rest. Notes, journal entries and tasks take `links` to
+  contacts, mails, events and UwUDocs documents, `Space/linksFor` finds them from the other side,
+  and AI results carry `suggestedLinks` to contacts they name. Tasks show `completedAt` and
+  `repeats`. New settings `space.journal.mood`, `.photos`, `.prompts`, `.review` (in the presets)
+  and `.reviewTime`. Migration 0121. Photos from Immich are not offered yet.
 
 ## 0.60.2
 

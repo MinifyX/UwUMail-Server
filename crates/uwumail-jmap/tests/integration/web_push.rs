@@ -886,6 +886,7 @@ async fn space_reminders_carry_their_title_only_encrypted() {
         recurrence_id: None,
         alert_id: "due".into(),
         task_title: Some("Zahnarzt anrufen".into()),
+        review: None,
     });
     let (mut enc, mut plain) = (None, None);
     while enc.is_none() || plain.is_none() {
@@ -899,4 +900,42 @@ async fn space_reminders_carry_their_title_only_encrypted() {
     let (enc, plain) = (enc.unwrap(), plain.unwrap());
     assert_eq!((enc["@type"].as_str(), enc["title"].as_str()), (Some("SpaceReminder"), Some("Zahnarzt anrufen")));
     assert_eq!((plain["spaceTaskId"].as_str(), plain.get("title")), (Some("st7"), None), "{plain}");
+}
+
+#[tokio::test]
+async fn space_reviews_only_reach_subscriptions_that_name_them() {
+    let mut setup = setup().await;
+    let device = Device::new();
+    setup.subscribe(MINI, "named", Some(&device), json!(["SpaceReview"])).await;
+    setup.subscribe(MINI, "all", None, Value::Null).await;
+    let account_id = setup.server.id(MINI).await;
+    let review = uwumail_store::space::SpaceReview {
+        account_id,
+        date: "2026-12-21".into(),
+        done: vec!["Steuer".into()],
+        done_count: 1,
+        left: 2,
+    };
+    let fired = |review, task_title| uwumail_store::CalendarAlertFired {
+        account_id,
+        event_id: 7,
+        uid: String::new(),
+        recurrence_id: None,
+        alert_id: String::new(),
+        task_title,
+        review,
+    };
+    setup.server.store.announce_calendar_alert(fired(Some(review), None));
+    setup.server.store.announce_calendar_alert(fired(None, Some("Zahnarzt".into())));
+    let (mut named, mut all) = (None, None);
+    while named.is_none() || all.is_none() {
+        let pushed = setup.next().await;
+        match pushed.name.as_str() {
+            "named" => named = Some(device.decrypt(&pushed.body)),
+            _ => all = Some(serde_json::from_slice::<Value>(&pushed.body).unwrap()),
+        }
+    }
+    let (named, all) = (named.unwrap(), all.unwrap());
+    assert_eq!((named["@type"].as_str(), named["doneCount"].as_u64()), (Some("SpaceReview"), Some(1)), "{named}");
+    assert_eq!(all["@type"], "SpaceReminder", "an app asking for every type gets no review: {all}");
 }

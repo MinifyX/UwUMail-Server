@@ -8,8 +8,8 @@ use uwumail_store::space::{self, Kind};
 use super::contact_entry::set_error;
 use super::prm_channels::{get_response, id_of, method_error, requested_ids};
 use super::{Ctx, SetResponse, check_filter_size, check_set_size, check_sort_size, if_in_state, query_response};
-use crate::MAX_OBJECTS_IN_GET;
 use crate::error::{MethodError, MethodResult, SetError};
+use crate::{MAX_OBJECTS_IN_GET, ids};
 
 pub fn kind_of(type_name: &str) -> Option<Kind> {
     match type_name {
@@ -67,13 +67,16 @@ pub async fn set(ctx: &mut Ctx<'_>, args: &Value, kind: Kind) -> MethodResult<Va
     let account_id = ctx.account.id;
     let prefix = kind.prefix();
     let mut response = SetResponse::default();
-    // `parentId: "#creationId"` names a task made earlier in the request.
+    // `parentId: "#creationId"` names a task made earlier in the request, and so may a link's id.
     let resolve = |ctx: &Ctx<'_>, object: &mut serde_json::Map<String, Value>| {
-        if let Some(parent) = object.get_mut("parentId")
-            && let Some(resolved) = parent.as_str().and_then(|id| ctx.resolve(id))
-        {
-            *parent = json!(resolved);
-        }
+        let swap = |id: &mut Value| {
+            if let Some(resolved) = id.as_str().and_then(|id| ctx.resolve(id)) {
+                *id = json!(resolved);
+            }
+        };
+        object.get_mut("parentId").into_iter().for_each(swap);
+        let links = object.get_mut("links").and_then(Value::as_array_mut).into_iter().flatten();
+        links.filter_map(|link| link.get_mut("id")).for_each(swap);
     };
     for (creation_id, object) in args.get("create").and_then(Value::as_object).into_iter().flatten() {
         let result = match object.as_object() {
@@ -81,7 +84,10 @@ pub async fn set(ctx: &mut Ctx<'_>, args: &Value, kind: Kind) -> MethodResult<Va
             Some(object) => {
                 let mut object = object.clone();
                 resolve(ctx, &mut object);
-                store.space_create(account_id, kind, object).await.map_err(error)
+                match take_photos(ctx, kind, &mut object).await {
+                    Ok(()) => store.space_create(account_id, kind, object).await.map_err(error),
+                    Err(err) => Err(err),
+                }
             }
         };
         match result {
@@ -103,7 +109,10 @@ pub async fn set(ctx: &mut Ctx<'_>, args: &Value, kind: Kind) -> MethodResult<Va
             (Some(id), Some(patch)) => {
                 let mut patch = patch.clone();
                 resolve(ctx, &mut patch);
-                store.space_update(account_id, kind, id, patch).await.map_err(error)
+                match take_photos(ctx, kind, &mut patch).await {
+                    Ok(()) => store.space_update(account_id, kind, id, patch).await.map_err(error),
+                    Err(err) => Err(err),
+                }
             }
         };
         match result {
@@ -204,4 +213,138 @@ pub async fn undo(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         .ok_or_else(|| MethodError::invalid_arguments("id must be a note id"))?;
     let note = ctx.jmap.store.space_undo(ctx.account.id, id).await.map_err(method_error)?;
     Ok(json!({ "accountId": ctx.account_id(), "id": note["id"] }))
+}
+
+/// Uploads a journal's `photos` name become sealed Space photos (`J5`, docs/jmap-space.md#journal);
+/// photos already kept stay as they are. Anything else the store refuses.
+async fn take_photos(ctx: &Ctx<'_>, kind: Kind, object: &mut serde_json::Map<String, Value>) -> Result<(), Value> {
+    let store = &ctx.jmap.store;
+    let Some(Value::Array(list)) = object.get_mut("photos").filter(|_| kind == Kind::Journal) else { return Ok(()) };
+    if list.len() > space::MAX_PHOTOS {
+        return Ok(());
+    }
+    for entry in list.iter_mut() {
+        let Some(wanted) = entry.as_str().map(str::to_owned) else { continue };
+        if wanted.starts_with('J') {
+            continue;
+        }
+        let missing = || SetError::blob_not_found(vec![wanted.clone()]).to_json();
+        let hash = match ctx.resolve(&wanted).and_then(ids::parse_blob) {
+            Some(ids::BlobRef::Whole(hash)) => hash,
+            _ => return Err(missing()),
+        };
+        if !store.blob_accessible(ctx.account.id, &hash).await.unwrap_or(false) {
+            return Err(missing());
+        }
+        if store.blob_size(&hash).await.map_err(|err| set_error(err).to_json())?.unwrap_or(0)
+            > space::MAX_PHOTO_BYTES as u64
+        {
+            return Err(SetError::new("tooLarge", "a photo is larger than maxPhotoBytes").to_json());
+        }
+        let bytes = store.blob(&hash).await.map_err(|_| missing())?;
+        *entry = json!(store.space_add_photo(ctx.account.id, bytes).await.map_err(error)?);
+    }
+    Ok(())
+}
+
+/// Space/prompt: the writing prompt of a day, from the built-in list or, with `ai`, the AI.
+pub async fn prompt(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let store = &ctx.jmap.store;
+    let tz = store.space_timezone(ctx.account.id).await.map_err(method_error)?;
+    let date = match args.get("date") {
+        None | Some(Value::Null) => chrono::Utc::now().with_timezone(&tz).date_naive(),
+        Some(date) => date
+            .as_str()
+            .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+            .ok_or_else(|| MethodError::invalid_arguments("date is YYYY-MM-DD"))?,
+    };
+    let language = match args.get("language") {
+        None | Some(Value::Null) => store.language_of(ctx.account.id).await.map_err(method_error)?,
+        Some(Value::String(language)) if language.len() <= 35 => language.as_str(),
+        Some(_) => return Err(MethodError::invalid_arguments("language is a language tag")),
+    };
+    let setting = store.prm_option(ctx.account.id, "space.journal.prompts").await.map_err(method_error)?;
+    let (prompt, source) = match setting.as_str() {
+        Some("off") => (Value::Null, Value::Null),
+        Some("ai") => {
+            // The AI only when the person lets it sort too; any failure falls back to the list.
+            // Only around today, so stepping through days doesn't spend the AI quota.
+            let today = chrono::Utc::now().with_timezone(&tz).date_naive();
+            let near = (date - today).num_days().abs() <= 1;
+            let made = match &ctx.jmap.assist {
+                Some(assist) if near && assist.space_sorts(ctx.account.id).await.unwrap_or(false) => assist
+                    .space_prompt(&ctx.account, date, language)
+                    .await
+                    .inspect_err(|err| {
+                        tracing::info!(%err, "an AI writing prompt failed; the list's is used");
+                    })
+                    .ok(),
+                _ => None,
+            };
+            match made {
+                Some(text) => (json!(text), json!("ai")),
+                None => (json!(space::daily_prompt(date, language)), json!("list")),
+            }
+        }
+        _ => (json!(space::daily_prompt(date, language)), json!("list")),
+    };
+    Ok(json!({ "accountId": ctx.account_id(), "date": date.to_string(), "prompt": prompt, "source": source }))
+}
+
+/// Space/linksFor: the notes, journal entries and tasks linked to one contact, mail, event or
+/// document.
+pub async fn links_for(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let named: Vec<(&'static str, &str)> =
+        [("contact", "contactId"), ("email", "emailId"), ("event", "eventId"), ("document", "documentId")]
+            .into_iter()
+            .filter_map(|(kind, key)| args.get(key).and_then(Value::as_str).map(|id| (kind, id)))
+            .collect();
+    let [(kind, id)] = named[..] else {
+        return Err(MethodError::invalid_arguments("name exactly one of contactId, emailId, eventId, documentId"));
+    };
+    let id = ctx.resolve(id).unwrap_or(id).to_owned();
+    let items = ctx.jmap.store.space_links_for(ctx.account.id, kind, id.clone()).await.map_err(method_error)?;
+    let items: Vec<Value> = items
+        .into_iter()
+        .map(|item| {
+            let type_name = match item.get(..2) {
+                Some("sn") => space::NOTE_TYPE,
+                Some("sj") => space::JOURNAL_TYPE,
+                _ => space::TASK_TYPE,
+            };
+            json!({ "type": type_name, "id": item })
+        })
+        .collect();
+    Ok(json!({ "accountId": ctx.account_id(), "type": kind, "id": id, "items": items }))
+}
+
+/// SpaceTask/moveToTomorrow: open tasks of "today" (`ids`, or all of them) move to tomorrow.
+pub async fn move_to_tomorrow(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let store = &ctx.jmap.store;
+    let wanted: Vec<String> = match args.get("ids") {
+        None | Some(Value::Null) => {
+            let filter = json!({ "bucket": "today", "done": false });
+            let ids = store.space_query(ctx.account.id, Kind::Task, Some(filter), None).await.map_err(method_error)?;
+            ids.into_iter().map(|id| format!("st{id}")).collect()
+        }
+        Some(Value::Array(ids)) if ids.len() <= crate::MAX_OBJECTS_IN_SET => ids
+            .iter()
+            .map(|id| id.as_str().map(str::to_owned))
+            .collect::<Option<_>>()
+            .ok_or_else(|| MethodError::invalid_arguments("ids are strings"))?,
+        Some(Value::Array(_)) => return Err(MethodError::kind("requestTooLarge")),
+        Some(_) => return Err(MethodError::invalid_arguments("ids is a list or null")),
+    };
+    let (mut moved, mut not_moved) = (serde_json::Map::new(), serde_json::Map::new());
+    for wanted in wanted {
+        let result = match id_of(ctx, Kind::Task.prefix(), &wanted) {
+            None => Err(SetError::not_found().to_json()),
+            Some(id) => store.space_move_to_tomorrow(ctx.account.id, id).await.map_err(error),
+        };
+        match result {
+            Ok(task) => moved.insert(wanted, task),
+            Err(err) => not_moved.insert(wanted, err),
+        };
+    }
+    Ok(json!({ "accountId": ctx.account_id(), "moved": moved, "notMoved": not_moved }))
 }

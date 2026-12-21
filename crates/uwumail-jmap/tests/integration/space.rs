@@ -28,7 +28,9 @@ async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).await.unwrap();
     store.create_domain("example.org").await.unwrap();
-    for (user, protocols) in [("mini", None), ("solo", Some(Protocols { caldav: false, ..Default::default() }))] {
+    for (user, protocols) in
+        [("mini", None), ("nyu", None), ("solo", Some(Protocols { caldav: false, ..Default::default() }))]
+    {
         store
             .create_account(NewAccount {
                 address: format!("{user}@example.org"),
@@ -332,4 +334,205 @@ async fn sorting_needs_an_assistant_and_undo_a_processed_note() {
     let forged =
         server.call("SpaceNote/set", json!({ "update": { note.as_str().unwrap(): { "state": "processed" } } })).await;
     assert_eq!(forged["notUpdated"][note.as_str().unwrap()]["type"], "invalidProperties", "{forged}");
+}
+
+impl Server {
+    async fn settings(&self, writes: Value) {
+        let id = self.store.account(MINI).await.unwrap().unwrap().id;
+        let writes = writes.as_object().unwrap().iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect();
+        self.store.update_user_settings(id, uwumail_store::SettingsChange::Patch(writes), None).await.unwrap();
+    }
+
+    async fn upload(&self, bytes: &[u8]) -> String {
+        let id = self.store.account(MINI).await.unwrap().unwrap().id;
+        let (status, body) =
+            self.send(MINI, "POST", &format!("/jmap/upload/a{id}/"), String::from_utf8_lossy(bytes).into_owned()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        serde_json::from_str::<Value>(&body).unwrap()["blobId"].as_str().unwrap().to_owned()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn journal_keeps_mood_prompt_and_sealed_photos() {
+    let server = server().await;
+    let account = format!("a{}", server.store.account(MINI).await.unwrap().unwrap().id);
+    let photo = server.upload("kein Bild".as_bytes()).await;
+    let bad =
+        server.call("Journal/set", json!({ "create": { "x": { "date": "2026-12-21", "photos": [&photo] } } })).await;
+    assert_eq!(bad["notCreated"]["x"]["properties"], json!(["photos"]), "{bad}");
+    let gif = server.upload(b"GIF89a-Katzenfoto").await;
+    let entry = server
+        .create(
+            "Journal",
+            json!({ "date": "2026-12-21", "text": "Schöner Tag", "mood": 4, "moodLabel": " 😊 ",
+                "prompt": "Was hat dich heute zum Lächeln gebracht?", "photos": [&gif] }),
+        )
+        .await;
+    assert_eq!((entry["mood"].as_i64(), entry["moodLabel"].as_str()), (Some(4), Some("😊")), "{entry}");
+    let kept = entry["photos"][0].as_str().unwrap().to_owned();
+    assert!(kept.starts_with('J'), "{entry}");
+    let (status, body) =
+        server.send(MINI, "GET", &format!("/jmap/download/{account}/{kept}/foto"), String::new()).await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, "GIF89a-Katzenfoto"));
+    let (status, _) =
+        server.send("solo@example.org", "GET", &format!("/jmap/download/{account}/{kept}/foto"), String::new()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "someone else's photo");
+
+    let id = entry["id"].as_str().unwrap().to_owned();
+    let bad = server.call("Journal/set", json!({ "update": { &id: { "mood": 6 } } })).await;
+    assert_eq!(bad["notUpdated"][&id]["properties"], json!(["mood"]), "{bad}");
+    let bad = server.call("Journal/set", json!({ "update": { &id: { "photos": ["J999"] } } })).await;
+    assert_eq!(bad["notUpdated"][&id]["properties"], json!(["photos"]), "{bad}");
+    // Taken out of the entry, the photo is gone.
+    let set = server.call("Journal/set", json!({ "update": { &id: { "photos": [] } } })).await;
+    assert_eq!(set["updated"][&id]["photos"], json!([]), "{set}");
+    let (status, _) = server.send(MINI, "GET", &format!("/jmap/download/{account}/{kept}/foto"), String::new()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A photo goes with its destroyed entry, and nobody else can put it into theirs.
+    let gif = server.upload(b"GIF89a-Hundefoto").await;
+    let set = server.call("Journal/set", json!({ "update": { &id: { "photos": [&gif] } } })).await;
+    let kept = set["updated"][&id]["photos"][0].as_str().unwrap_or_else(|| panic!("{set}")).to_owned();
+    let foreign = server
+        .call_as(
+            "nyu@example.org",
+            "Journal/set",
+            json!({ "create": { "x": { "date": "2026-12-21", "photos": [&kept] } } }),
+        )
+        .await;
+    assert_eq!(foreign["notCreated"]["x"]["properties"], json!(["photos"]), "{foreign}");
+    server.call("Journal/set", json!({ "destroy": [&id] })).await;
+    let (status, _) = server.send(MINI, "GET", &format!("/jmap/download/{account}/{kept}/foto"), String::new()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "gone with its entry");
+
+    // The prompt of the day comes from the list, or not at all when switched off.
+    let prompt = server.call("Space/prompt", json!({ "date": "2026-12-21", "language": "de" })).await;
+    assert_eq!(prompt["source"], "list", "{prompt}");
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+    assert_eq!(prompt["prompt"], uwumail_store::space::daily_prompt(date, "de"));
+    server.settings(json!({ "space.journal.prompts": "ai" })).await;
+    let prompt = server.call("Space/prompt", json!({ "date": "2026-12-21" })).await;
+    let mini = server.store.account(MINI).await.unwrap().unwrap().id;
+    let language = server.store.language_of(mini).await.unwrap();
+    assert_eq!(
+        (prompt["source"].as_str(), prompt["prompt"].as_str()),
+        (Some("list"), Some(uwumail_store::space::daily_prompt(date, language))),
+        "no AI here: the list's, in the person's language"
+    );
+    server.settings(json!({ "space.journal.prompts": "off" })).await;
+    let prompt = server.call("Space/prompt", json!({})).await;
+    assert_eq!(prompt["prompt"], Value::Null, "{prompt}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn links_are_found_from_their_target_and_go_with_their_item() {
+    let server = server().await;
+    let note = server
+        .create("SpaceNote", json!({ "text": "Geschenk für Nyu", "links": [{ "type": "contact", "id": "k5" }] }))
+        .await;
+    let task = server
+        .create(
+            "SpaceTask",
+            json!({ "title": "Nyu antworten", "links": [{ "type": "email", "id": "e3" }, { "type": "contact", "id": "k5" }] }),
+        )
+        .await;
+    assert_eq!(task["links"][0], json!({ "type": "email", "id": "e3" }), "{task}");
+    // A link may name something made earlier in the same request.
+    let set = server
+        .call(
+            "SpaceNote/set",
+            json!({ "create": { "a": { "text": "Quelle" }, "b": { "text": "Verweis", "links": [{ "type": "document", "id": "#a" }] } } }),
+        )
+        .await;
+    assert_eq!(set["created"]["b"]["links"][0]["id"], set["created"]["a"]["id"], "{set}");
+    let (note, task) = (note["id"].as_str().unwrap().to_owned(), task["id"].as_str().unwrap().to_owned());
+    let bad = server.create("SpaceNote", json!({ "links": [{ "type": "website", "id": "x" }] })).await;
+    assert_eq!(bad, Value::Null);
+    let found = server.call("Space/linksFor", json!({ "contactId": "k5" })).await;
+    assert_eq!(
+        found["items"],
+        json!([{ "type": "SpaceNote", "id": &note }, { "type": "SpaceTask", "id": &task }]),
+        "{found}"
+    );
+    let both = server.call("Space/linksFor", json!({ "contactId": "k5", "emailId": "e3" })).await;
+    assert_eq!(both["type"], "invalidArguments", "{both}");
+
+    server.call("SpaceNote/set", json!({ "destroy": [&note] })).await;
+    let found = server.call("Space/linksFor", json!({ "contactId": "k5" })).await;
+    assert_eq!(found["items"], json!([{ "type": "SpaceTask", "id": &task }]), "{found}");
+    // A task's links go with its calendar entry.
+    server.call("SpaceTask/set", json!({ "destroy": [&task] })).await;
+    let found = server.call("Space/linksFor", json!({ "emailId": "e3" })).await;
+    assert_eq!(found["items"], json!([]), "{found}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn evening_review_lists_the_day_and_leftovers_move_to_tomorrow() {
+    let server = server().await;
+    let tz = chrono_tz::Europe::Berlin;
+    let today = chrono::Utc::now().with_timezone(&tz).date_naive();
+    let set = server
+        .call(
+            "SpaceTask/set",
+            json!({ "create": {
+                "a": { "title": "Steuer", "bucket": "today" },
+                "b": { "title": "Abwasch" },
+                "c": { "title": "Zahnarzt", "due": format!("{today}T10:00:00"), "alert": format!("{today}T09:30:00") },
+            } }),
+        )
+        .await;
+    let id = |key: &str| set["created"][key]["id"].as_str().unwrap_or_else(|| panic!("{set}")).to_owned();
+    server.call("SpaceTask/set", json!({ "update": { id("b"): { "done": true } } })).await;
+    let at = |time: &str| {
+        use chrono::TimeZone;
+        tz.from_local_datetime(&today.and_time(chrono::NaiveTime::parse_from_str(time, "%H:%M").unwrap()))
+            .earliest()
+            .unwrap()
+            .timestamp()
+    };
+
+    let mut alerts = server.store.subscribe_calendar_alerts();
+    server.jmap.calendar_alerts_tick(at("20:30")).await;
+    assert!(alerts.try_recv().is_err(), "off by default");
+    server.settings(json!({ "space.journal.review": true, "space.journal.reviewTime": "21:00" })).await;
+    server.jmap.calendar_alerts_tick(at("20:59")).await;
+    assert!(alerts.try_recv().is_err(), "not before its time");
+    server.jmap.calendar_alerts_tick(at("21:00")).await;
+    let fired = uwumail_jmap::calendar_alerts::alert_json(&alerts.try_recv().unwrap());
+    assert_eq!(fired["@type"], "SpaceReview", "{fired}");
+    assert_eq!(
+        (fired["date"].clone(), fired["done"].clone(), fired["left"].clone()),
+        (json!(today.to_string()), json!(["Abwasch"]), json!(2))
+    );
+    server.jmap.calendar_alerts_tick(at("21:10")).await;
+    assert!(alerts.try_recv().is_err(), "once a day");
+
+    // A later due date stays, and an alarm relative to the due date (Apple Reminders) is kept.
+    let later = server.create("SpaceTask", json!({ "title": "Später", "bucket": "today", "due": "2099-01-02" })).await;
+    let later = later["id"].as_str().unwrap().to_owned();
+    let path = format!("/dav/calendars/{MINI}/space/relative.ics");
+    let due = today.format("%Y%m%d");
+    let ics = format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Apple Inc.//Reminders//EN\r\nBEGIN:VTODO\r\nUID:relative-1\r\n\
+         DTSTAMP:20261220T100000Z\r\nSUMMARY:Anrufen\r\nDUE;TZID=Europe/Berlin:{due}T180000\r\nBEGIN:VALARM\r\n\
+         ACTION:DISPLAY\r\nTRIGGER;RELATED=END:-PT15M\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    );
+    let (status, body) = server.send(MINI, "PUT", &path, ics).await;
+    assert!(status.is_success(), "{status} {body}");
+
+    let moved = server.call("SpaceTask/moveToTomorrow", json!({})).await;
+    let tomorrow = today + chrono::Duration::days(1);
+    assert_eq!(moved["moved"][&later]["due"], "2099-01-02", "{moved}");
+    let relative = moved["moved"].as_object().unwrap().values().find(|t| t["title"] == "Anrufen").unwrap();
+    assert_eq!(relative["due"], format!("{tomorrow}T18:00:00"), "{moved}");
+    assert_eq!(relative["alert"], format!("{tomorrow}T17:45:00"), "{moved}");
+    let (_, body) = server.send(MINI, "GET", &path, String::new()).await;
+    assert!(body.contains("TRIGGER;RELATED=END:-PT15M"), "{body}");
+    assert_eq!(moved["moved"][id("a")]["due"], tomorrow.to_string(), "{moved}");
+    assert_eq!(moved["moved"][id("a")]["bucket"], "planned");
+    assert_eq!(moved["moved"][id("c")]["due"], format!("{tomorrow}T10:00:00"));
+    assert_eq!(moved["moved"][id("c")]["alert"], format!("{tomorrow}T09:30:00"));
+    let done = server.call("SpaceTask/moveToTomorrow", json!({ "ids": [id("b"), "st999"] })).await;
+    assert_eq!(done["notMoved"][id("b")]["type"], "invalidProperties", "{done}");
+    assert_eq!(done["notMoved"]["st999"]["type"], "notFound", "{done}");
 }

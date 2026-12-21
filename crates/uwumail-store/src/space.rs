@@ -12,7 +12,7 @@
 use std::cmp::Ordering;
 
 use aws_lc_rs::aead::LessSafeKey;
-use chrono::{NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, TimeZone};
 use chrono_tz::Tz;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Map, Value, json};
@@ -22,7 +22,7 @@ use crate::dav::{
     ChangeLog, DavCollection, DavKind, DavPrecondition, DavWrite, DavWriteOutcome, NewDavCollection, delete_entry,
     insert_collection, own_collection, put_entry,
 };
-use crate::fetch::{existing_sealer, seal_with, sealer, unseal_with};
+use crate::fetch::{existing_sealer, seal_bytes, seal_with, sealer, unseal_bytes, unseal_with};
 use crate::itip::{Component, Property, unescape};
 use crate::prm::{bad, day_of, forbidden, over_quota, parse_date, utc_date};
 // Europe/Berlin while the default calendar has no zone, so "at 9" is not 9 UTC.
@@ -50,6 +50,16 @@ const BUCKET_PROPERTY: &str = "X-UWUMAIL-SPACE-BUCKET";
 const ORDER_PROPERTY: &str = "X-APPLE-SORT-ORDER";
 /// The note an AI result came from, on tasks and events (`sn12`).
 pub const SOURCE_PROPERTY: &str = "X-UWUMAIL-SPACE-SOURCE";
+/// What a note, journal entry or task may be linked to.
+pub const LINK_TYPES: [&str; 4] = ["contact", "email", "event", "document"];
+pub const MAX_LINKS: usize = 50;
+const MAX_LINK_ID_CHARS: usize = 256;
+/// Photos of one journal entry, one photo, and all of an account's together.
+pub const MAX_PHOTOS: usize = 20;
+pub const MAX_PHOTO_BYTES: usize = 15 * 1024 * 1024;
+pub const MAX_PHOTO_TOTAL: i64 = 512 * 1024 * 1024;
+const MAX_MOOD_LABEL_CHARS: usize = 32;
+const MAX_PROMPT_CHARS: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -70,9 +80,9 @@ impl Kind {
 
     fn writable(self) -> &'static [&'static str] {
         match self {
-            Kind::Note => &["state", "text", "tags", "pinned"],
-            Kind::Journal => &["date", "text", "private"],
-            Kind::Task => &["title", "notes", "bucket", "due", "alert", "done", "order", "parentId"],
+            Kind::Note => &["state", "text", "tags", "pinned", "links"],
+            Kind::Journal => &["date", "text", "private", "mood", "moodLabel", "prompt", "photos", "links"],
+            Kind::Task => &["title", "notes", "bucket", "due", "alert", "done", "order", "parentId", "links"],
         }
     }
 
@@ -280,10 +290,12 @@ fn check_bytes(conn: &Connection, account_id: i64, table: &str, replacing: Optio
 
 const NOTE_COLUMNS: &str = "id, state, pinned, source_id, sealed, created_at, updated_at";
 
-fn note_row(key: Option<&LessSafeKey>, account_id: i64, row: &rusqlite::Row<'_>) -> Result<Value> {
+fn note_row(conn: &Connection, key: Option<&LessSafeKey>, account_id: i64, row: &rusqlite::Row<'_>) -> Result<Value> {
     let content = unseal_content(key, &row.get::<_, Vec<u8>>(4)?, &aad("space_notes", account_id))?;
+    let id = format!("sn{}", row.get::<_, i64>(0)?);
     Ok(json!({
-        "id": format!("sn{}", row.get::<_, i64>(0)?),
+        "links": if key.is_some() { links(conn, &id)? } else { Value::Null },
+        "id": id,
         "state": row.get::<_, String>(1)?,
         "text": content["text"],
         "tags": content["tags"],
@@ -310,7 +322,7 @@ fn notes(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool) 
                 conn.prepare(&format!("SELECT {NOTE_COLUMNS} FROM space_notes WHERE account_id = ?1 ORDER BY id"))?;
             let mut rows = stmt.query([account_id])?;
             while let Some(row) = rows.next()? {
-                out.push(note_row(key, account_id, row)?);
+                out.push(note_row(conn, key, account_id, row)?);
             }
         }
         Some(ids) => {
@@ -318,7 +330,7 @@ fn notes(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool) 
                 .prepare_cached(&format!("SELECT {NOTE_COLUMNS} FROM space_notes WHERE account_id = ?1 AND id = ?2"))?;
             for id in ids {
                 if let Some(row) = stmt.query(params![account_id, id])?.next()? {
-                    out.push(note_row(key, account_id, row)?);
+                    out.push(note_row(conn, key, account_id, row)?);
                 }
             }
         }
@@ -392,10 +404,19 @@ fn journal(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool
         let mut rows = stmt.query(params![account_id, id])?;
         while let Some(row) = rows.next()? {
             let content = unseal_content(key.as_ref(), &row.get::<_, Vec<u8>>(3)?, &aad)?;
+            let id = format!("sj{}", row.get::<_, i64>(0)?);
+            let sealed = |key: &str, empty: Value| {
+                if content.is_null() { Value::Null } else { content.get(key).cloned().unwrap_or(empty) }
+            };
             out.push(json!({
-                "id": format!("sj{}", row.get::<_, i64>(0)?),
+                "links": if content.is_null() { Value::Null } else { links(conn, &id)? },
+                "id": id,
                 "date": row.get::<_, String>(1)?,
                 "text": content["text"],
+                "mood": sealed("mood", Value::Null),
+                "moodLabel": sealed("moodLabel", Value::Null),
+                "prompt": sealed("prompt", Value::Null),
+                "photos": sealed("photos", json!([])),
                 "private": row.get::<_, bool>(2)?,
                 "createdAt": utc_date(row.get(4)?),
                 "updatedAt": utc_date(row.get(5)?),
@@ -420,31 +441,149 @@ fn write_journal(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object:
         // The message is the id: JMAP answers alreadyExists with it as existingId.
         return Err(unsupported("alreadyExists", format!("sj{other}")));
     }
-    let content = json!({ "text": text(object, "text", MAX_TEXT_CHARS)? });
+    let mood = match object.get("mood") {
+        None | Some(Value::Null) => Value::Null,
+        Some(mood) if mood.as_i64().is_some_and(|m| (1..=5).contains(&m)) => mood.clone(),
+        Some(_) => return Err(bad("mood", "1 to 5 or null")),
+    };
+    let photos = photo_ids(tx, account_id, id, object.get("photos"))?;
+    let content = json!({
+        "text": text(object, "text", MAX_TEXT_CHARS)?,
+        "mood": mood,
+        "moodLabel": optional_text(object, "moodLabel", MAX_MOOD_LABEL_CHARS)?,
+        "prompt": optional_text(object, "prompt", MAX_PROMPT_CHARS)?,
+        "photos": photos.iter().map(|id| photo_blob_id(*id)).collect::<Vec<_>>(),
+    });
     let sealed = seal_with(&sealer(tx)?, &content.to_string(), &aad("space_journal", account_id))?;
     check_bytes(tx, account_id, "space_journal", id, sealed.len())?;
     let private = flag(object, "private")?;
     let now = now();
-    match id {
+    let id = match id {
         Some(id) => {
             tx.execute(
                 "UPDATE space_journal SET day = ?1, private = ?2, sealed = ?3, updated_at = ?4 WHERE id = ?5",
                 params![day, private, sealed, now, id],
             )?;
-            Ok(id)
+            id
         }
         None => {
             if count(tx, "space_journal", account_id)? >= MAX_NOTES {
                 return Err(over_quota(format!("at most {MAX_NOTES} journal entries")));
             }
-            Ok(tx.query_row(
+            tx.query_row(
                 "INSERT INTO space_journal (account_id, day, private, sealed, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?5) RETURNING id",
                 params![account_id, day, private, sealed, now],
                 |row| row.get(0),
-            )?)
+            )?
+        }
+    };
+    // The entry's photos are these now; one taken out is gone, and so are photos added a day ago
+    // that no entry took.
+    let list = serde_json::to_string(&photos).unwrap_or_default();
+    tx.execute(
+        "DELETE FROM space_photos WHERE account_id = ?1
+             AND (journal_id = ?2 OR (journal_id IS NULL AND created_at < ?3))
+             AND id NOT IN (SELECT value FROM json_each(?4))",
+        params![account_id, id, now - 86_400, list],
+    )?;
+    tx.execute(
+        "UPDATE space_photos SET journal_id = ?1 WHERE account_id = ?2 AND id IN (SELECT value FROM json_each(?3))",
+        params![id, account_id, list],
+    )?;
+    Ok(id)
+}
+
+fn optional_text(object: &Map<String, Value>, key: &str, max: usize) -> Result<Value> {
+    let value = text(object, key, max)?;
+    let value = value.trim();
+    Ok(if value.is_empty() { Value::Null } else { json!(value) })
+}
+
+// --- Photos ------------------------------------------------------------------------------------
+
+/// A journal photo's blob id (`J5`), downloaded like any blob.
+pub fn photo_blob_id(id: i64) -> String {
+    format!("J{id}")
+}
+
+/// The type of a photo by its first bytes, never by what an upload claimed.
+pub fn photo_type(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        [_, _, _, _, b'f', b't', b'y', b'p', brand @ ..] if brand.len() >= 4 => match &brand[..4] {
+            b"heic" | b"heix" | b"mif1" | b"msf1" => Some("image/heic"),
+            b"avif" => Some("image/avif"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The photos a journal write names: blob ids of photos of this account that are free or already
+/// the entry's own (`id`).
+fn photo_ids(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, value: Option<&Value>) -> Result<Vec<i64>> {
+    let list = match value {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(list)) if list.len() <= MAX_PHOTOS => list,
+        Some(_) => return Err(bad("photos", format!("a list of at most {MAX_PHOTOS} blob ids"))),
+    };
+    let mut stmt = tx.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM space_photos WHERE id = ?1 AND account_id = ?2
+             AND (journal_id IS NULL OR journal_id IS ?3))",
+    )?;
+    let mut out = Vec::new();
+    for photo in list {
+        let photo =
+            photo.as_str().and_then(|p| parse_prefixed("J", p)).ok_or_else(|| bad("photos", "unknown photo"))?;
+        if !stmt.query_row(params![photo, account_id, id], |row| row.get::<_, bool>(0))? {
+            return Err(bad("photos", "unknown photo"));
+        }
+        if !out.contains(&photo) {
+            out.push(photo);
         }
     }
+    Ok(out)
+}
+
+// --- Links -------------------------------------------------------------------------------------
+
+/// An item's links, in the order they were given.
+fn links(conn: &Connection, item: &str) -> Result<Value> {
+    let mut stmt =
+        conn.prepare_cached("SELECT target_type, target_id FROM space_links WHERE item = ?1 ORDER BY position")?;
+    let rows =
+        stmt.query_map([item], |row| Ok(json!({ "type": row.get::<_, String>(0)?, "id": row.get::<_, String>(1)? })))?;
+    Ok(Value::Array(rows.collect::<rusqlite::Result<_>>()?))
+}
+
+/// Replaces an item's links. Targets are ids as the client knows them; they are not looked up.
+fn write_links(tx: &Transaction<'_>, account_id: i64, item: &str, value: Option<&Value>) -> Result<()> {
+    let list = match value {
+        None | Some(Value::Null) => &Vec::new(),
+        Some(Value::Array(list)) if list.len() <= MAX_LINKS => list,
+        Some(_) => return Err(bad("links", format!("a list of at most {MAX_LINKS} links"))),
+    };
+    tx.execute("DELETE FROM space_links WHERE item = ?1", [item])?;
+    let mut stmt = tx.prepare_cached(
+        "INSERT OR IGNORE INTO space_links (account_id, item, target_type, target_id, position)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for (position, link) in list.iter().enumerate() {
+        let kind = link["type"].as_str().filter(|t| LINK_TYPES.contains(t));
+        let id = link["id"].as_str().filter(|id| {
+            !id.is_empty() && id.chars().count() <= MAX_LINK_ID_CHARS && !id.chars().any(char::is_control)
+        });
+        let fits = link.as_object().is_some_and(|o| o.keys().all(|k| k == "type" || k == "id"));
+        let (Some(kind), Some(id), true) = (kind, id, fits) else {
+            return Err(bad("links", format!("each link is {{type, id}}, type one of {}", LINK_TYPES.join(", "))));
+        };
+        stmt.execute(params![account_id, item, kind, id, position as i64])?;
+    }
+    Ok(())
 }
 
 // --- Tasks -------------------------------------------------------------------------------------
@@ -598,6 +737,9 @@ fn task_object(
         "order": todo.value(ORDER_PROPERTY).and_then(|o| o.trim().parse::<i64>().ok()),
         "parentId": parent.map(|id| format!("st{id}")),
         "sourceNoteId": todo.value(SOURCE_PROPERTY).filter(|s| parse_prefixed("sn", s).is_some()),
+        "completedAt": todo.property("COMPLETED").and_then(|p| instant(p, tz)).map(utc_date),
+        "repeats": todo.property("RRULE").is_some(),
+        "links": links(conn, &format!("st{}", row.id))?,
         "updatedAt": utc_date(row.modified_at),
     })))
 }
@@ -904,12 +1046,13 @@ fn blank(kind: Kind) -> Map<String, Value> {
     let blank = match kind {
         Kind::Note => {
             json!({ "state": "note", "text": "", "tags": [], "results": [], "sortError": null, "pinned": false,
-                "sourceNoteId": null })
+                "sourceNoteId": null, "links": [] })
         }
-        Kind::Journal => json!({ "date": null, "text": "", "private": false }),
+        Kind::Journal => json!({ "date": null, "text": "", "private": false, "mood": null, "moodLabel": null,
+            "prompt": null, "photos": [], "links": [] }),
         Kind::Task => {
             json!({ "title": "", "notes": "", "bucket": "inbox", "due": null, "alert": null, "done": false, "order": null,
-                "parentId": null, "sourceNoteId": null })
+                "parentId": null, "sourceNoteId": null, "completedAt": null, "repeats": false, "links": [] })
         }
     };
     blank.as_object().cloned().unwrap_or_default()
@@ -943,6 +1086,7 @@ fn create(
             write_task(tx, log, account_id, &list, None, &Map::new(), &merged)?
         }
     };
+    write_links(tx, account_id, &format!("{}{id}", kind.prefix()), merged.get("links"))?;
     if kind != Kind::Task {
         log.record(tx, type_of(kind), id, "created")?;
     }
@@ -981,6 +1125,9 @@ fn update(
             let row = task_rows(tx, list.id, Some(&[id]))?.pop().ok_or_else(|| not_found(kind, id))?;
             write_task(tx, log, account_id, &list, Some(&row), &old, &merged)?;
         }
+    }
+    if merged.get("links") != old.get("links") {
+        write_links(tx, account_id, &format!("{}{id}", kind.prefix()), merged.get("links"))?;
     }
     if kind != Kind::Task {
         log.record(tx, type_of(kind), id, "updated")?;
@@ -1120,28 +1267,30 @@ fn etag(conn: &Connection, resource_id: i64) -> Result<Option<String>> {
     Ok(conn.query_row("SELECT etag FROM dav_resources WHERE id = ?1", [resource_id], |row| row.get(0)).optional()?)
 }
 
-/// The journal entry of a day, with its text: `(id, text, private)`.
-fn journal_day(conn: &Connection, account_id: i64, day: &str) -> Result<Option<(i64, String, bool)>> {
+/// The journal entry of a day: its id and the entry.
+fn journal_day(conn: &Connection, account_id: i64, day: &str) -> Result<Option<(i64, Map<String, Value>)>> {
     let id: Option<i64> = conn
         .query_row("SELECT id FROM space_journal WHERE account_id = ?1 AND day = ?2", params![account_id, day], |r| {
             r.get(0)
         })
         .optional()?;
     let Some(id) = id else { return Ok(None) };
-    let entry = one(conn, Kind::Journal, account_id, id)?;
-    Ok(Some((id, entry["text"].as_str().unwrap_or_default().to_owned(), entry["private"] == true)))
+    Ok(Some((id, one(conn, Kind::Journal, account_id, id)?)))
 }
 
+/// Rewrites the text of a day's entry and keeps the rest of it (`entry`), or makes a new one.
 fn write_day(
     tx: &Transaction<'_>,
     account_id: i64,
     id: Option<i64>,
     day: &str,
     text: &str,
-    private: bool,
+    entry: Option<&Map<String, Value>>,
 ) -> Result<i64> {
-    let object = json!({ "date": day, "text": text, "private": private });
-    write_journal(tx, account_id, id, object.as_object().unwrap_or(&Map::new()))
+    let mut object = entry.cloned().unwrap_or_else(|| blank(Kind::Journal));
+    object.insert("date".into(), json!(day));
+    object.insert("text".into(), json!(text));
+    write_journal(tx, account_id, id, &object)
 }
 
 /// Writes an event into the account's own default calendar; `None` when there is none to write to.
@@ -1221,7 +1370,9 @@ fn apply_one(
             merged.insert("sourceNoteId".into(), json!(source));
             let list = ensure_list(tx, log, account_id)?;
             let id = write_task(tx, log, account_id, &list, None, &Map::new(), &merged)?;
-            Some(json!({ "type": TASK_TYPE, "id": format!("st{id}"), "person": person, "etag": etag(tx, id)? }))
+            let suggested = suggested_links(tx, account_id, person.iter())?;
+            Some(json!({ "type": TASK_TYPE, "id": format!("st{id}"), "person": person, "etag": etag(tx, id)?,
+                "suggestedLinks": suggested }))
         }
         SpaceResult::Note(object) => {
             let merged = merge(Kind::Note, &blank(Kind::Note), &object)?;
@@ -1233,14 +1384,15 @@ fn apply_one(
         }
         SpaceResult::Journal { date, text } => {
             let (id, created) = match journal_day(tx, account_id, &date)? {
-                Some((id, old, private)) => {
+                Some((id, entry)) => {
+                    let old = entry["text"].as_str().unwrap_or_default();
                     let joined = if old.trim().is_empty() { text.clone() } else { format!("{old}\n\n{text}") };
-                    write_day(tx, account_id, Some(id), &date, &joined, private)?;
+                    write_day(tx, account_id, Some(id), &date, &joined, Some(&entry))?;
                     log.record(tx, JOURNAL_TYPE, id, "updated")?;
                     (id, false)
                 }
                 None => {
-                    let id = write_day(tx, account_id, None, &date, &text, false)?;
+                    let id = write_day(tx, account_id, None, &date, &text, None)?;
                     log.record(tx, JOURNAL_TYPE, id, "created")?;
                     (id, true)
                 }
@@ -1258,9 +1410,31 @@ fn apply_one(
         }
         SpaceResult::Suggestion(mut suggestion) => {
             suggestion["type"] = json!("EventSuggestion");
+            let people: Vec<String> = suggestion["people"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p.as_str().map(str::to_owned))
+                .collect();
+            suggestion["suggestedLinks"] = suggested_links(tx, account_id, people.iter())?;
             Some(suggestion)
         }
     })
+}
+
+/// Contacts whose name the AI named as the person a result is about: only offered as links, the
+/// person adds them with one click (`links` in a /set). At most three per name.
+fn suggested_links<'a>(conn: &Connection, account_id: i64, names: impl Iterator<Item = &'a String>) -> Result<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    for name in names {
+        for card in crate::prm::cards_named_in(conn, account_id, name, 3)? {
+            let link = json!({ "type": "contact", "id": crate::prm::card_id(card) });
+            if !out.contains(&link) {
+                out.push(link);
+            }
+        }
+    }
+    Ok(Value::Array(out))
 }
 
 /// Writes what the AI made of an inbox note and marks the note `processed` with its results; a
@@ -1351,7 +1525,7 @@ fn undo(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, note_id: i64
                 if rest.trim().is_empty() && result["created"] == true {
                     destroy(tx, log, account_id, Kind::Journal, id)?;
                 } else {
-                    write_day(tx, account_id, Some(id), day, &rest, entry["private"] == true)?;
+                    write_day(tx, account_id, Some(id), day, &rest, Some(&entry))?;
                     log.record(tx, JOURNAL_TYPE, id, "updated")?;
                 }
             }
@@ -1493,6 +1667,332 @@ impl Store {
     }
 }
 
+// --- Journal extras, links, evening review -----------------------------------------------------
+
+/// The setting with the evening review's time; 20:00 when not set.
+pub const REVIEW_TIME_KEY: &str = "space.journal.reviewTime";
+const REVIEW_KEY: &str = "space.journal.review";
+/// Titles of done tasks one review lists, at most.
+const MAX_REVIEW_TITLES: usize = 20;
+
+const PROMPTS_DE: [&str; 30] = [
+    "Was hat dich heute zum Lächeln gebracht?",
+    "Wofür bist du heute dankbar?",
+    "Was hast du heute gelernt?",
+    "Welcher Moment heute war ruhig?",
+    "Was war heute schwer, und wie bist du damit umgegangen?",
+    "Mit wem hast du heute gern Zeit verbracht?",
+    "Was möchtest du morgen anders machen?",
+    "Worauf freust du dich gerade?",
+    "Was hat dich heute überrascht?",
+    "Was hast du heute für dich selbst getan?",
+    "Welcher Gedanke ging dir heute nicht aus dem Kopf?",
+    "Was würdest du deinem Ich von vor einem Jahr erzählen?",
+    "Welches Geräusch, welcher Duft oder welches Bild bleibt dir von heute?",
+    "Was hat dir heute Energie gegeben, was hat sie dir genommen?",
+    "Worauf bist du heute stolz, auch wenn es klein ist?",
+    "Welche Frage beschäftigt dich gerade?",
+    "Was hast du heute losgelassen?",
+    "Wem möchtest du bald einmal schreiben?",
+    "Was war heute das Beste am Essen?",
+    "Wie hast du dich heute bewegt?",
+    "Was würde dir morgen den Tag leichter machen?",
+    "Welche Kleinigkeit hat heute gut funktioniert?",
+    "Was hast du heute zum ersten Mal gemacht?",
+    "Wo warst du heute ganz bei der Sache?",
+    "Was möchtest du dir von diesem Tag merken?",
+    "Wer oder was hat dich heute inspiriert?",
+    "Was hast du heute aufgeschoben, und warum?",
+    "Wie geht es dir gerade, in drei Worten?",
+    "Was war heute lustig?",
+    "Was wünschst du dir für die nächste Woche?",
+];
+
+const PROMPTS_EN: [&str; 30] = [
+    "What made you smile today?",
+    "What are you grateful for today?",
+    "What did you learn today?",
+    "Which moment today was calm?",
+    "What was hard today, and how did you deal with it?",
+    "Who did you enjoy spending time with today?",
+    "What would you like to do differently tomorrow?",
+    "What are you looking forward to?",
+    "What surprised you today?",
+    "What did you do for yourself today?",
+    "Which thought stayed on your mind today?",
+    "What would you tell yourself from a year ago?",
+    "Which sound, smell or sight stays with you from today?",
+    "What gave you energy today, and what took it?",
+    "What are you proud of today, even if it is small?",
+    "Which question is on your mind right now?",
+    "What did you let go of today?",
+    "Who would you like to write to soon?",
+    "What was the best thing you ate today?",
+    "How did you move today?",
+    "What would make tomorrow easier?",
+    "Which small thing worked out well today?",
+    "What did you do for the first time today?",
+    "When were you fully absorbed today?",
+    "What do you want to remember about today?",
+    "Who or what inspired you today?",
+    "What did you put off today, and why?",
+    "How are you right now, in three words?",
+    "What was funny today?",
+    "What do you wish for next week?",
+];
+
+/// The writing prompt of a day from the built-in list, the same for everyone: `de` or else English.
+pub fn daily_prompt(date: NaiveDate, language: &str) -> &'static str {
+    let list = if language.starts_with("de") { &PROMPTS_DE } else { &PROMPTS_EN };
+    list[date.num_days_from_ce().rem_euclid(list.len() as i32) as usize]
+}
+
+/// The patch that moves an open task to tomorrow: a due date on or before today moves to tomorrow
+/// (at its time, if it has one), a later one stays; a written alert on or before today rings at
+/// the same time tomorrow. `alert_movable` is false when the task has alarms relative to its
+/// dates or more than one: those follow `due` and are kept as they are. It reads as `planned`
+/// until tomorrow makes it `today`.
+pub fn tomorrow_patch(task: &Value, today: NaiveDate, alert_movable: bool) -> Map<String, Value> {
+    let tomorrow = today + chrono::Duration::days(1);
+    let not_later = |text: &&str| {
+        text.get(..10).and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).is_none_or(|d| d <= today)
+    };
+    let at_tomorrow = |text: &str| text.get(10..).map(|time| format!("{tomorrow}{time}"));
+    let mut patch = Map::new();
+    patch.insert("bucket".into(), json!("planned"));
+    match task["due"].as_str() {
+        Some(due) if !not_later(&due) => {}
+        due => {
+            patch.insert("due".into(), json!(due.and_then(at_tomorrow).unwrap_or_else(|| tomorrow.to_string())));
+        }
+    }
+    if alert_movable && let Some(alert) = task["alert"].as_str().filter(not_later).and_then(at_tomorrow) {
+        patch.insert("alert".into(), json!(alert));
+    }
+    patch
+}
+
+/// Whether the task's alarms can be rewritten as one written alert: at most one, at a fixed time.
+fn alert_movable(conn: &Connection, account_id: i64, id: i64) -> Result<bool> {
+    let Some(list) = list_id(conn, account_id)? else { return Ok(false) };
+    let Some(row) = task_rows(conn, list, Some(&[id]))?.into_iter().next() else { return Ok(false) };
+    let Some(mut calendar) = Component::parse(&row.content) else { return Ok(false) };
+    let Some(todo) = vtodo(&mut calendar) else { return Ok(false) };
+    let mut alarms = todo.components.iter().filter(|c| c.name == "VALARM");
+    let fixed = |alarm: &Component| {
+        alarm.property("TRIGGER").is_some_and(|t| t.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME")))
+    };
+    Ok(match (alarms.next(), alarms.next()) {
+        (None, _) => true,
+        (Some(alarm), None) => fixed(alarm),
+        (Some(_), Some(_)) => false,
+    })
+}
+
+/// An evening review that is due: what the account got done today and how much is left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpaceReview {
+    pub account_id: i64,
+    pub date: String,
+    /// Titles of the tasks ticked off today: at most twenty, and only as many as fit a push.
+    pub done: Vec<String>,
+    /// How many tasks were ticked off today, also those `done` leaves out.
+    pub done_count: usize,
+    /// Open tasks still in "today".
+    pub left: usize,
+}
+
+/// Bytes the titles of one review take at most: the encrypted push holds 4096 (RFC 8291).
+const MAX_REVIEW_BYTES: usize = 1500;
+
+/// The titles a review lists: the first ones that fit [`MAX_REVIEW_TITLES`] and [`MAX_REVIEW_BYTES`].
+fn review_titles(titles: Vec<String>) -> Vec<String> {
+    let mut bytes = 0;
+    titles
+        .into_iter()
+        .take(MAX_REVIEW_TITLES)
+        .take_while(|title| {
+            // As JSON, quoted and escaped, with its comma.
+            bytes += serde_json::to_string(title).map_or(usize::MAX / 2, |json| json.len() + 1);
+            bytes <= MAX_REVIEW_BYTES
+        })
+        .collect()
+}
+
+/// The review of an account for `today`, from its tasks.
+fn review(conn: &Connection, account_id: i64, today: NaiveDate, tz: Tz) -> Result<SpaceReview> {
+    let (mut done, mut left) = (Vec::new(), 0);
+    let list = list_id(conn, account_id)?;
+    let rows = match list {
+        Some(list) => task_rows(conn, list, None)?,
+        None => Vec::new(),
+    };
+    for row in &rows {
+        // Buckets as of the review's day, not the clock's: a tick just before midnight agrees.
+        let Some(task) = task_object(conn, list.unwrap_or_default(), row, tz, today)? else { continue };
+        let completed = task["completedAt"]
+            .as_str()
+            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .map(|at| at.with_timezone(&tz).date_naive());
+        if task["done"] == true && completed == Some(today) {
+            done.push(
+                task["title"].as_str().unwrap_or_default().chars().filter(|c| !c.is_control()).take(120).collect(),
+            );
+        } else if task["done"] == false && task["bucket"] == "today" {
+            left += 1;
+        }
+    }
+    let done_count = done.len();
+    Ok(SpaceReview { account_id, date: today.to_string(), done: review_titles(done), done_count, left })
+}
+
+/// Reviews due at `now`: accounts that turned the review on whose local time passed their review
+/// time today and that have not had today's. Read without the writer, since mostly none is due.
+fn reviews_due(conn: &Connection, now: i64) -> Result<Vec<SpaceReview>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT s.account_id, t.value, r.day FROM user_settings s
+         LEFT JOIN user_settings t ON t.account_id = s.account_id AND t.key = ?2
+         LEFT JOIN space_reviews r ON r.account_id = s.account_id
+         WHERE s.key = ?1 AND s.value = 'true'",
+    )?;
+    let rows: Vec<(i64, Option<String>, Option<String>)> = stmt
+        .query_map(params![REVIEW_KEY, REVIEW_TIME_KEY], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    drop(stmt);
+    let mut out = Vec::new();
+    for (account_id, time, sent) in rows {
+        let tz = timezone(conn, account_id)?;
+        let local = chrono::DateTime::from_timestamp(now, 0).unwrap_or_default().with_timezone(&tz).naive_local();
+        let at = time
+            .and_then(|t| serde_json::from_str::<String>(&t).ok())
+            .and_then(|t| chrono::NaiveTime::parse_from_str(&t, "%H:%M").ok())
+            .unwrap_or(chrono::NaiveTime::from_hms_opt(20, 0, 0).unwrap_or_default());
+        let today = local.date();
+        if local.time() < at || sent.as_deref() == Some(today.to_string().as_str()) {
+            continue;
+        }
+        out.push(review(conn, account_id, today, tz)?);
+    }
+    Ok(out)
+}
+
+impl Store {
+    /// The notes, journal entries and tasks linked to a target (`contact`, `email`, `event`,
+    /// `document`), as their ids.
+    pub async fn space_links_for(
+        &self,
+        account_id: i64,
+        target_type: &'static str,
+        target_id: String,
+    ) -> Result<Vec<String>> {
+        self.read(move |conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT item FROM space_links WHERE account_id = ?1 AND target_type = ?2 AND target_id = ?3
+                 ORDER BY item",
+            )?;
+            Ok(stmt
+                .query_map(params![account_id, target_type, target_id], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?)
+        })
+        .await
+    }
+
+    /// Keeps a photo (checked to be one) sealed for a journal entry; its blob id. It belongs to no
+    /// entry until a Journal write names it, and goes after a day if none does.
+    pub async fn space_add_photo(&self, account_id: i64, bytes: Vec<u8>) -> Result<String> {
+        let media_type =
+            photo_type(&bytes).ok_or_else(|| bad("photos", "a JPEG, PNG, GIF, WebP, HEIC or AVIF photo"))?;
+        if bytes.len() > MAX_PHOTO_BYTES {
+            return Err(over_quota(format!("a photo has at most {MAX_PHOTO_BYTES} bytes")));
+        }
+        self.write(move |tx| {
+            // Photos a day old that no entry took (a write that failed after the upload) go first.
+            tx.execute(
+                "DELETE FROM space_photos WHERE account_id = ?1 AND journal_id IS NULL AND created_at < ?2",
+                params![account_id, now() - 86_400],
+            )?;
+            let used: i64 = tx.query_row(
+                "SELECT COALESCE(SUM(size), 0) FROM space_photos WHERE account_id = ?1",
+                [account_id],
+                |row| row.get(0),
+            )?;
+            if used + bytes.len() as i64 > MAX_PHOTO_TOTAL {
+                return Err(over_quota(format!("journal photos hold at most {MAX_PHOTO_TOTAL} bytes")));
+            }
+            let sealed = seal_bytes(&sealer(tx)?, &bytes, &aad("space_photos", account_id))?;
+            let id: i64 = tx.query_row(
+                "INSERT INTO space_photos (account_id, media_type, size, sealed, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
+                params![account_id, media_type, bytes.len() as i64, sealed, now()],
+                |row| row.get(0),
+            )?;
+            Ok(photo_blob_id(id))
+        })
+        .await
+    }
+
+    /// A journal photo of the account, unsealed, with its type.
+    pub async fn space_photo(&self, account_id: i64, id: i64) -> Result<Option<(Vec<u8>, String)>> {
+        self.read(move |conn| {
+            let row: Option<(Vec<u8>, String)> = conn
+                .query_row(
+                    "SELECT sealed, media_type FROM space_photos WHERE id = ?1 AND account_id = ?2",
+                    params![id, account_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            let Some((sealed, media_type)) = row else { return Ok(None) };
+            let Some(key) = existing_sealer(conn)? else { return Ok(None) };
+            Ok(Some((unseal_bytes(&key, &sealed, &aad("space_photos", account_id))?, media_type)))
+        })
+        .await
+    }
+
+    /// Moves an open task of "today" to tomorrow ([`tomorrow_patch`]); a repeating one is moved
+    /// in its calendar app.
+    pub async fn space_move_to_tomorrow(&self, account_id: i64, id: i64) -> Result<Value> {
+        self.space_write(account_id, move |tx, log| {
+            let task = one(tx, Kind::Task, account_id, id)?;
+            if task.get("done") == Some(&Value::Bool(true)) {
+                return Err(bad("done", "the task is done"));
+            }
+            if task.get("repeats") == Some(&Value::Bool(true)) {
+                return Err(bad("due", "a repeating task is moved in its calendar app"));
+            }
+            let today = day_of(now(), timezone(tx, account_id)?);
+            let patch = tomorrow_patch(&Value::Object(task), today, alert_movable(tx, account_id, id)?);
+            update(tx, log, account_id, Kind::Task, id, &patch)
+        })
+        .await
+    }
+
+    /// The evening reviews due at `now` (docs/jmap-space.md#evening-review), each marked sent; a
+    /// review with nothing done and nothing left is marked but not returned.
+    pub async fn space_reviews_due(&self, now: i64) -> Result<Vec<SpaceReview>> {
+        let due = self.read(move |conn| reviews_due(conn, now)).await?;
+        if due.is_empty() {
+            return Ok(due);
+        }
+        self.write(move |tx| {
+            let mut out = Vec::new();
+            for review in due {
+                // Only the tick that marks it sends it.
+                let marked = tx.execute(
+                    "INSERT INTO space_reviews (account_id, day) VALUES (?1, ?2)
+                     ON CONFLICT (account_id) DO UPDATE SET day = excluded.day
+                     WHERE space_reviews.day IS NOT excluded.day",
+                    params![review.account_id, review.date],
+                )?;
+                if marked == 1 && (review.done_count > 0 || review.left > 0) {
+                    out.push(review);
+                }
+            }
+            Ok(out)
+        })
+        .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1517,6 +2017,33 @@ mod tests {
         // 02:30 does not exist on the spring day: it rings at 03:30 CEST like a written alert.
         let at = chrono::DateTime::parse_from_rfc3339("2027-03-28T01:30:00Z").unwrap().timestamp();
         assert_eq!(alarms(&todo, Tz::UTC), vec![("1".to_owned(), at)]);
+    }
+
+    #[test]
+    fn moving_to_tomorrow_never_pulls_dates_earlier() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let late = json!({ "due": "2026-12-20T09:00:00", "alert": "2026-12-21T08:00:00" });
+        let patch = tomorrow_patch(&late, today, true);
+        assert_eq!(
+            (patch["due"].as_str(), patch["alert"].as_str()),
+            (Some("2026-12-22T09:00:00"), Some("2026-12-22T08:00:00"))
+        );
+        // A later due date and alert stay; only the bucket changes.
+        let later = json!({ "due": "2026-12-28", "alert": "2026-12-27T09:00:00", "bucket": "today" });
+        assert_eq!(Value::Object(tomorrow_patch(&later, today, true)), json!({ "bucket": "planned" }));
+        // Alarms relative to the due date follow it and are left alone.
+        let relative = tomorrow_patch(&json!({ "due": "2026-12-21", "alert": "2026-12-21T08:45:00" }), today, false);
+        assert_eq!(Value::Object(relative), json!({ "bucket": "planned", "due": "2026-12-22" }));
+        assert_eq!(tomorrow_patch(&json!({ "due": null, "alert": null }), today, true)["due"], "2026-12-22");
+    }
+
+    #[test]
+    fn review_titles_fit_a_push() {
+        let wide: Vec<String> = (0..20).map(|_| "\u{1F600}".repeat(120)).collect();
+        let kept = review_titles(wide);
+        assert!(!kept.is_empty() && kept.len() < 20);
+        assert!(serde_json::to_string(&kept).unwrap().len() <= MAX_REVIEW_BYTES);
+        assert_eq!(review_titles((0..30).map(|i| format!("t{i}")).collect()).len(), MAX_REVIEW_TITLES);
     }
 
     #[test]

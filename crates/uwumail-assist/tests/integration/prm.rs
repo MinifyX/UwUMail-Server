@@ -20,7 +20,7 @@ async fn settings(store: &Store, account: i64, values: Value) {
     store.update_user_settings(account, SettingsChange::Patch(writes), None).await.unwrap();
 }
 
-async fn card(store: &Store, account: i64, name: &str) -> i64 {
+pub(super) async fn card(store: &Store, account: i64, name: &str) -> i64 {
     let book = NewDavCollection { slug: "contacts".into(), display_name: "Kontakte".into(), ..Default::default() };
     let book = store.dav_collections(account, DavKind::Addressbook, book).await.unwrap()[0].clone();
     let uid = name.to_lowercase().replace(' ', "-");

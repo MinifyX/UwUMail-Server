@@ -2,8 +2,8 @@
 
 Space is a private area of an account: quick notes that land in an inbox first, normal notes, one
 journal entry per day and tasks. The plan with all decisions is
-[`docs/plans/space.md`](plans/space.md); this page is the contract for client authors (phase 2:
-storage, JMAP, capture, AI sorting and reminders).
+[`docs/plans/space.md`](plans/space.md); this page is the contract for client authors (phase 3:
+storage, JMAP, capture, AI sorting, reminders, journal extras, links and the evening review).
 
 ## Capability
 
@@ -18,6 +18,10 @@ use (tasks live in a calendar):
   "maxTags": 50,
   "maxTagChars": 64,
   "maxNotes": 50000,
+  "maxPhotos": 20,
+  "maxPhotoBytes": 15728640,
+  "maxLinks": 50,
+  "linkTypes": ["contact", "email", "event", "document"],
   "buckets": ["inbox", "today", "soon", "planned", "someday"]
 }
 ```
@@ -71,15 +75,18 @@ and its `results`:
 
 ```json
 "results": [
-  { "type": "SpaceTask", "id": "st4", "person": null, "etag": "\"3f…\"" },
+  { "type": "SpaceTask", "id": "st4", "person": "Nyu", "etag": "\"3f…\"", "suggestedLinks": [{ "type": "contact", "id": "k12" }] },
   { "type": "CalendarEvent", "id": "v9", "etag": "\"9a…\"" },
-  { "type": "EventSuggestion", "title": "Kino", "notes": "", "start": "2026-12-23T20:00:00", "end": null, "people": ["Nyu"] },
+  { "type": "EventSuggestion", "title": "Kino", "notes": "", "start": "2026-12-23T20:00:00", "end": null, "people": ["Nyu"], "suggestedLinks": [] },
   { "type": "SpaceNote", "id": "sn12", "updatedAt": "2026-12-21T14:05:00Z" },
   { "type": "Journal", "id": "sj3", "text": "Heute war gut", "created": false }
 ]
 ```
 
-A client creates a suggested event itself (`CalendarEvent/set`) once the person agrees. A note that
+A client creates a suggested event itself (`CalendarEvent/set`) once the person agrees.
+`suggestedLinks` of a task or a suggested event are the contacts whose name or nickname matches
+the `person`/`people` the AI named (at most three per name, matched on the server, never sent to
+the model). They are only offered: the client adds one with a click, as `links` in a `/set`. A note that
 left the inbox before the answer came (moved, deleted, sorted by hand) is left as it is.
 
 When nothing could be made of a note, or sorting failed, the note stays in the inbox with
@@ -129,6 +136,7 @@ one with `types: null` gets it and should ignore an `@type` it does not know (RF
 | `text` | `String` (≤ `maxTextChars`) | client |
 | `tags` | `String[]` (≤ 50, each 1–64 chars; trimmed, duplicates removed) | client |
 | `pinned` | `Boolean` | client |
+| `links` | `Link[]`, see [Links](#links) | client |
 | `sourceNoteId` | `Id\|null`: the note an AI result came from | server |
 | `results` | what the AI made of the note, see [AI sorting](#ai-sorting) | server |
 | `sortError` | `String\|null`: why the last sort made nothing, see [AI sorting](#ai-sorting) | server |
@@ -145,11 +153,101 @@ journal together hold at most 64 MiB of sealed text (`overQuota`).
 | `date` | `YYYY-MM-DD`, required, one entry per day | client |
 | `text` | `String` (≤ `maxTextChars`) | client |
 | `private` | `Boolean`: the AI never reads private entries | client |
+| `mood` | `1`…`5` \| `null` (1 bad, 5 great) | client |
+| `moodLabel` | `String\|null` (≤ 32 chars, trimmed): an emoji or a word for the mood | client |
+| `prompt` | `String\|null` (≤ 500 chars): the writing prompt the entry answers | client |
+| `photos` | `Id[]` (≤ `maxPhotos`): blob ids of the entry's photos | client |
+| `links` | `Link[]`, see [Links](#links) | client |
 | `createdAt`, `updatedAt` | `UTCDate` | server |
 
 A second entry for a day (create or moving `date`) gives `alreadyExists` with `existingId`.
 Filter: `after` (date ≥), `before` (date <), `private`, `text`. Sort: `date` (default, newest
-first), `createdAt`, `updatedAt`. Mood, photos and prompts come in phase 3 as new properties.
+first), `createdAt`, `updatedAt`. Text the AI adds to an entry keeps its mood, photos and links.
+
+Photos: upload the picture (`POST /jmap/upload/{accountId}`, at most `maxPhotoBytes`) and put its
+`blobId` into `photos`. The server checks it is a JPEG, PNG, GIF, WebP, HEIC or AVIF by its first
+bytes, seals it with the server key like the text and answers the entry with the photo's own blob
+id (`J5`); download it like any blob (`/jmap/download/{accountId}/J5/{name}`, own account only).
+A photo taken out of `photos` or whose entry is destroyed is deleted, and so is one a day old that
+no entry took (a write that failed after its upload). At most 512 MiB of photos per account
+(`overQuota`), on top of the mail quota: photos are not counted in it. An unknown or foreign photo id gives `invalidProperties`, an upload that is
+not there `blobNotFound`, one too large `tooLarge`. The upload itself stays in the account's
+uploads, unsealed, until uploads expire. Photos from Immich are not offered yet: the photo
+libraries PRM uses ([jmap-prm-channels.md](jmap-prm-channels.md)) deliberately keep no pictures
+and no asset ids.
+
+### Writing prompts
+
+`Space/prompt` `{"accountId", "date"?, "language"?}` (`date` `YYYY-MM-DD`, today in the account's
+time zone by default; `language` a tag, German for `de…`, else English, the person's language by
+default) answers
+`{"accountId", "date", "prompt", "source"}`:
+
+- `space.journal.prompts` `"list"` (default): the prompt of the day from a built-in list of 30
+  (German and English), the same for everyone on a date; `source: "list"`.
+- `"ai"`: when the AI may sort (`space.ai` on, a provider set up), the person's provider writes one
+  (feature `space` in `Assist/usage`), at most one request per person, day and language, and only
+  for a `date` at most a day from today (others get the list's); `source: "ai"`.
+  The model gets the date, the language and the text of the three latest entries before that date
+  that are not private (1,500 characters each) between `<entry>` markers as data. Any failure
+  answers the list's prompt.
+- `"off"`: `prompt` and `source` are `null`.
+
+A client puts the prompt it showed into the entry's `prompt`.
+
+## Evening review
+
+With `space.journal.review` on (off by default, on in the preset `all`), the server pushes once a
+day, at `space.journal.reviewTime` (`"20:00"` by default) in the account's time zone, or at the
+next tick after it:
+
+```json
+{ "@type": "SpaceReview", "accountId": "a1", "date": "2026-12-21", "done": ["Steuer", "Abwasch"], "doneCount": 2, "left": 2 }
+```
+
+`done` are the titles of the Space tasks ticked off that day (at most 20, and only as many as fit
+1,500 bytes so the push stays under its 4 KiB limit), `doneCount` how many were ticked off in all,
+`left` the count of open tasks still in `today`. A day with nothing done and nothing left sends
+nothing. It goes to the EventSource (event `spaceReview`), the WebSocket and Web Push
+subscriptions whose `types` name `SpaceReview` (`null` is not enough, so older apps see nothing
+they can't show; `done` only when the push is encrypted), like reminders only with CalDAV allowed. The app shows "Was hast du heute geschafft?"
+with the list and offers to move the rest:
+
+### SpaceTask/moveToTomorrow
+
+`{"accountId", "ids"?}` (task ids, at most `maxObjectsInSet`; `null` for every open task in
+`today`) moves each task to tomorrow: a `due` on or before today becomes tomorrow (at its time, if
+it has one), a later one stays; an `alert` on or before today rings at the same time tomorrow,
+unless the task has alarms relative to its dates or more than one (written by other apps): those
+are kept and follow `due`. `bucket` is `planned` until tomorrow reads it as `today`. Answers
+`{"accountId", "moved": {id: SpaceTask}, "notMoved": {id: SetError}}`; a done or repeating task is
+`invalidProperties`, an unknown one `notFound`.
+
+## Links
+
+A note, journal entry or task can be linked to things outside Space, only when the person does it
+(the AI only suggests, see [AI sorting](#ai-sorting)). `links` is a list of `{"type", "id"}`:
+
+| `type` | `id` |
+|---|---|
+| `contact` | a `ContactCard` id (`k12`); PRM people are contact cards |
+| `email` | an `Email` id |
+| `event` | a `CalendarEvent` id |
+| `document` | a UwUDocs document as the client knows it, e.g. `source/docId` |
+
+At most `maxLinks`, ids of 1 to 256 characters without control characters; duplicates are
+dropped, the order is kept. The server does not look the targets up: a link to a mail or contact
+deleted since stays until the person removes it. Writing `links` replaces them all.
+
+### Space/linksFor
+
+`{"accountId"}` with exactly one of `contactId`, `emailId`, `eventId`, `documentId` answers
+`{"accountId", "type", "id", "items": [{"type": "SpaceNote" | "Journal" | "SpaceTask", "id"}]}`:
+what is linked to it, for a person's, a mail's or an event's view. Links are kept unsealed (only
+ids), so this needs no unsealing; they go with their item however it is deleted (also over
+CalDAV). A task moved to another calendar over CalDAV keeps its links, and a linked mail or contact
+that is deleted leaves them: `items` can then name ids `/get` answers as `notFound`, which a
+client skips.
 
 ## SpaceTask (id prefix `st`)
 
@@ -168,6 +266,9 @@ VTODO properties of the task properties that changed and keeps everything else.
 | `alert` | `VALARM`: local `YYYY-MM-DDTHH:MM:SS` of the earliest alarm \| `null`. Writing replaces all VALARMs with one `ACTION:DISPLAY` alarm at that time (`TRIGGER;VALUE=DATE-TIME`), or removes them; a time skipped by the clock change counts an hour later | client |
 | `sourceNoteId` | `X-UWUMAIL-SPACE-SOURCE`: the note an AI result came from | server |
 | `done` | `STATUS:COMPLETED` (+ `COMPLETED`, `PERCENT-COMPLETE:100`); `false` writes `NEEDS-ACTION`. Refused (`invalidProperties`) on a repeating task (`RRULE`) | client |
+| `completedAt` | `COMPLETED` as `UTCDate` \| `null` | server |
+| `repeats` | `Boolean`: the VTODO has an `RRULE` | server |
+| `links` | `Link[]`, see [Links](#links); kept in UwUMail only, not in the VTODO (writing them touches only `DTSTAMP`) | client |
 | `order` | `X-APPLE-SORT-ORDER` (integer) \| `null` | client |
 | `parentId` | `RELATED-TO;RELTYPE=PARENT` with the parent's UID \| `null` (no cycles) | client |
 | `updatedAt` | `UTCDate` of the last write | server |
@@ -183,7 +284,7 @@ Filter: `bucket`, `done`, `parentId` (id or `null`), `text` (title or notes). So
 
 ## Storage and the server key
 
-Notes and journal entries are rows of their own; their text and tags are sealed with AES-256-GCM
+Notes and journal entries are rows of their own; their text, tags, mood, prompt and photos are sealed with AES-256-GCM
 under the server key that already seals the passwords of fetched mailboxes (setting
 `fetch.secret_key`), bound to the table and account. The key is made on the first write. Only state, pinned, the day, the private flag and times stay readable. The
 server can read everything, so search, the AI and reminders work without the person logged in.
