@@ -624,13 +624,19 @@ impl WebPush {
     }
 
     /// Pushes a calendar alert to the account's subscriptions that asked for `CalendarAlert` (or
-    /// for every type).
+    /// for every type; `SpaceReview` only where named).
     async fn alert(&self, store: &Store, alert: &uwumail_store::CalendarAlertFired) {
         let Ok(targets) = store.push_targets(vec![alert.account_id]).await else { return };
         let body = crate::calendar_alerts::alert_json(alert);
         let kind = alert.push_type();
         for target in targets {
-            if !target.may_use_dav || target.types.as_ref().is_some_and(|types| !types.iter().any(|t| t == kind)) {
+            // The review is new: only to subscriptions that name it, so older apps asking for
+            // every type don't show a push they can't read.
+            let asked = match &target.types {
+                Some(types) => types.iter().any(|t| t == kind),
+                None => kind != "SpaceReview",
+            };
+            if !target.may_use_dav || !asked {
                 continue;
             }
             let (push, mut body) = (self.clone(), body.clone());

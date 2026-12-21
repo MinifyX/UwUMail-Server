@@ -168,8 +168,9 @@ Photos: upload the picture (`POST /jmap/upload/{accountId}`, at most `maxPhotoBy
 `blobId` into `photos`. The server checks it is a JPEG, PNG, GIF, WebP, HEIC or AVIF by its first
 bytes, seals it with the server key like the text and answers the entry with the photo's own blob
 id (`J5`); download it like any blob (`/jmap/download/{accountId}/J5/{name}`, own account only).
-A photo taken out of `photos` or whose entry is destroyed is deleted. At most 512 MiB of photos per
-account (`overQuota`). An unknown or foreign photo id gives `invalidProperties`, an upload that is
+A photo taken out of `photos` or whose entry is destroyed is deleted, and so is one a day old that
+no entry took (a write that failed after its upload). At most 512 MiB of photos per account
+(`overQuota`), on top of the mail quota: photos are not counted in it. An unknown or foreign photo id gives `invalidProperties`, an upload that is
 not there `blobNotFound`, one too large `tooLarge`. The upload itself stays in the account's
 uploads, unsealed, until uploads expire. Photos from Immich are not offered yet: the photo
 libraries PRM uses ([jmap-prm-channels.md](jmap-prm-channels.md)) deliberately keep no pictures
@@ -178,13 +179,15 @@ and no asset ids.
 ### Writing prompts
 
 `Space/prompt` `{"accountId", "date"?, "language"?}` (`date` `YYYY-MM-DD`, today in the account's
-time zone by default; `language` a tag, German for `de…`, else English) answers
+time zone by default; `language` a tag, German for `de…`, else English, the person's language by
+default) answers
 `{"accountId", "date", "prompt", "source"}`:
 
 - `space.journal.prompts` `"list"` (default): the prompt of the day from a built-in list of 30
   (German and English), the same for everyone on a date; `source: "list"`.
 - `"ai"`: when the AI may sort (`space.ai` on, a provider set up), the person's provider writes one
-  (feature `space` in `Assist/usage`), at most one request per person and day; `source: "ai"`.
+  (feature `space` in `Assist/usage`), at most one request per person, day and language, and only
+  for a `date` at most a day from today (others get the list's); `source: "ai"`.
   The model gets the date, the language and the text of the three latest entries before that date
   that are not private (1,500 characters each) between `<entry>` markers as data. Any failure
   answers the list's prompt.
@@ -199,20 +202,24 @@ day, at `space.journal.reviewTime` (`"20:00"` by default) in the account's time 
 next tick after it:
 
 ```json
-{ "@type": "SpaceReview", "accountId": "a1", "date": "2026-12-21", "done": ["Steuer", "Abwasch"], "left": 2 }
+{ "@type": "SpaceReview", "accountId": "a1", "date": "2026-12-21", "done": ["Steuer", "Abwasch"], "doneCount": 2, "left": 2 }
 ```
 
-`done` are the titles of the Space tasks ticked off that day (at most 20), `left` the count of
-open tasks still in `today`. It goes to the EventSource (event `spaceReview`), the WebSocket and
-Web Push subscriptions whose `types` are `null` or name `SpaceReview` (`done` only when the push is
-encrypted), like reminders only with CalDAV allowed. The app shows "Was hast du heute geschafft?"
+`done` are the titles of the Space tasks ticked off that day (at most 20, and only as many as fit
+1,500 bytes so the push stays under its 4 KiB limit), `doneCount` how many were ticked off in all,
+`left` the count of open tasks still in `today`. A day with nothing done and nothing left sends
+nothing. It goes to the EventSource (event `spaceReview`), the WebSocket and Web Push
+subscriptions whose `types` name `SpaceReview` (`null` is not enough, so older apps see nothing
+they can't show; `done` only when the push is encrypted), like reminders only with CalDAV allowed. The app shows "Was hast du heute geschafft?"
 with the list and offers to move the rest:
 
 ### SpaceTask/moveToTomorrow
 
 `{"accountId", "ids"?}` (task ids, at most `maxObjectsInSet`; `null` for every open task in
-`today`) moves each task to tomorrow: `due` tomorrow (at its time, if it has one), `alert` at the
-same time tomorrow, `bucket` `planned` until tomorrow reads it as `today`. Answers
+`today`) moves each task to tomorrow: a `due` on or before today becomes tomorrow (at its time, if
+it has one), a later one stays; an `alert` on or before today rings at the same time tomorrow,
+unless the task has alarms relative to its dates or more than one (written by other apps): those
+are kept and follow `due`. `bucket` is `planned` until tomorrow reads it as `today`. Answers
 `{"accountId", "moved": {id: SpaceTask}, "notMoved": {id: SetError}}`; a done or repeating task is
 `invalidProperties`, an unknown one `notFound`.
 
@@ -238,7 +245,9 @@ deleted since stays until the person removes it. Writing `links` replaces them a
 `{"accountId", "type", "id", "items": [{"type": "SpaceNote" | "Journal" | "SpaceTask", "id"}]}`:
 what is linked to it, for a person's, a mail's or an event's view. Links are kept unsealed (only
 ids), so this needs no unsealing; they go with their item however it is deleted (also over
-CalDAV).
+CalDAV). A task moved to another calendar over CalDAV keeps its links, and a linked mail or contact
+that is deleted leaves them: `items` can then name ids `/get` answers as `notFound`, which a
+client skips.
 
 ## SpaceTask (id prefix `st`)
 

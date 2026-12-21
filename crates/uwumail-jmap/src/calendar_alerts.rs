@@ -578,6 +578,7 @@ pub fn alert_json(alert: &uwumail_store::CalendarAlertFired) -> Value {
             "accountId": crate::ids::account(alert.account_id),
             "date": review.date,
             "done": review.done,
+            "doneCount": review.done_count,
             "left": review.left,
         });
     }

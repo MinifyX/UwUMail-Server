@@ -67,13 +67,16 @@ pub async fn set(ctx: &mut Ctx<'_>, args: &Value, kind: Kind) -> MethodResult<Va
     let account_id = ctx.account.id;
     let prefix = kind.prefix();
     let mut response = SetResponse::default();
-    // `parentId: "#creationId"` names a task made earlier in the request.
+    // `parentId: "#creationId"` names a task made earlier in the request, and so may a link's id.
     let resolve = |ctx: &Ctx<'_>, object: &mut serde_json::Map<String, Value>| {
-        if let Some(parent) = object.get_mut("parentId")
-            && let Some(resolved) = parent.as_str().and_then(|id| ctx.resolve(id))
-        {
-            *parent = json!(resolved);
-        }
+        let swap = |id: &mut Value| {
+            if let Some(resolved) = id.as_str().and_then(|id| ctx.resolve(id)) {
+                *id = json!(resolved);
+            }
+        };
+        object.get_mut("parentId").into_iter().for_each(swap);
+        let links = object.get_mut("links").and_then(Value::as_array_mut).into_iter().flatten();
+        links.filter_map(|link| link.get_mut("id")).for_each(swap);
     };
     for (creation_id, object) in args.get("create").and_then(Value::as_object).into_iter().flatten() {
         let result = match object.as_object() {
@@ -256,7 +259,7 @@ pub async fn prompt(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
             .ok_or_else(|| MethodError::invalid_arguments("date is YYYY-MM-DD"))?,
     };
     let language = match args.get("language") {
-        None | Some(Value::Null) => "en",
+        None | Some(Value::Null) => store.language_of(ctx.account.id).await.map_err(method_error)?,
         Some(Value::String(language)) if language.len() <= 35 => language.as_str(),
         Some(_) => return Err(MethodError::invalid_arguments("language is a language tag")),
     };
@@ -265,8 +268,11 @@ pub async fn prompt(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         Some("off") => (Value::Null, Value::Null),
         Some("ai") => {
             // The AI only when the person lets it sort too; any failure falls back to the list.
+            // Only around today, so stepping through days doesn't spend the AI quota.
+            let today = chrono::Utc::now().with_timezone(&tz).date_naive();
+            let near = (date - today).num_days().abs() <= 1;
             let made = match &ctx.jmap.assist {
-                Some(assist) if assist.space_sorts(ctx.account.id).await.unwrap_or(false) => assist
+                Some(assist) if near && assist.space_sorts(ctx.account.id).await.unwrap_or(false) => assist
                     .space_prompt(&ctx.account, date, language)
                     .await
                     .inspect_err(|err| {

@@ -256,8 +256,13 @@ impl Assist {
     /// An AI writing prompt for the person's journal on `date`, once a day: the model gets the
     /// date and up to three recent entries that are not private (docs/jmap-space.md#writing-prompts).
     pub async fn space_prompt(&self, account: &Account, date: NaiveDate, language: &str) -> Result<String> {
-        if let Some((day, text)) = self.inner.prompts.lock().unwrap_or_else(|e| e.into_inner()).get(&account.id)
-            && *day == date
+        if let Some((_, _, text)) = self
+            .inner
+            .prompts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&account.id)
+            .and_then(|kept| kept.iter().find(|(day, lang, _)| *day == date && lang == language))
         {
             return Ok(text.clone());
         }
@@ -279,7 +284,13 @@ impl Assist {
         if text.is_empty() {
             return Err(no_answer());
         }
-        self.inner.prompts.lock().unwrap_or_else(|e| e.into_inner()).insert(account.id, (date, text.clone()));
+        let mut prompts = self.inner.prompts.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = prompts.entry(account.id).or_default();
+        // A few per person: yesterday's and today's, in a language or two.
+        if kept.len() >= 4 {
+            kept.remove(0);
+        }
+        kept.push((date, language.to_owned(), text.clone()));
         Ok(text)
     }
 

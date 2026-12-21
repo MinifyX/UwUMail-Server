@@ -1747,19 +1747,46 @@ pub fn daily_prompt(date: NaiveDate, language: &str) -> &'static str {
     list[date.num_days_from_ce().rem_euclid(list.len() as i32) as usize]
 }
 
-/// The patch that moves an open task to tomorrow: due tomorrow (at its time, if it has one), its
-/// alert at the same time tomorrow, read as `planned` until tomorrow makes it `today`.
-pub fn tomorrow_patch(task: &Value, today: NaiveDate) -> Map<String, Value> {
+/// The patch that moves an open task to tomorrow: a due date on or before today moves to tomorrow
+/// (at its time, if it has one), a later one stays; a written alert on or before today rings at
+/// the same time tomorrow. `alert_movable` is false when the task has alarms relative to its
+/// dates or more than one: those follow `due` and are kept as they are. It reads as `planned`
+/// until tomorrow makes it `today`.
+pub fn tomorrow_patch(task: &Value, today: NaiveDate, alert_movable: bool) -> Map<String, Value> {
     let tomorrow = today + chrono::Duration::days(1);
+    let not_later = |text: &&str| {
+        text.get(..10).and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).is_none_or(|d| d <= today)
+    };
     let at_tomorrow = |text: &str| text.get(10..).map(|time| format!("{tomorrow}{time}"));
-    let due = task["due"].as_str().and_then(at_tomorrow).unwrap_or_else(|| tomorrow.to_string());
     let mut patch = Map::new();
-    patch.insert("due".into(), json!(due));
     patch.insert("bucket".into(), json!("planned"));
-    if let Some(alert) = task["alert"].as_str().and_then(at_tomorrow) {
+    match task["due"].as_str() {
+        Some(due) if !not_later(&due) => {}
+        due => {
+            patch.insert("due".into(), json!(due.and_then(at_tomorrow).unwrap_or_else(|| tomorrow.to_string())));
+        }
+    }
+    if alert_movable && let Some(alert) = task["alert"].as_str().filter(not_later).and_then(at_tomorrow) {
         patch.insert("alert".into(), json!(alert));
     }
     patch
+}
+
+/// Whether the task's alarms can be rewritten as one written alert: at most one, at a fixed time.
+fn alert_movable(conn: &Connection, account_id: i64, id: i64) -> Result<bool> {
+    let Some(list) = list_id(conn, account_id)? else { return Ok(false) };
+    let Some(row) = task_rows(conn, list, Some(&[id]))?.into_iter().next() else { return Ok(false) };
+    let Some(mut calendar) = Component::parse(&row.content) else { return Ok(false) };
+    let Some(todo) = vtodo(&mut calendar) else { return Ok(false) };
+    let mut alarms = todo.components.iter().filter(|c| c.name == "VALARM");
+    let fixed = |alarm: &Component| {
+        alarm.property("TRIGGER").is_some_and(|t| t.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME")))
+    };
+    Ok(match (alarms.next(), alarms.next()) {
+        (None, _) => true,
+        (Some(alarm), None) => fixed(alarm),
+        (Some(_), Some(_)) => false,
+    })
 }
 
 /// An evening review that is due: what the account got done today and how much is left.
@@ -1767,16 +1794,42 @@ pub fn tomorrow_patch(task: &Value, today: NaiveDate) -> Map<String, Value> {
 pub struct SpaceReview {
     pub account_id: i64,
     pub date: String,
-    /// Titles of the tasks ticked off today, at most twenty.
+    /// Titles of the tasks ticked off today: at most twenty, and only as many as fit a push.
     pub done: Vec<String>,
+    /// How many tasks were ticked off today, also those `done` leaves out.
+    pub done_count: usize,
     /// Open tasks still in "today".
     pub left: usize,
+}
+
+/// Bytes the titles of one review take at most: the encrypted push holds 4096 (RFC 8291).
+const MAX_REVIEW_BYTES: usize = 1500;
+
+/// The titles a review lists: the first ones that fit [`MAX_REVIEW_TITLES`] and [`MAX_REVIEW_BYTES`].
+fn review_titles(titles: Vec<String>) -> Vec<String> {
+    let mut bytes = 0;
+    titles
+        .into_iter()
+        .take(MAX_REVIEW_TITLES)
+        .take_while(|title| {
+            // As JSON, quoted and escaped, with its comma.
+            bytes += serde_json::to_string(title).map_or(usize::MAX / 2, |json| json.len() + 1);
+            bytes <= MAX_REVIEW_BYTES
+        })
+        .collect()
 }
 
 /// The review of an account for `today`, from its tasks.
 fn review(conn: &Connection, account_id: i64, today: NaiveDate, tz: Tz) -> Result<SpaceReview> {
     let (mut done, mut left) = (Vec::new(), 0);
-    for task in tasks(conn, account_id, None)? {
+    let list = list_id(conn, account_id)?;
+    let rows = match list {
+        Some(list) => task_rows(conn, list, None)?,
+        None => Vec::new(),
+    };
+    for row in &rows {
+        // Buckets as of the review's day, not the clock's: a tick just before midnight agrees.
+        let Some(task) = task_object(conn, list.unwrap_or_default(), row, tz, today)? else { continue };
         let completed = task["completedAt"]
             .as_str()
             .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
@@ -1789,14 +1842,14 @@ fn review(conn: &Connection, account_id: i64, today: NaiveDate, tz: Tz) -> Resul
             left += 1;
         }
     }
-    done.truncate(MAX_REVIEW_TITLES);
-    Ok(SpaceReview { account_id, date: today.to_string(), done, left })
+    let done_count = done.len();
+    Ok(SpaceReview { account_id, date: today.to_string(), done: review_titles(done), done_count, left })
 }
 
 /// Reviews due at `now`: accounts that turned the review on whose local time passed their review
-/// time today and that have not had today's. Each is marked sent.
-fn reviews_due(tx: &Transaction<'_>, now: i64) -> Result<Vec<SpaceReview>> {
-    let mut stmt = tx.prepare(
+/// time today and that have not had today's. Read without the writer, since mostly none is due.
+fn reviews_due(conn: &Connection, now: i64) -> Result<Vec<SpaceReview>> {
+    let mut stmt = conn.prepare_cached(
         "SELECT s.account_id, t.value, r.day FROM user_settings s
          LEFT JOIN user_settings t ON t.account_id = s.account_id AND t.key = ?2
          LEFT JOIN space_reviews r ON r.account_id = s.account_id
@@ -1808,7 +1861,7 @@ fn reviews_due(tx: &Transaction<'_>, now: i64) -> Result<Vec<SpaceReview>> {
     drop(stmt);
     let mut out = Vec::new();
     for (account_id, time, sent) in rows {
-        let tz = timezone(tx, account_id)?;
+        let tz = timezone(conn, account_id)?;
         let local = chrono::DateTime::from_timestamp(now, 0).unwrap_or_default().with_timezone(&tz).naive_local();
         let at = time
             .and_then(|t| serde_json::from_str::<String>(&t).ok())
@@ -1818,12 +1871,7 @@ fn reviews_due(tx: &Transaction<'_>, now: i64) -> Result<Vec<SpaceReview>> {
         if local.time() < at || sent.as_deref() == Some(today.to_string().as_str()) {
             continue;
         }
-        tx.execute(
-            "INSERT INTO space_reviews (account_id, day) VALUES (?1, ?2)
-             ON CONFLICT (account_id) DO UPDATE SET day = excluded.day",
-            params![account_id, today.to_string()],
-        )?;
-        out.push(review(tx, account_id, today, tz)?);
+        out.push(review(conn, account_id, today, tz)?);
     }
     Ok(out)
 }
@@ -1858,6 +1906,11 @@ impl Store {
             return Err(over_quota(format!("a photo has at most {MAX_PHOTO_BYTES} bytes")));
         }
         self.write(move |tx| {
+            // Photos a day old that no entry took (a write that failed after the upload) go first.
+            tx.execute(
+                "DELETE FROM space_photos WHERE account_id = ?1 AND journal_id IS NULL AND created_at < ?2",
+                params![account_id, now() - 86_400],
+            )?;
             let used: i64 = tx.query_row(
                 "SELECT COALESCE(SUM(size), 0) FROM space_photos WHERE account_id = ?1",
                 [account_id],
@@ -1907,14 +1960,36 @@ impl Store {
                 return Err(bad("due", "a repeating task is moved in its calendar app"));
             }
             let today = day_of(now(), timezone(tx, account_id)?);
-            update(tx, log, account_id, Kind::Task, id, &tomorrow_patch(&Value::Object(task), today))
+            let patch = tomorrow_patch(&Value::Object(task), today, alert_movable(tx, account_id, id)?);
+            update(tx, log, account_id, Kind::Task, id, &patch)
         })
         .await
     }
 
-    /// The evening reviews due at `now` (docs/jmap-space.md#evening-review), each marked sent.
+    /// The evening reviews due at `now` (docs/jmap-space.md#evening-review), each marked sent; a
+    /// review with nothing done and nothing left is marked but not returned.
     pub async fn space_reviews_due(&self, now: i64) -> Result<Vec<SpaceReview>> {
-        self.write(move |tx| reviews_due(tx, now)).await
+        let due = self.read(move |conn| reviews_due(conn, now)).await?;
+        if due.is_empty() {
+            return Ok(due);
+        }
+        self.write(move |tx| {
+            let mut out = Vec::new();
+            for review in due {
+                // Only the tick that marks it sends it.
+                let marked = tx.execute(
+                    "INSERT INTO space_reviews (account_id, day) VALUES (?1, ?2)
+                     ON CONFLICT (account_id) DO UPDATE SET day = excluded.day
+                     WHERE space_reviews.day IS NOT excluded.day",
+                    params![review.account_id, review.date],
+                )?;
+                if marked == 1 && (review.done_count > 0 || review.left > 0) {
+                    out.push(review);
+                }
+            }
+            Ok(out)
+        })
+        .await
     }
 }
 
@@ -1942,6 +2017,33 @@ mod tests {
         // 02:30 does not exist on the spring day: it rings at 03:30 CEST like a written alert.
         let at = chrono::DateTime::parse_from_rfc3339("2027-03-28T01:30:00Z").unwrap().timestamp();
         assert_eq!(alarms(&todo, Tz::UTC), vec![("1".to_owned(), at)]);
+    }
+
+    #[test]
+    fn moving_to_tomorrow_never_pulls_dates_earlier() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let late = json!({ "due": "2026-12-20T09:00:00", "alert": "2026-12-21T08:00:00" });
+        let patch = tomorrow_patch(&late, today, true);
+        assert_eq!(
+            (patch["due"].as_str(), patch["alert"].as_str()),
+            (Some("2026-12-22T09:00:00"), Some("2026-12-22T08:00:00"))
+        );
+        // A later due date and alert stay; only the bucket changes.
+        let later = json!({ "due": "2026-12-28", "alert": "2026-12-27T09:00:00", "bucket": "today" });
+        assert_eq!(Value::Object(tomorrow_patch(&later, today, true)), json!({ "bucket": "planned" }));
+        // Alarms relative to the due date follow it and are left alone.
+        let relative = tomorrow_patch(&json!({ "due": "2026-12-21", "alert": "2026-12-21T08:45:00" }), today, false);
+        assert_eq!(Value::Object(relative), json!({ "bucket": "planned", "due": "2026-12-22" }));
+        assert_eq!(tomorrow_patch(&json!({ "due": null, "alert": null }), today, true)["due"], "2026-12-22");
+    }
+
+    #[test]
+    fn review_titles_fit_a_push() {
+        let wide: Vec<String> = (0..20).map(|_| "\u{1F600}".repeat(120)).collect();
+        let kept = review_titles(wide);
+        assert!(!kept.is_empty() && kept.len() < 20);
+        assert!(serde_json::to_string(&kept).unwrap().len() <= MAX_REVIEW_BYTES);
+        assert_eq!(review_titles((0..30).map(|i| format!("t{i}")).collect()).len(), MAX_REVIEW_TITLES);
     }
 
     #[test]

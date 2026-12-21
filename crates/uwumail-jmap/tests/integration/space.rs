@@ -28,7 +28,9 @@ async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).await.unwrap();
     store.create_domain("example.org").await.unwrap();
-    for (user, protocols) in [("mini", None), ("solo", Some(Protocols { caldav: false, ..Default::default() }))] {
+    for (user, protocols) in
+        [("mini", None), ("nyu", None), ("solo", Some(Protocols { caldav: false, ..Default::default() }))]
+    {
         store
             .create_account(NewAccount {
                 address: format!("{user}@example.org"),
@@ -387,6 +389,22 @@ async fn journal_keeps_mood_prompt_and_sealed_photos() {
     let (status, _) = server.send(MINI, "GET", &format!("/jmap/download/{account}/{kept}/foto"), String::new()).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
+    // A photo goes with its destroyed entry, and nobody else can put it into theirs.
+    let gif = server.upload(b"GIF89a-Hundefoto").await;
+    let set = server.call("Journal/set", json!({ "update": { &id: { "photos": [&gif] } } })).await;
+    let kept = set["updated"][&id]["photos"][0].as_str().unwrap_or_else(|| panic!("{set}")).to_owned();
+    let foreign = server
+        .call_as(
+            "nyu@example.org",
+            "Journal/set",
+            json!({ "create": { "x": { "date": "2026-12-21", "photos": [&kept] } } }),
+        )
+        .await;
+    assert_eq!(foreign["notCreated"]["x"]["properties"], json!(["photos"]), "{foreign}");
+    server.call("Journal/set", json!({ "destroy": [&id] })).await;
+    let (status, _) = server.send(MINI, "GET", &format!("/jmap/download/{account}/{kept}/foto"), String::new()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "gone with its entry");
+
     // The prompt of the day comes from the list, or not at all when switched off.
     let prompt = server.call("Space/prompt", json!({ "date": "2026-12-21", "language": "de" })).await;
     assert_eq!(prompt["source"], "list", "{prompt}");
@@ -394,10 +412,12 @@ async fn journal_keeps_mood_prompt_and_sealed_photos() {
     assert_eq!(prompt["prompt"], uwumail_store::space::daily_prompt(date, "de"));
     server.settings(json!({ "space.journal.prompts": "ai" })).await;
     let prompt = server.call("Space/prompt", json!({ "date": "2026-12-21" })).await;
+    let mini = server.store.account(MINI).await.unwrap().unwrap().id;
+    let language = server.store.language_of(mini).await.unwrap();
     assert_eq!(
         (prompt["source"].as_str(), prompt["prompt"].as_str()),
-        (Some("list"), Some(uwumail_store::space::daily_prompt(date, "en"))),
-        "no AI here: the list's"
+        (Some("list"), Some(uwumail_store::space::daily_prompt(date, language))),
+        "no AI here: the list's, in the person's language"
     );
     server.settings(json!({ "space.journal.prompts": "off" })).await;
     let prompt = server.call("Space/prompt", json!({})).await;
@@ -417,6 +437,14 @@ async fn links_are_found_from_their_target_and_go_with_their_item() {
         )
         .await;
     assert_eq!(task["links"][0], json!({ "type": "email", "id": "e3" }), "{task}");
+    // A link may name something made earlier in the same request.
+    let set = server
+        .call(
+            "SpaceNote/set",
+            json!({ "create": { "a": { "text": "Quelle" }, "b": { "text": "Verweis", "links": [{ "type": "document", "id": "#a" }] } } }),
+        )
+        .await;
+    assert_eq!(set["created"]["b"]["links"][0]["id"], set["created"]["a"]["id"], "{set}");
     let (note, task) = (note["id"].as_str().unwrap().to_owned(), task["id"].as_str().unwrap().to_owned());
     let bad = server.create("SpaceNote", json!({ "links": [{ "type": "website", "id": "x" }] })).await;
     assert_eq!(bad, Value::Null);
@@ -479,8 +507,27 @@ async fn evening_review_lists_the_day_and_leftovers_move_to_tomorrow() {
     server.jmap.calendar_alerts_tick(at("21:10")).await;
     assert!(alerts.try_recv().is_err(), "once a day");
 
+    // A later due date stays, and an alarm relative to the due date (Apple Reminders) is kept.
+    let later = server.create("SpaceTask", json!({ "title": "Später", "bucket": "today", "due": "2099-01-02" })).await;
+    let later = later["id"].as_str().unwrap().to_owned();
+    let path = format!("/dav/calendars/{MINI}/space/relative.ics");
+    let due = today.format("%Y%m%d");
+    let ics = format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Apple Inc.//Reminders//EN\r\nBEGIN:VTODO\r\nUID:relative-1\r\n\
+         DTSTAMP:20261220T100000Z\r\nSUMMARY:Anrufen\r\nDUE;TZID=Europe/Berlin:{due}T180000\r\nBEGIN:VALARM\r\n\
+         ACTION:DISPLAY\r\nTRIGGER;RELATED=END:-PT15M\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    );
+    let (status, body) = server.send(MINI, "PUT", &path, ics).await;
+    assert!(status.is_success(), "{status} {body}");
+
     let moved = server.call("SpaceTask/moveToTomorrow", json!({})).await;
     let tomorrow = today + chrono::Duration::days(1);
+    assert_eq!(moved["moved"][&later]["due"], "2099-01-02", "{moved}");
+    let relative = moved["moved"].as_object().unwrap().values().find(|t| t["title"] == "Anrufen").unwrap();
+    assert_eq!(relative["due"], format!("{tomorrow}T18:00:00"), "{moved}");
+    assert_eq!(relative["alert"], format!("{tomorrow}T17:45:00"), "{moved}");
+    let (_, body) = server.send(MINI, "GET", &path, String::new()).await;
+    assert!(body.contains("TRIGGER;RELATED=END:-PT15M"), "{body}");
     assert_eq!(moved["moved"][id("a")]["due"], tomorrow.to_string(), "{moved}");
     assert_eq!(moved["moved"][id("a")]["bucket"], "planned");
     assert_eq!(moved["moved"][id("c")]["due"], format!("{tomorrow}T10:00:00"));
