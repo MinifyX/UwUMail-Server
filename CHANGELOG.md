@@ -3,7 +3,11 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.61.0
+
+Update the server before the webmail and the apps. Space AI sorting is on by default where an AI
+assistant is configured (`space.ai`, preset `quiet` turns it off); nothing is sent before someone
+captures a note. The webmail moves to 0.55.0 (Space in the webmail).
 
 - Space, phase 1 (docs/jmap-space.md): a private area for quick notes, notes, one journal entry per
   day and tasks. New capability `urn:uwumail:jmap:space` with `Space/capture`, `SpaceNote/*`,
