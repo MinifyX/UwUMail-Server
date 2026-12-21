@@ -294,12 +294,14 @@ async fn imports_check_ins_and_calls_count_as_contact() {
 async fn presets_are_worked_out_and_applied() {
     let server = server().await;
     let get = server.call("UserSettings/get", json!({ "properties": ["presets"] })).await;
-    assert_eq!(get["list"][0]["presets"], json!({ "all": "balanced", "areas": { "contacts": "balanced" } }), "{get}");
+    let balanced = json!({ "all": "balanced", "areas": { "contacts": "balanced", "space": "balanced" } });
+    assert_eq!(get["list"][0]["presets"], balanced, "{get}");
     assert!(get["list"][0].get("presetTable").is_none());
     let applied = server.call("UserSettings/applyPreset", json!({ "area": null, "preset": "quiet" })).await;
     assert_eq!(applied["presets"]["all"], "quiet", "{applied}");
     let values = server.call("UserSettings/get", json!({ "properties": ["values", "presetTable"] })).await;
     assert_eq!(values["list"][0]["values"]["prm.ai.chats"], "off", "{values}");
+    assert_eq!(values["list"][0]["values"]["space.ai"], false, "quiet sorts no notes either");
     assert_eq!(values["list"][0]["presetTable"]["all"]["quiet"]["contacts"], "off");
     server.settings(json!({ "values/prm.callLog": true })).await;
     let get = server.call("UserSettings/get", json!({ "properties": ["presets"] })).await;

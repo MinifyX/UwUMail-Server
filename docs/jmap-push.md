@@ -22,7 +22,9 @@ Only a `StateChange`: which account changed, which data types changed, and
 their new state strings. Never a sender, a subject or a single word of a mail.
 The one other push is a `CalendarAlert` for a subscription whose `types` are
 `null` or name `CalendarAlert`: which event's alert went off, by ids and uid
-(see [jmap-calendars.md](jmap-calendars.md#alerts)).
+(see [jmap-calendars.md](jmap-calendars.md#alerts)). A reminder of a Space task goes to
+subscriptions whose `types` are `null` or name `SpaceReminder`, with the task's title only when
+encrypted (see [jmap-space.md](jmap-space.md#reminders)).
 A subscription that came with keys and whose `types` name `VerificationCode`
 (`null` is not enough) also gets each new sign-in code, encrypted, as soon as
 it arrives (see [jmap-verification.md](jmap-verification.md#web-push)).

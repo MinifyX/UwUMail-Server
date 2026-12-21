@@ -2,8 +2,8 @@
 
 Space is a private area of an account: quick notes that land in an inbox first, normal notes, one
 journal entry per day and tasks. The plan with all decisions is
-[`docs/plans/space.md`](plans/space.md); this page is the contract for client authors (phase 1:
-storage, JMAP and capture, no AI yet).
+[`docs/plans/space.md`](plans/space.md); this page is the contract for client authors (phase 2:
+storage, JMAP, capture, AI sorting and reminders).
 
 ## Capability
 
@@ -35,17 +35,89 @@ value or an unknown property gives `invalidProperties`. All three are push types
 
 `{"accountId", "text"}` (1 to `maxTextChars` characters, not only spaces) stores the raw text as a
 `SpaceNote` with `state: "inbox"` and returns `{"accountId", "id"}`. Nothing is lost if anything
-later fails; phase 2 sorts captured notes with the AI and sets `sourceNoteId` on what it makes.
+later fails. When the person lets it (`space.ai`), the AI then sorts the note in the background
+([AI sorting](#ai-sorting)); the result arrives as a `SpaceNote` change.
+
+## AI sorting
+
+The server asks the person's assistant provider (the one their AI settings give summaries,
+[jmap-assist.md](jmap-assist.md#assistsettings); Claude or any other the person or admin set up)
+and counts the request as feature `space` in `Assist/usage`, under the provider's daily limits.
+Without a provider, or with the user setting `space.ai` off (on by default, `false` in the preset
+`quiet`, [jmap-settings.md](jmap-settings.md#presets)), notes stay in the inbox.
+
+The model gets the note's text (its first 10,000 characters) between `<note>` markers as data,
+today's date, the local time and the account's time zone, and nothing else: no journal entry, no
+other note, no contacts. It gets no tools and answers JSON of a fixed shape; the server checks
+every item (a known kind, a title, real dates no more than ten years off, `HH:MM` times, at most
+ten items, five tags) and drops what does not fit. It can only make these things in this account:
+
+| Kind | What the server makes |
+|---|---|
+| task | a `SpaceTask` (title, notes, bucket or due date/time), with the `person` it names kept in the result |
+| reminder | a `SpaceTask` due at a date and time (09:00 without one) with `alert` at that time |
+| event | a `CalendarEvent` in the account's default calendar, without participants; an event with other people is never stored nor sent, only an `EventSuggestion` in the results |
+| note | a new `SpaceNote` with up to five tags |
+| journal | the text at the end of that day's journal entry (today without a date), a new entry if there is none |
+
+Each made object carries its source: `sourceNoteId` on notes and tasks (`X-UWUMAIL-SPACE-SOURCE`
+in the VTODO), `X-UWUMAIL-SPACE-SOURCE` in the VEVENT. The note itself gets `state: "processed"`
+and its `results`:
+
+```json
+"results": [
+  { "type": "SpaceTask", "id": "st4", "person": null },
+  { "type": "CalendarEvent", "id": "v9" },
+  { "type": "EventSuggestion", "title": "Kino", "notes": "", "start": "2026-12-23T20:00:00", "end": null, "people": ["Nyu"] },
+  { "type": "SpaceNote", "id": "sn12" },
+  { "type": "Journal", "id": "sj3", "text": "Heute war gut", "created": false }
+]
+```
+
+A client creates a suggested event itself (`CalendarEvent/set`) once the person agrees. A note that
+left the inbox before the answer came (moved, deleted, sorted by hand) is left as it is.
+
+### SpaceNote/process
+
+`{"accountId", "ids"}`: sorts these inbox notes in the background, also when `space.ai` is off.
+Answers `{"accountId", "processing": [ids], "notProcessing": {id: SetError}}` (`notFound`, or
+`invalidProperties` for a note not in the inbox). `assistUnavailable` when no provider may be used.
+
+### SpaceNote/undo
+
+`{"accountId", "id"}` of a `processed` note: destroys the tasks, notes and events made from it
+(those deleted since are skipped; an event only while it still carries the note as source), takes
+the added text out of the journal entry (and the entry, if it was made for it and is empty then),
+and puts the note back into the inbox with `results: []`. Answers `{"accountId", "id"}`;
+`invalidArguments` for a note that is not processed.
+
+## Reminders
+
+A Space task that is not done rings at the time of each of its VALARMs (an absolute `TRIGGER`, or
+a duration from `DTSTART`, or from `DUE` with `RELATED=END`; acknowledged alarms are skipped), and
+at its due time when it has a due time and no VALARM. Apple Reminders' and Thunderbird's alarms
+are standard VALARMs and ring the same way. The server's calendar alert worker
+([jmap-calendars.md](jmap-calendars.md#alerts)) fires it as:
+
+```json
+{ "@type": "SpaceReminder", "accountId": "a1", "spaceTaskId": "st4", "uid": "…@uwumail", "alertId": "due", "title": "Zahnarzt anrufen" }
+```
+
+to the EventSource (event `spaceReminder`), the WebSocket, and Web Push subscriptions whose
+`types` are `null` or name `SpaceReminder` (the `title` only when the push is encrypted). An app
+snoozes with `SpaceTask/set` `alert` (a later time) and finishes with `done: true`. A repeating
+task rings for its first time only.
 
 ## SpaceNote (id prefix `sn`)
 
 | Property | Type | |
 |---|---|---|
-| `state` | `"inbox"` \| `"note"` (default `"note"`) | client |
+| `state` | `"inbox"` \| `"note"` (default `"note"`) \| `"processed"` (set by the server only) | client |
 | `text` | `String` (≤ `maxTextChars`) | client |
 | `tags` | `String[]` (≤ 50, each 1–64 chars; trimmed, duplicates removed) | client |
 | `pinned` | `Boolean` | client |
 | `sourceNoteId` | `Id\|null`: the note an AI result came from | server |
+| `results` | what the AI made of the note, see [AI sorting](#ai-sorting) | server |
 | `createdAt`, `updatedAt` | `UTCDate` | server |
 
 Filter: `state`, `pinned`, `tag` (one tag), `text` (case-insensitive substring). Sort:
@@ -79,6 +151,8 @@ VTODO properties of the task properties that changed and keeps everything else.
 | `notes` | `DESCRIPTION` (≤ `maxTextChars`) | client |
 | `due` | `DUE`: `YYYY-MM-DD` (`VALUE=DATE`) or local `YYYY-MM-DDTHH:MM:SS` in the account's time zone (stored in UTC; a client's `TZID` is converted) \| `null`. A new `due` drops `DTSTART` | client |
 | `bucket` | see below | client |
+| `alert` | `VALARM`: local `YYYY-MM-DDTHH:MM:SS` of the earliest alarm \| `null`. Writing replaces all VALARMs with one `ACTION:DISPLAY` alarm at that time (`TRIGGER;VALUE=DATE-TIME`), or removes them; a time skipped by the clock change counts an hour later | client |
+| `sourceNoteId` | `X-UWUMAIL-SPACE-SOURCE`: the note an AI result came from | server |
 | `done` | `STATUS:COMPLETED` (+ `COMPLETED`, `PERCENT-COMPLETE:100`); `false` writes `NEEDS-ACTION`. Refused (`invalidProperties`) on a repeating task (`RRULE`) | client |
 | `order` | `X-APPLE-SORT-ORDER` (integer) \| `null` | client |
 | `parentId` | `RELATED-TO;RELTYPE=PARENT` with the parent's UID \| `null` (no cycles) | client |

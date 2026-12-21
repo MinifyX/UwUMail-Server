@@ -12,6 +12,15 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   Heute/Bald/Geplant/Irgendwann map to `DUE` and `X-UWUMAIL-SPACE-BUCKET`, sub-tasks to
   `RELATED-TO`. Migration 0119. The server key sits in the same database, so a stolen database or
   backup reads as well; the sealing keeps text out of extracts and logs only.
+- Space, phase 2 (docs/jmap-space.md): the AI sorts captured notes in the background with the
+  person's assistant provider (counted as feature `space`): tasks, reminders, events in the own
+  calendar (with other people only as `EventSuggestion`), notes and journal text, each with its
+  source note; the note becomes `processed` with its `results`. `SpaceNote/process` sorts inbox
+  notes on demand, `SpaceNote/undo` takes the results back. The model sees only the note, today and
+  the time zone, never the journal. New user setting `space.ai` (on by default, in the presets as
+  area `space`). `SpaceTask.alert` writes a VALARM; reminders of Space tasks (VALARMs, or the due
+  time) ring as `SpaceReminder` over EventSource, WebSocket and Web Push. VALARMs from Apple
+  Reminders and other CalDAV clients ring too.
 
 ## 0.60.2
 

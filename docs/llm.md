@@ -20,6 +20,7 @@ for admins and for people setting it up for themselves.
 | Dates for the calendar | Reader, with the dates the server finds itself | a click ("find appointment", whatever the setting), or on opening a mail when the person switched on `assist.refineEvents` (off by default) |
 | Auto-labels | New mail in the inbox | on delivery, only for people who switched it on |
 | Label again | Reader: the model judges every label for one mail and proposes new ones when none fits (`AssistLabel/suggest`) | a click |
+| Space sorting | Quick notes captured in Space become tasks, reminders, events, notes or journal text ([jmap-space.md](jmap-space.md#ai-sorting)); counted as `space` | on capture, unless the person switched `space.ai` off; or a click |
 | Mail of other accounts | The UwUMail app, for its Exchange, Gmail and IMAP accounts | only when the admin allows it ([below](#mail-of-other-accounts)) |
 
 The features started by a click are available as soon as a provider is: the
