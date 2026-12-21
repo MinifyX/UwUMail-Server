@@ -44,7 +44,12 @@ The server asks the person's assistant provider (the one their AI settings give 
 [jmap-assist.md](jmap-assist.md#assistsettings); Claude or any other the person or admin set up)
 and counts the request as feature `space` in `Assist/usage`, under the provider's daily limits.
 Without a provider, or with the user setting `space.ai` off (on by default, `false` in the preset
-`quiet`, [jmap-settings.md](jmap-settings.md#presets)), notes stay in the inbox.
+`quiet`, [jmap-settings.md](jmap-settings.md#presets)), notes stay in the inbox. With a provider
+outside the server (Claude, ChatGPT, …) captured notes go there; the person turns that off with
+`space.ai`, the admin by the providers allowed to summarize.
+
+Local times (today, "at 9", due times and alerts written without a zone) are read in the time
+zone of the account's default calendar, Europe/Berlin while it has none.
 
 The model gets the note's text (its first 10,000 characters) between `<note>` markers as data,
 today's date, the local time and the account's time zone, and nothing else: no journal entry, no
@@ -55,8 +60,8 @@ ten items, five tags) and drops what does not fit. It can only make these things
 | Kind | What the server makes |
 |---|---|
 | task | a `SpaceTask` (title, notes, bucket or due date/time), with the `person` it names kept in the result |
-| reminder | a `SpaceTask` due at a date and time (09:00 without one) with `alert` at that time |
-| event | a `CalendarEvent` in the account's default calendar, without participants; an event with other people is never stored nor sent, only an `EventSuggestion` in the results |
+| reminder | a `SpaceTask` due at a date and time (09:00 without one) with `alert` at that time; a time already past gets no `alert` |
+| event | a `CalendarEvent` in the account's default calendar, without participants; an event with other people, or without a default calendar that takes events, is never stored nor sent, only an `EventSuggestion` in the results |
 | note | a new `SpaceNote` with up to five tags |
 | journal | the text at the end of that day's journal entry (today without a date), a new entry if there is none |
 
@@ -66,10 +71,10 @@ and its `results`:
 
 ```json
 "results": [
-  { "type": "SpaceTask", "id": "st4", "person": null },
-  { "type": "CalendarEvent", "id": "v9" },
+  { "type": "SpaceTask", "id": "st4", "person": null, "etag": "\"3f…\"" },
+  { "type": "CalendarEvent", "id": "v9", "etag": "\"9a…\"" },
   { "type": "EventSuggestion", "title": "Kino", "notes": "", "start": "2026-12-23T20:00:00", "end": null, "people": ["Nyu"] },
-  { "type": "SpaceNote", "id": "sn12" },
+  { "type": "SpaceNote", "id": "sn12", "updatedAt": "2026-12-21T14:05:00Z" },
   { "type": "Journal", "id": "sj3", "text": "Heute war gut", "created": false }
 ]
 ```
@@ -77,16 +82,22 @@ and its `results`:
 A client creates a suggested event itself (`CalendarEvent/set`) once the person agrees. A note that
 left the inbox before the answer came (moved, deleted, sorted by hand) is left as it is.
 
+When nothing could be made of a note, or sorting failed, the note stays in the inbox with
+`sortError`: `nothingFound` (no usable item), `overQuota` (a daily limit), `unavailable` (no
+provider) or `failed` (the provider gave no usable answer). It goes back to `null` once a sort
+succeeds. A client shows "sorting" from capture or process until the note changes.
+
 ### SpaceNote/process
 
-`{"accountId", "ids"}`: sorts these inbox notes in the background, also when `space.ai` is off.
-Answers `{"accountId", "processing": [ids], "notProcessing": {id: SetError}}` (`notFound`, or
+`{"accountId", "ids"}` (strings, at most `maxObjectsInSet`): sorts these inbox notes in the
+background, also when `space.ai` is off, one after the other in a single job; duplicates and notes
+already being sorted are sorted once. Answers `{"accountId", "processing": [ids], "notProcessing": {id: SetError}}` (`notFound`, or
 `invalidProperties` for a note not in the inbox). `assistUnavailable` when no provider may be used.
 
 ### SpaceNote/undo
 
 `{"accountId", "id"}` of a `processed` note: destroys the tasks, notes and events made from it
-(those deleted since are skipped; an event only while it still carries the note as source), takes
+(those deleted or changed since, by their ETag or `updatedAt` in `results`, are skipped), takes
 the added text out of the journal entry (and the entry, if it was made for it and is empty then),
 and puts the note back into the inbox with `results: []`. Answers `{"accountId", "id"}`;
 `invalidArguments` for a note that is not processed.
@@ -106,7 +117,9 @@ are standard VALARMs and ring the same way. The server's calendar alert worker
 to the EventSource (event `spaceReminder`), the WebSocket, and Web Push subscriptions whose
 `types` are `null` or name `SpaceReminder` (the `title` only when the push is encrypted). An app
 snoozes with `SpaceTask/set` `alert` (a later time) and finishes with `done: true`. A repeating
-task rings for its first time only.
+task rings for its first time only. Tasks already in a Space list at the update are planned once
+by migration 0120. A subscription that asks for `CalendarAlert` alone never gets `SpaceReminder`;
+one with `types: null` gets it and should ignore an `@type` it does not know (RFC 8620, 7.2).
 
 ## SpaceNote (id prefix `sn`)
 
@@ -118,6 +131,7 @@ task rings for its first time only.
 | `pinned` | `Boolean` | client |
 | `sourceNoteId` | `Id\|null`: the note an AI result came from | server |
 | `results` | what the AI made of the note, see [AI sorting](#ai-sorting) | server |
+| `sortError` | `String\|null`: why the last sort made nothing, see [AI sorting](#ai-sorting) | server |
 | `createdAt`, `updatedAt` | `UTCDate` | server |
 
 Filter: `state`, `pinned`, `tag` (one tag), `text` (case-insensitive substring). Sort:

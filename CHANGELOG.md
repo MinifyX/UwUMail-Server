@@ -20,7 +20,9 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   the time zone, never the journal. New user setting `space.ai` (on by default, in the presets as
   area `space`). `SpaceTask.alert` writes a VALARM; reminders of Space tasks (VALARMs, or the due
   time) ring as `SpaceReminder` over EventSource, WebSocket and Web Push. VALARMs from Apple
-  Reminders and other CalDAV clients ring too.
+  Reminders and other CalDAV clients ring too; migration 0120 plans the tasks already there. Local
+  times fall back to Europe/Berlin while the default calendar has no zone. A note nothing could be
+  made of stays in the inbox with `sortError`; undo leaves results changed since alone.
 
 ## 0.60.2
 

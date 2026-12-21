@@ -870,3 +870,33 @@ async fn previews_come_at_most_once_per_interval_and_delivery_rings_for_the_rest
     assert_eq!(second["@type"], "StateChange", "{second}");
     assert!(second["changed"].as_object().unwrap().values().any(|states| states.get("EmailDelivery").is_some()));
 }
+
+#[tokio::test]
+async fn space_reminders_carry_their_title_only_encrypted() {
+    let mut setup = setup().await;
+    let device = Device::new();
+    setup.subscribe(MINI, "enc", Some(&device), json!(["SpaceReminder"])).await;
+    setup.subscribe(MINI, "plain", None, json!(["SpaceReminder"])).await;
+    setup.subscribe(MINI, "events", None, json!(["CalendarAlert"])).await;
+    let account_id = setup.server.id(MINI).await;
+    setup.server.store.announce_calendar_alert(uwumail_store::CalendarAlertFired {
+        account_id,
+        event_id: 7,
+        uid: "task-7".into(),
+        recurrence_id: None,
+        alert_id: "due".into(),
+        task_title: Some("Zahnarzt anrufen".into()),
+    });
+    let (mut enc, mut plain) = (None, None);
+    while enc.is_none() || plain.is_none() {
+        let pushed = setup.next().await;
+        assert_ne!(pushed.name, "events", "a task's reminder is no CalendarAlert");
+        match pushed.name.as_str() {
+            "enc" => enc = Some(device.decrypt(&pushed.body)),
+            _ => plain = Some(serde_json::from_slice::<Value>(&pushed.body).unwrap()),
+        }
+    }
+    let (enc, plain) = (enc.unwrap(), plain.unwrap());
+    assert_eq!((enc["@type"].as_str(), enc["title"].as_str()), (Some("SpaceReminder"), Some("Zahnarzt anrufen")));
+    assert_eq!((plain["spaceTaskId"].as_str(), plain.get("title")), (Some("st7"), None), "{plain}");
+}

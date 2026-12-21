@@ -24,8 +24,10 @@ use crate::dav::{
 };
 use crate::fetch::{existing_sealer, seal_with, sealer, unseal_with};
 use crate::itip::{Component, Property, unescape};
-use crate::prm::{bad, day_of, forbidden, over_quota, parse_date, timezone, utc_date};
+use crate::prm::{bad, day_of, forbidden, over_quota, parse_date, utc_date};
+// Europe/Berlin while the default calendar has no zone, so "at 9" is not 9 UTC.
 use crate::prm2::parse_prefixed;
+use crate::shipments::timezone;
 use crate::{Result, Store, StoreError, now, random_bytes};
 
 pub const NOTE_TYPE: &str = "SpaceNote";
@@ -287,6 +289,8 @@ fn note_row(key: Option<&LessSafeKey>, account_id: i64, row: &rusqlite::Row<'_>)
         "tags": content["tags"],
         // What the AI made of the note; `null` like the text when not unsealed.
         "results": if content.is_null() { Value::Null } else { content.get("results").cloned().unwrap_or(json!([])) },
+        // Why the last sort made nothing (`nothingFound`, `overQuota`, `unavailable`, `failed`).
+        "sortError": content.get("sortError").cloned().unwrap_or(Value::Null),
         "pinned": row.get::<_, bool>(2)?,
         "sourceNoteId": row.get::<_, Option<i64>>(3)?.map(|id| format!("sn{id}")),
         "createdAt": utc_date(row.get(5)?),
@@ -340,7 +344,9 @@ fn write_note(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object: &M
         _ => return Err(bad("state", "inbox or note")),
     };
     let results = object.get("results").filter(|r| r.is_array()).cloned().unwrap_or(json!([]));
-    let content = json!({ "text": text(object, "text", MAX_TEXT_CHARS)?, "tags": tags(object)?, "results": results });
+    let sort_error = object.get("sortError").filter(|e| e.is_string()).cloned().unwrap_or(Value::Null);
+    let content = json!({ "text": text(object, "text", MAX_TEXT_CHARS)?, "tags": tags(object)?, "results": results,
+        "sortError": sort_error });
     let sealed = seal_with(&sealer(tx)?, &content.to_string(), &aad("space_notes", account_id))?;
     check_bytes(tx, account_id, "space_notes", id, sealed.len())?;
     let pinned = flag(object, "pinned")?;
@@ -609,8 +615,12 @@ fn tasks(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<
 
 /// A local `YYYY-MM-DDTHH:MM:SS` in `tz` as a Unix time; the earlier of a doubled hour.
 fn local_time(text: &str, tz: Tz) -> Option<i64> {
-    let local = NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").ok()?;
-    // A time skipped by the clock change (02:30 on the spring day) is read an hour later.
+    local_stamp(NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").ok()?, tz)
+}
+
+/// A local time in `tz` as a Unix time: the earlier of a doubled hour, and a time skipped by the
+/// clock change (02:30 on the spring day) an hour later.
+fn local_stamp(local: NaiveDateTime, tz: Tz) -> Option<i64> {
     let at = tz
         .from_local_datetime(&local)
         .earliest()
@@ -634,12 +644,9 @@ fn instant(property: &Property, tz: Tz) -> Option<i64> {
     }
     let zone = property.param("TZID").and_then(|id| id.parse::<Tz>().ok()).unwrap_or(tz);
     match NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S") {
-        Ok(local) => Some(zone.from_local_datetime(&local).earliest()?.timestamp()),
+        Ok(local) => local_stamp(local, zone),
         // A date: midnight there.
-        Err(_) => {
-            let date = NaiveDate::parse_from_str(value, "%Y%m%d").ok()?;
-            Some(zone.from_local_datetime(&date.and_time(chrono::NaiveTime::MIN)).earliest()?.timestamp())
-        }
+        Err(_) => local_stamp(NaiveDate::parse_from_str(value, "%Y%m%d").ok()?.and_time(chrono::NaiveTime::MIN), zone),
     }
 }
 
@@ -660,7 +667,7 @@ fn alarms(todo: &Component, tz: Tz) -> Vec<(String, i64)> {
             } else {
                 start.or(due)
             };
-            base.zip(duration_secs(&trigger.value)).map(|(base, offset)| base + offset)
+            base.zip(duration_secs(&trigger.value)).and_then(|(base, offset)| base.checked_add(offset))
         };
         let Some(at) = at else { continue };
         if alarm.property("ACKNOWLEDGED").and_then(|p| instant(p, tz)).is_some_and(|ack| ack >= at) {
@@ -682,7 +689,7 @@ fn duration_secs(value: &str) -> Option<i64> {
         Some(rest) => (-1, rest),
         None => (1, value.trim_start_matches('+')),
     };
-    let (mut total, mut number, mut in_time) = (0i64, String::new(), false);
+    let (mut total, mut number, mut in_time, mut units) = (0i64, String::new(), false, 0);
     for c in value.strip_prefix('P')?.chars() {
         match c {
             'T' => in_time = true,
@@ -699,10 +706,11 @@ fn duration_secs(value: &str) -> Option<i64> {
                     _ => return None,
                 };
                 total = total.checked_add(n.checked_mul(unit)?)?;
+                units += 1;
             }
         }
     }
-    number.is_empty().then_some(sign * total)
+    (number.is_empty() && units > 0).then_some(sign * total)
 }
 
 fn utc_stamp(at: i64) -> String {
@@ -895,7 +903,8 @@ fn check_bucket(asked: Option<&Value>, stored: &Map<String, Value>) -> Result<()
 fn blank(kind: Kind) -> Map<String, Value> {
     let blank = match kind {
         Kind::Note => {
-            json!({ "state": "note", "text": "", "tags": [], "results": [], "pinned": false, "sourceNoteId": null })
+            json!({ "state": "note", "text": "", "tags": [], "results": [], "sortError": null, "pinned": false,
+                "sourceNoteId": null })
         }
         Kind::Journal => json!({ "date": null, "text": "", "private": false }),
         Kind::Task => {
@@ -1106,6 +1115,11 @@ fn source_note(note_id: i64) -> String {
     format!("sn{note_id}")
 }
 
+/// The ETag of a CalDAV entry, so undo leaves one changed since alone.
+fn etag(conn: &Connection, resource_id: i64) -> Result<Option<String>> {
+    Ok(conn.query_row("SELECT etag FROM dav_resources WHERE id = ?1", [resource_id], |row| row.get(0)).optional()?)
+}
+
 /// The journal entry of a day, with its text: `(id, text, private)`.
 fn journal_day(conn: &Connection, account_id: i64, day: &str) -> Result<Option<(i64, String, bool)>> {
     let id: Option<i64> = conn
@@ -1179,8 +1193,8 @@ fn write_event(
     body.set(Property::new("PRODID", "-//UwUMail//Space//EN"));
     body.components.push(vevent);
     let content = body.to_ics();
-    let checked = crate::ical::check_calendar(&content, &calendar.components)
-        .map_err(|refused| forbidden(format!("the event cannot be stored: {refused:?}")))?;
+    // A calendar that takes no events: offered as a suggestion instead.
+    let Ok(checked) = crate::ical::check_calendar(&content, &calendar.components) else { return Ok(None) };
     let write = DavWrite {
         name: format!("{token}.ics"),
         content,
@@ -1207,14 +1221,15 @@ fn apply_one(
             merged.insert("sourceNoteId".into(), json!(source));
             let list = ensure_list(tx, log, account_id)?;
             let id = write_task(tx, log, account_id, &list, None, &Map::new(), &merged)?;
-            Some(json!({ "type": TASK_TYPE, "id": format!("st{id}"), "person": person }))
+            Some(json!({ "type": TASK_TYPE, "id": format!("st{id}"), "person": person, "etag": etag(tx, id)? }))
         }
         SpaceResult::Note(object) => {
             let merged = merge(Kind::Note, &blank(Kind::Note), &object)?;
             let id = write_note(tx, account_id, None, &merged)?;
             tx.execute("UPDATE space_notes SET source_id = ?1 WHERE id = ?2", params![note_id, id])?;
             log.record(tx, NOTE_TYPE, id, "created")?;
-            Some(json!({ "type": NOTE_TYPE, "id": format!("sn{id}") }))
+            let made = one(tx, Kind::Note, account_id, id)?;
+            Some(json!({ "type": NOTE_TYPE, "id": format!("sn{id}"), "updatedAt": made["updatedAt"] }))
         }
         SpaceResult::Journal { date, text } => {
             let (id, created) = match journal_day(tx, account_id, &date)? {
@@ -1234,7 +1249,7 @@ fn apply_one(
         }
         SpaceResult::Event { title, notes, start, end } => {
             match write_event(tx, log, account_id, (&title, &notes, &start, end.as_deref()), &source)? {
-                Some(id) => Some(json!({ "type": "CalendarEvent", "id": format!("v{id}") })),
+                Some(id) => Some(json!({ "type": "CalendarEvent", "id": format!("v{id}"), "etag": etag(tx, id)? })),
                 // No calendar of its own to write to: offered like an event with others.
                 None => {
                     Some(json!({ "type": "EventSuggestion", "title": title, "start": start, "end": end, "people": [] }))
@@ -1248,8 +1263,9 @@ fn apply_one(
     })
 }
 
-/// Writes what the AI made of an inbox note and marks the note `processed` with its results.
-/// `None` when the note is gone or no longer in the inbox (someone sorted it meanwhile).
+/// Writes what the AI made of an inbox note and marks the note `processed` with its results; a
+/// note nothing was made of stays in the inbox with `sortError`. `None` when the note is gone or
+/// no longer in the inbox (someone sorted it meanwhile).
 fn apply(
     tx: &Transaction<'_>,
     log: &mut ChangeLog,
@@ -1271,15 +1287,21 @@ fn apply(
             Err(err) => return Err(err),
         }
     }
-    note.insert("state".into(), json!("processed"));
-    note.insert("results".into(), Value::Array(made));
+    // Nothing usable: the note stays in the inbox, marked, rather than vanish from it.
+    if made.is_empty() {
+        note.insert("sortError".into(), json!("nothingFound"));
+    } else {
+        note.insert("state".into(), json!("processed"));
+        note.insert("results".into(), Value::Array(made));
+        note.insert("sortError".into(), Value::Null);
+    }
     write_note(tx, account_id, Some(note_id), &note)?;
     log.record(tx, NOTE_TYPE, note_id, "updated")?;
     Ok(Some(Value::Object(one(tx, Kind::Note, account_id, note_id)?)))
 }
 
 /// Takes back everything made from a processed note and puts it back into the inbox. What was
-/// deleted or changed by hand since is left as it is.
+/// deleted or changed since (another ETag or `updatedAt` than when it was made) is left as it is.
 fn undo(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, note_id: i64) -> Result<Value> {
     let mut note = one(tx, Kind::Note, account_id, note_id)?;
     if note.get("state").and_then(Value::as_str) != Some("processed") {
@@ -1296,7 +1318,9 @@ fn undo(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, note_id: i64
         match result["type"].as_str() {
             Some(TASK_TYPE) => {
                 let Some(id) = parse_prefixed("st", id) else { continue };
-                destroy(tx, log, account_id, Kind::Task, id).or_else(gone)?;
+                if etag(tx, id)?.is_some_and(|now| result["etag"] == now.as_str()) {
+                    destroy(tx, log, account_id, Kind::Task, id).or_else(gone)?;
+                }
             }
             Some(NOTE_TYPE) => {
                 let Some(id) = parse_prefixed("sn", id) else { continue };
@@ -1306,7 +1330,7 @@ fn undo(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, note_id: i64
                     params![id, account_id, note_id],
                     |row| row.get(0),
                 )?;
-                if ours {
+                if ours && one(tx, Kind::Note, account_id, id)?["updatedAt"] == result["updatedAt"] {
                     destroy(tx, log, account_id, Kind::Note, id)?;
                 }
             }
@@ -1342,6 +1366,9 @@ fn undo(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, note_id: i64
                     )
                     .optional()?;
                 let Some((collection, name, content)) = found else { continue };
+                if etag(tx, id)?.is_none_or(|now| result["etag"] != now.as_str()) {
+                    continue;
+                }
                 let marked = Component::parse(&content).is_some_and(|calendar| {
                     calendar.components.iter().any(|c| c.value(SOURCE_PROPERTY) == Some(source.as_str()))
                 });
@@ -1354,6 +1381,7 @@ fn undo(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, note_id: i64
     }
     note.insert("state".into(), json!("inbox"));
     note.insert("results".into(), json!([]));
+    note.insert("sortError".into(), Value::Null);
     write_note(tx, account_id, Some(note_id), &note)?;
     log.record(tx, NOTE_TYPE, note_id, "updated")?;
     Ok(Value::Object(one(tx, Kind::Note, account_id, note_id)?))
@@ -1401,6 +1429,27 @@ impl Store {
         self.space_write(account_id, move |tx, log| apply(tx, log, account_id, note_id, results)).await
     }
 
+    /// The zone Space reads local times in: the default calendar's, else Europe/Berlin.
+    pub async fn space_timezone(&self, account_id: i64) -> Result<Tz> {
+        self.read(move |conn| timezone(conn, account_id)).await
+    }
+
+    /// Marks an inbox note whose sort failed with `sortError` (docs/jmap-space.md#ai-sorting), so
+    /// clients stop waiting; a note no longer in the inbox is left alone.
+    pub async fn space_sort_failed(&self, account_id: i64, note_id: i64, error: &'static str) -> Result<()> {
+        self.space_write(account_id, move |tx, log| {
+            let mut note = match one(tx, Kind::Note, account_id, note_id) {
+                Ok(note) if note.get("state").and_then(Value::as_str) == Some("inbox") => note,
+                Ok(_) | Err(StoreError::NotFound(_)) => return Ok(()),
+                Err(err) => return Err(err),
+            };
+            note.insert("sortError".into(), json!(error));
+            write_note(tx, account_id, Some(note_id), &note)?;
+            log.record(tx, NOTE_TYPE, note_id, "updated")
+        })
+        .await
+    }
+
     /// `SpaceNote/undo`: takes the results of a processed note back.
     pub async fn space_undo(&self, account_id: i64, note_id: i64) -> Result<Value> {
         self.space_write(account_id, move |tx, log| undo(tx, log, account_id, note_id)).await
@@ -1415,8 +1464,13 @@ impl Store {
         now: i64,
     ) -> Result<Option<Vec<crate::PlannedAlert>>> {
         self.read(move |conn| {
-            let Some(list) = list_id(conn, account_id)? else { return Ok(None) };
-            if task_rows(conn, list, Some(&[resource_id]))?.is_empty() {
+            // One cheap look first: the alert worker asks this for every calendar event.
+            let task: bool = conn.prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM space_lists l JOIN dav_resources r ON r.collection_id = l.collection_id
+                 WHERE l.account_id = ?1 AND r.id = ?2 AND r.component = 'VTODO')",
+            )?
+            .query_row(params![account_id, resource_id], |row| row.get(0))?;
+            if !task {
                 return Ok(None);
             }
             Ok(Some(match open_task(conn, account_id, resource_id)? {
@@ -1442,6 +1496,28 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alarm_durations_and_times() {
+        for (text, secs) in
+            [("P1W", Some(604_800)), ("-P1DT2H", Some(-93_600)), ("+PT15M", Some(900)), ("PT0S", Some(0))]
+        {
+            assert_eq!(duration_secs(text), secs, "{text}");
+        }
+        for junk in ["P", "", "15M", "PT", "P1X", "PT1D", "P1H", "-P", "P99999999999999999W"] {
+            assert_eq!(duration_secs(junk), None, "{junk}");
+        }
+        // A huge offset from the start overflows to no alarm rather than a panic.
+        let mut calendar = Component::parse(
+            "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nDTSTART:20270101T090000Z\r\nBEGIN:VALARM\r\nTRIGGER:P15250284452471W\r\nEND:VALARM\r\n\
+             BEGIN:VALARM\r\nTRIGGER;TZID=Europe/Berlin;VALUE=DATE-TIME:20270328T023000\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+        )
+        .unwrap();
+        let todo = vtodo(&mut calendar).unwrap().clone();
+        // 02:30 does not exist on the spring day: it rings at 03:30 CEST like a written alert.
+        let at = chrono::DateTime::parse_from_rfc3339("2027-03-28T01:30:00Z").unwrap().timestamp();
+        assert_eq!(alarms(&todo, Tz::UTC), vec![("1".to_owned(), at)]);
+    }
 
     #[test]
     fn query_filters_and_sorts_with_nulls_last() {

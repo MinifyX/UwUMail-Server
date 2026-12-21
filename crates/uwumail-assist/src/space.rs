@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use chrono_tz::Tz;
 use serde_json::{Map, Value, json};
 use uwumail_store::Account;
@@ -100,8 +100,10 @@ fn object(value: Value) -> Map<String, Value> {
     value.as_object().cloned().unwrap_or_default()
 }
 
-/// One item of the model's answer as a result for the store, or `None` when it is not usable.
-fn item(item: &Value, today: NaiveDate) -> Option<SpaceResult> {
+/// One item of the model's answer as a result for the store, or `None` when it is not usable;
+/// `now` is the person's local time.
+fn item(item: &Value, now: NaiveDateTime) -> Option<SpaceResult> {
+    let today = now.date();
     let kind = item["kind"].as_str().filter(|k| KINDS.contains(k))?;
     let title = clean(&item["title"], MAX_TITLE_CHARS);
     let text = clean(&item["text"], MAX_TEXT_CHARS);
@@ -118,9 +120,12 @@ fn item(item: &Value, today: NaiveDate) -> Option<SpaceResult> {
             match (kind, day, at) {
                 // A reminder without a time rings in the morning.
                 ("reminder", Some(day), at) => {
-                    let when = local(day, at.unwrap_or(NaiveTime::from_hms_opt(9, 0, 0)?));
-                    task["due"] = json!(when);
-                    task["alert"] = json!(when);
+                    let at = at.unwrap_or(NaiveTime::from_hms_opt(9, 0, 0)?);
+                    task["due"] = json!(local(day, at));
+                    // A time already past would never ring: then it is only due.
+                    if day.and_time(at) > now {
+                        task["alert"] = task["due"].clone();
+                    }
                 }
                 (_, Some(day), Some(at)) => task["due"] = json!(local(day, at)),
                 (_, Some(day), None) => task["due"] = json!(day.to_string()),
@@ -171,9 +176,10 @@ fn item(item: &Value, today: NaiveDate) -> Option<SpaceResult> {
     }
 }
 
-/// The model's answer as results; what does not fit the shape is dropped.
-pub fn results(answer: &Value, today: NaiveDate) -> Vec<SpaceResult> {
-    answer["items"].as_array().into_iter().flatten().take(MAX_ITEMS).filter_map(|i| item(i, today)).collect()
+/// The model's answer as results, at the person's local time `now`; what does not fit the shape
+/// is dropped.
+pub fn results(answer: &Value, now: NaiveDateTime) -> Vec<SpaceResult> {
+    answer["items"].as_array().into_iter().flatten().take(MAX_ITEMS).filter_map(|i| item(i, now)).collect()
 }
 
 fn no_answer() -> AssistError {
@@ -207,29 +213,47 @@ impl Assist {
         if note["state"] != "inbox" {
             return Ok(None);
         }
-        let tz = store.prm_timezone(account.id).await?;
+        let tz = store.space_timezone(account.id).await?;
         let now = Utc::now().with_timezone(&tz);
         let prompt = sort_prompt(note["text"].as_str().unwrap_or_default(), now);
         let ticket = self.prepare_space(account).await?.expecting(500);
         let (completion, _) = self.send(ticket, &prompt, None).await?;
         let answer = llm::json_answer(&completion.text).ok_or_else(no_answer)?;
-        Ok(store.space_apply(account.id, note_id, results(&answer, now.date_naive())).await?)
+        Ok(store.space_apply(account.id, note_id, results(&answer, now.naive_local())).await?)
     }
 
-    /// [`Assist::space_sort`] in the background. A busy assistant is asked again a few times; any
-    /// other failure leaves the note in the inbox, where nothing is lost.
-    pub fn spawn_space_sort(&self, account: Account, note_id: i64) {
+    /// [`Assist::space_sort`] for these notes one after the other, in the background: one job, so
+    /// a long list does not crowd out the person's other requests. A busy assistant is asked again
+    /// a few times; a failure leaves the note in the inbox with `sortError`, where nothing is lost.
+    /// A note already being sorted is skipped.
+    pub fn spawn_space_sort(&self, account: Account, note_ids: Vec<i64>) {
         let assist = self.clone();
+        let note_ids: Vec<i64> = {
+            let mut sorting = assist.inner.sorting.lock().unwrap_or_else(|e| e.into_inner());
+            note_ids.into_iter().filter(|id| sorting.insert(*id)).collect()
+        };
         tokio::spawn(async move {
-            for attempt in 0..5u32 {
-                match assist.space_sort(&account, note_id).await {
-                    Err(AssistError::Busy) => tokio::time::sleep(Duration::from_secs(2 << attempt)).await,
-                    Err(err) => {
-                        tracing::info!(account = account.id, %err, "a Space note stays in the inbox");
-                        return;
+            for note_id in note_ids {
+                let mut outcome = Err(AssistError::Busy);
+                for attempt in 0..5u32 {
+                    outcome = assist.space_sort(&account, note_id).await;
+                    if !matches!(outcome, Err(AssistError::Busy)) {
+                        break;
                     }
-                    Ok(_) => return,
+                    tokio::time::sleep(Duration::from_secs(2 << attempt)).await;
                 }
+                if let Err(err) = outcome {
+                    tracing::info!(account = account.id, %err, "a Space note stays in the inbox");
+                    let code = match err {
+                        AssistError::OverQuota(_) => "overQuota",
+                        AssistError::Unavailable(_) => "unavailable",
+                        _ => "failed",
+                    };
+                    if let Err(err) = assist.store().space_sort_failed(account.id, note_id, code).await {
+                        tracing::warn!(account = account.id, %err, "a failed Space sort could not be marked");
+                    }
+                }
+                assist.inner.sorting.lock().unwrap_or_else(|e| e.into_inner()).remove(&note_id);
             }
         });
     }
@@ -241,6 +265,10 @@ mod tests {
 
     fn today() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 12, 21).unwrap()
+    }
+
+    fn now() -> NaiveDateTime {
+        today().and_hms_opt(14, 5, 0).unwrap()
     }
 
     #[test]
@@ -260,7 +288,7 @@ mod tests {
             { "kind": "event", "title": "Ohne Datum", "date": "morgen" },
             { "kind": "task", "title": "Weit weg", "date": "3026-01-01" },
         ] });
-        let made = results(&answer, today());
+        let made = results(&answer, now());
         assert_eq!(made.len(), 6, "{made:?}");
         let SpaceResult::Task { object, person } = &made[0] else { panic!("{made:?}") };
         assert_eq!(object["due"], "2026-12-22T09:00:00");
@@ -274,6 +302,14 @@ mod tests {
         assert!(matches!(&made[4], SpaceResult::Journal { date, .. } if date == "2026-12-21"));
         let SpaceResult::Task { object, .. } = &made[5] else { panic!() };
         assert!(object.get("due").is_none(), "a date far off is dropped");
+
+        // A reminder for a time already past is only due: it would never ring.
+        let past =
+            json!({ "items": [{ "kind": "reminder", "title": "Mittag", "date": "2026-12-21", "time": "12:00" }] });
+        let SpaceResult::Task { object, .. } = &results(&past, now())[0] else { panic!() };
+        assert_eq!((object["due"].as_str(), object.get("alert")), (Some("2026-12-21T12:00:00"), None));
+        assert!(results(&json!({ "items": [] }), now()).is_empty());
+        assert!(results(&json!({ "nope": 1 }), now()).is_empty());
     }
 
     #[test]

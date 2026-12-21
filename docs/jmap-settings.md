@@ -128,7 +128,8 @@ is not set counts as its `balanced` value.
 | `prm.cheatSheet` | `false` | `true` | `true` |
 | `space.ai` | `false` | `true` | `true` |
 
-`prm.enabled` and bridges are never part of a preset.
+`prm.enabled` and bridges are never part of a preset. An area whose `on` and `balanced` values are the same (`space`) reads
+as `balanced` after either.
 
 `UserSettings/applyPreset` writes every key of a preset in one write:
 

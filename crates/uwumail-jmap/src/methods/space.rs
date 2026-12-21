@@ -144,7 +144,7 @@ pub async fn capture(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         && assist.space_sorts(ctx.account.id).await.unwrap_or(false)
         && let Some(id) = note["id"].as_str().and_then(|id| id_of(ctx, Kind::Note.prefix(), id))
     {
-        assist.spawn_space_sort(ctx.account.clone(), id);
+        assist.spawn_space_sort(ctx.account.clone(), vec![id]);
     }
     Ok(json!({ "accountId": ctx.account_id(), "id": note["id"] }))
 }
@@ -162,9 +162,15 @@ pub async fn process(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         .as_ref()
         .ok_or_else(|| MethodError::new("assistUnavailable", "the AI assistant is not set up here"))?;
     assist.space_available(&ctx.account).await.map_err(super::assist::method_error)?;
-    let mut processing = Vec::new();
+    let (mut processing, mut sort) = (Vec::new(), Vec::new());
     let mut not_processing = serde_json::Map::new();
-    for wanted in ids.iter().filter_map(Value::as_str) {
+    for wanted in ids {
+        let Some(wanted) = wanted.as_str() else {
+            return Err(MethodError::invalid_arguments("ids are strings"));
+        };
+        if processing.contains(&json!(wanted)) || not_processing.contains_key(wanted) {
+            continue;
+        }
         let note = match id_of(ctx, Kind::Note.prefix(), wanted) {
             Some(id) => {
                 ctx.jmap.store.space_get(ctx.account.id, Kind::Note, Some(vec![id])).await?.pop().map(|n| (id, n))
@@ -173,7 +179,7 @@ pub async fn process(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         };
         match note {
             Some((id, note)) if note["state"] == "inbox" => {
-                assist.spawn_space_sort(ctx.account.clone(), id);
+                sort.push(id);
                 processing.push(json!(wanted));
             }
             Some(_) => {
@@ -184,6 +190,8 @@ pub async fn process(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
             }
         }
     }
+    // One job works through them in order: jobs side by side would only wait for each other.
+    assist.spawn_space_sort(ctx.account.clone(), sort);
     Ok(json!({ "accountId": ctx.account_id(), "processing": processing, "notProcessing": not_processing }))
 }
 
