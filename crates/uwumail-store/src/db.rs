@@ -128,6 +128,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0119_space.sql"),
     include_str!("migrations/0120_space_task_alerts.sql"),
     include_str!("migrations/0121_space_journal_links.sql"),
+    include_str!("migrations/0122_space_year_reviews.sql"),
 ];
 const MAX_IDLE_READERS: usize = 8;
 
@@ -314,6 +315,44 @@ mod tests {
         migrate(&mut conn).unwrap();
         assert_eq!(version(&conn), MIGRATIONS.len());
         assert_eq!(get_setting(&conn, "installed_version").unwrap().as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    }
+
+    #[test]
+    fn the_journal_rebuild_keeps_entries_photos_links_and_ids() {
+        const BEFORE_YEAR_REVIEWS: usize = 121;
+        let mut conn = connection();
+        for (index, sql) in MIGRATIONS[..BEFORE_YEAR_REVIEWS].iter().enumerate() {
+            conn.execute_batch(sql).unwrap();
+            conn.pragma_update(None, "user_version", (index + 1) as i64).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO accounts (id, login, created_at) VALUES (1, 'mini@example.org', 0);
+             INSERT INTO space_journal (id, account_id, day, sealed, created_at, updated_at)
+                 VALUES (3, 1, '2026-12-20', x'00', 0, 0), (9, 1, '2026-12-21', x'00', 0, 0);
+             DELETE FROM space_journal WHERE id = 9;
+             INSERT INTO space_photos (id, account_id, journal_id, media_type, size, sealed, created_at)
+                 VALUES (5, 1, 3, 'image/png', 1, x'00', 0);
+             INSERT INTO space_links VALUES (1, 'sj3', 'contact', 'k1', 0);",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let count = |sql: &str| conn.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT count(*) FROM space_photos WHERE journal_id = 3"), 1);
+        assert_eq!(count("SELECT count(*) FROM space_links"), 1);
+        assert_eq!(count("SELECT seq FROM sqlite_sequence WHERE name = 'space_journal'"), 9, "ids are not reused");
+        // A review shares its day with the day's entry; a second plain entry does not.
+        conn.execute(
+            "INSERT INTO space_journal (account_id, day, sealed, created_at, updated_at, review)
+             VALUES (1, '2026-12-20', x'00', 0, 0, 1)",
+            [],
+        )
+        .unwrap();
+        let second = "INSERT INTO space_journal (account_id, day, sealed, created_at, updated_at) VALUES (1, '2026-12-20', x'00', 0, 0)";
+        assert!(conn.execute(second, []).is_err());
+        assert_eq!(count("SELECT max(id) FROM space_journal"), 10);
+        // The cascade and the trigger still work on the new table.
+        conn.execute("DELETE FROM space_journal WHERE id = 3", []).unwrap();
+        assert_eq!(count("SELECT count(*) FROM space_photos") + count("SELECT count(*) FROM space_links"), 0);
     }
 
     #[test]

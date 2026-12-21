@@ -264,6 +264,8 @@ async fn tasks_are_vtodos_in_the_space_list() {
 #[tokio::test(flavor = "multi_thread")]
 async fn task_reminders_ring_at_their_local_time() {
     let server = server().await;
+    // In December the year review offer would ride along on the ticks.
+    server.settings(json!({ "space.review.december": false })).await;
     let calendars = server.call("Calendar/get", json!({})).await;
     let default = calendars["list"][0]["id"].as_str().unwrap_or_else(|| panic!("{calendars}")).to_owned();
     let zone = server.call("Calendar/set", json!({ "update": { &default: { "timeZone": "Europe/Berlin" } } })).await;
@@ -469,6 +471,8 @@ async fn links_are_found_from_their_target_and_go_with_their_item() {
 #[tokio::test(flavor = "multi_thread")]
 async fn evening_review_lists_the_day_and_leftovers_move_to_tomorrow() {
     let server = server().await;
+    // In December the year review offer would ride along on the ticks.
+    server.settings(json!({ "space.review.december": false })).await;
     let tz = chrono_tz::Europe::Berlin;
     let today = chrono::Utc::now().with_timezone(&tz).date_naive();
     let set = server
@@ -535,4 +539,41 @@ async fn evening_review_lists_the_day_and_leftovers_move_to_tomorrow() {
     let done = server.call("SpaceTask/moveToTomorrow", json!({ "ids": [id("b"), "st999"] })).await;
     assert_eq!(done["notMoved"][id("b")]["type"], "invalidProperties", "{done}");
     assert_eq!(done["notMoved"]["st999"]["type"], "notFound", "{done}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn year_reviews_are_asked_for_and_offered_once_in_december() {
+    let server = server().await;
+    for years in [json!([]), json!([2020, 2021, 2022, 2023, 2024, 2025]), json!([3000]), json!(["2025"])] {
+        let wrong = server.call("Space/review", json!({ "years": years })).await;
+        assert_eq!(wrong["type"], "invalidArguments", "{wrong}");
+    }
+    let review = server.call("Space/review", json!({ "years": [2025] })).await;
+    assert_eq!(review["type"], "assistUnavailable", "{review}");
+    // Only the server writes a review.
+    let forged = server
+        .call("Journal/set", json!({ "create": { "r": { "date": "2025-12-31", "review": { "pending": false } } } }))
+        .await;
+    assert_eq!(forged["notCreated"]["r"]["type"], "invalidProperties", "{forged}");
+
+    let at = |date: &str, time: &str| {
+        use chrono::TimeZone;
+        let local = chrono::NaiveDateTime::parse_from_str(&format!("{date} {time}"), "%Y-%m-%d %H:%M").unwrap();
+        chrono_tz::Europe::Berlin.from_local_datetime(&local).earliest().unwrap().timestamp()
+    };
+    let mut alerts = server.store.subscribe_calendar_alerts();
+    server.jmap.calendar_alerts_tick(at("2026-12-01", "18:00")).await;
+    assert!(alerts.try_recv().is_err(), "only for accounts that use Space");
+    server.call("Space/capture", json!({ "text": "Milch kaufen" })).await;
+    server.jmap.calendar_alerts_tick(at("2026-11-30", "20:00")).await;
+    server.jmap.calendar_alerts_tick(at("2026-12-01", "17:59")).await;
+    assert!(alerts.try_recv().is_err(), "not before 1 December, 18:00");
+    server.jmap.calendar_alerts_tick(at("2026-12-01", "18:00")).await;
+    let fired = uwumail_jmap::calendar_alerts::alert_json(&alerts.try_recv().unwrap());
+    assert_eq!((fired["@type"].as_str(), fired["year"].as_i64()), (Some("SpaceYearReview"), Some(2026)), "{fired}");
+    server.jmap.calendar_alerts_tick(at("2026-12-20", "10:00")).await;
+    assert!(alerts.try_recv().is_err(), "once a year");
+    server.settings(json!({ "space.review.december": false })).await;
+    server.jmap.calendar_alerts_tick(at("2027-12-02", "10:00")).await;
+    assert!(alerts.try_recv().is_err(), "off in the settings");
 }

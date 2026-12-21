@@ -887,6 +887,7 @@ async fn space_reminders_carry_their_title_only_encrypted() {
         alert_id: "due".into(),
         task_title: Some("Zahnarzt anrufen".into()),
         review: None,
+        year_offer: None,
     });
     let (mut enc, mut plain) = (None, None);
     while enc.is_none() || plain.is_none() {
@@ -906,7 +907,7 @@ async fn space_reminders_carry_their_title_only_encrypted() {
 async fn space_reviews_only_reach_subscriptions_that_name_them() {
     let mut setup = setup().await;
     let device = Device::new();
-    setup.subscribe(MINI, "named", Some(&device), json!(["SpaceReview"])).await;
+    setup.subscribe(MINI, "named", Some(&device), json!(["SpaceReview", "SpaceYearReview"])).await;
     setup.subscribe(MINI, "all", None, Value::Null).await;
     let account_id = setup.server.id(MINI).await;
     let review = uwumail_store::space::SpaceReview {
@@ -916,7 +917,7 @@ async fn space_reviews_only_reach_subscriptions_that_name_them() {
         done_count: 1,
         left: 2,
     };
-    let fired = |review, task_title| uwumail_store::CalendarAlertFired {
+    let fired = |review, task_title, year_offer| uwumail_store::CalendarAlertFired {
         account_id,
         event_id: 7,
         uid: String::new(),
@@ -924,18 +925,22 @@ async fn space_reviews_only_reach_subscriptions_that_name_them() {
         alert_id: String::new(),
         task_title,
         review,
+        year_offer,
     };
-    setup.server.store.announce_calendar_alert(fired(Some(review), None));
-    setup.server.store.announce_calendar_alert(fired(None, Some("Zahnarzt".into())));
-    let (mut named, mut all) = (None, None);
-    while named.is_none() || all.is_none() {
+    setup.server.store.announce_calendar_alert(fired(Some(review), None, None));
+    setup.server.store.announce_calendar_alert(fired(None, Some("Zahnarzt".into()), None));
+    setup.server.store.announce_calendar_alert(fired(None, None, Some(2026)));
+    let (mut named, mut all) = (Vec::new(), None);
+    while named.len() < 2 || all.is_none() {
         let pushed = setup.next().await;
         match pushed.name.as_str() {
-            "named" => named = Some(device.decrypt(&pushed.body)),
+            "named" => named.push(device.decrypt(&pushed.body)),
             _ => all = Some(serde_json::from_slice::<Value>(&pushed.body).unwrap()),
         }
     }
-    let (named, all) = (named.unwrap(), all.unwrap());
-    assert_eq!((named["@type"].as_str(), named["doneCount"].as_u64()), (Some("SpaceReview"), Some(1)), "{named}");
+    named.sort_by_key(|push| push["@type"].as_str().unwrap_or_default().to_owned());
+    let all = all.unwrap();
+    assert_eq!((named[0]["@type"].as_str(), named[0]["doneCount"].as_u64()), (Some("SpaceReview"), Some(1)));
+    assert_eq!((named[1]["@type"].as_str(), named[1]["year"].as_i64()), (Some("SpaceYearReview"), Some(2026)));
     assert_eq!(all["@type"], "SpaceReminder", "an app asking for every type gets no review: {all}");
 }

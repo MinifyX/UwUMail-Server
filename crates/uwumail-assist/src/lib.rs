@@ -165,6 +165,8 @@ struct Inner {
     applying: Mutex<HashMap<i64, usize>>,
     /// Space notes being sorted, so one asked for twice is sent to the model once.
     sorting: Mutex<HashSet<i64>>,
+    /// Accounts with a year review running: one at a time per person.
+    reviewing: Mutex<HashSet<i64>>,
     /// The AI writing prompts per person by day and language (docs/jmap-space.md#writing-prompts):
     /// one request each, the last four kept.
     prompts: Mutex<HashMap<i64, Vec<KeptPrompt>>>,
@@ -191,6 +193,7 @@ impl Assist {
                 estimating: Mutex::new(HashMap::new()),
                 applying: Mutex::new(HashMap::new()),
                 sorting: Mutex::new(HashSet::new()),
+                reviewing: Mutex::new(HashSet::new()),
                 prompts: Mutex::new(HashMap::new()),
                 image_text: None,
                 prices: std::sync::RwLock::new(None),

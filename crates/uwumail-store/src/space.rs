@@ -89,7 +89,7 @@ impl Kind {
     fn filters(self) -> &'static [&'static str] {
         match self {
             Kind::Note => &["state", "pinned", "tag", "text"],
-            Kind::Journal => &["after", "before", "private", "text"],
+            Kind::Journal => &["after", "before", "private", "review", "text"],
             Kind::Task => &["bucket", "done", "parentId", "text"],
         }
     }
@@ -177,6 +177,7 @@ fn matches(object: &Value, conditions: &Map<String, Value>) -> bool {
                 .any(|haystack| haystack.to_lowercase().contains(&needle))
         }
         "tag" => object["tags"].as_array().is_some_and(|tags| tags.contains(wanted)),
+        "review" => object["review"].is_object() == (wanted == true),
         "after" => object["date"].as_str() >= wanted.as_str(),
         "before" => object["date"].as_str() < wanted.as_str(),
         _ => &object[key] == wanted,
@@ -207,7 +208,7 @@ fn query(kind: Kind, mut objects: Vec<Value>, filter: Option<&Value>, sort: Opti
             return Err(unsupported("unsupportedFilter", format!("cannot filter by {key}")));
         }
         let fits = match key.as_str() {
-            "pinned" | "private" | "done" => value.is_boolean(),
+            "pinned" | "private" | "done" | "review" => value.is_boolean(),
             "parentId" => value.is_null() || value.is_string(),
             _ => value.is_string(),
         };
@@ -387,7 +388,9 @@ fn write_note(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object: &M
 
 // --- Journal -----------------------------------------------------------------------------------
 
-const JOURNAL_COLUMNS: &str = "id, day, private, sealed, created_at, updated_at";
+const JOURNAL_COLUMNS: &str = "id, day, private, sealed, created_at, updated_at, review";
+/// A year review still running after this long was cut off (a restart): it reads as failed.
+const REVIEW_STALE_SECS: i64 = 3_600;
 
 fn journal(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool) -> Result<Vec<Value>> {
     let Some(key) = read_key(conn, unseal)? else { return Ok(Vec::new()) };
@@ -418,6 +421,7 @@ fn journal(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool
                 "prompt": sealed("prompt", Value::Null),
                 "photos": sealed("photos", json!([])),
                 "private": row.get::<_, bool>(2)?,
+                "review": if row.get::<_, bool>(6)? { year_review(&content, row.get(5)?) } else { Value::Null },
                 "createdAt": utc_date(row.get(4)?),
                 "updatedAt": utc_date(row.get(5)?),
             }));
@@ -426,18 +430,33 @@ fn journal(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool
     Ok(out)
 }
 
+/// The `review` of a year review entry (docs/jmap-space.md#year-review); one still pending after
+/// [`REVIEW_STALE_SECS`] was cut off and reads as failed.
+fn year_review(content: &Value, updated_at: i64) -> Value {
+    let mut review = content.get("review").cloned().unwrap_or(Value::Null);
+    if review["pending"] == true && updated_at < now() - REVIEW_STALE_SECS {
+        review["pending"] = json!(false);
+        review["error"] = json!("failed");
+    }
+    review
+}
+
 fn write_journal(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object: &Map<String, Value>) -> Result<i64> {
     let day = object
         .get("date")
         .and_then(Value::as_str)
         .filter(|day| parse_date(day).is_some())
         .ok_or_else(|| bad("date", "a date YYYY-MM-DD"))?;
+    // A year review is an entry of its own: it never takes the day from the day's entry.
+    let review = object.get("review").filter(|review| review.is_object());
     let taken: Option<i64> = tx
-        .query_row("SELECT id FROM space_journal WHERE account_id = ?1 AND day = ?2", params![account_id, day], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT id FROM space_journal WHERE account_id = ?1 AND day = ?2 AND review = 0",
+            params![account_id, day],
+            |row| row.get(0),
+        )
         .optional()?;
-    if let Some(other) = taken.filter(|other| Some(*other) != id) {
+    if let Some(other) = taken.filter(|other| Some(*other) != id && review.is_none()) {
         // The message is the id: JMAP answers alreadyExists with it as existingId.
         return Err(unsupported("alreadyExists", format!("sj{other}")));
     }
@@ -447,13 +466,16 @@ fn write_journal(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object:
         Some(_) => return Err(bad("mood", "1 to 5 or null")),
     };
     let photos = photo_ids(tx, account_id, id, object.get("photos"))?;
-    let content = json!({
+    let mut content = json!({
         "text": text(object, "text", MAX_TEXT_CHARS)?,
         "mood": mood,
         "moodLabel": optional_text(object, "moodLabel", MAX_MOOD_LABEL_CHARS)?,
         "prompt": optional_text(object, "prompt", MAX_PROMPT_CHARS)?,
         "photos": photos.iter().map(|id| photo_blob_id(*id)).collect::<Vec<_>>(),
     });
+    if let Some(review) = review {
+        content["review"] = review.clone();
+    }
     let sealed = seal_with(&sealer(tx)?, &content.to_string(), &aad("space_journal", account_id))?;
     check_bytes(tx, account_id, "space_journal", id, sealed.len())?;
     let private = flag(object, "private")?;
@@ -471,9 +493,9 @@ fn write_journal(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object:
                 return Err(over_quota(format!("at most {MAX_NOTES} journal entries")));
             }
             tx.query_row(
-                "INSERT INTO space_journal (account_id, day, private, sealed, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5) RETURNING id",
-                params![account_id, day, private, sealed, now],
+                "INSERT INTO space_journal (account_id, day, private, sealed, created_at, updated_at, review)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6) RETURNING id",
+                params![account_id, day, private, sealed, now, review.is_some()],
                 |row| row.get(0),
             )?
         }
@@ -1049,7 +1071,7 @@ fn blank(kind: Kind) -> Map<String, Value> {
                 "sourceNoteId": null, "links": [] })
         }
         Kind::Journal => json!({ "date": null, "text": "", "private": false, "mood": null, "moodLabel": null,
-            "prompt": null, "photos": [], "links": [] }),
+            "prompt": null, "photos": [], "links": [], "review": null }),
         Kind::Task => {
             json!({ "title": "", "notes": "", "bucket": "inbox", "due": null, "alert": null, "done": false, "order": null,
                 "parentId": null, "sourceNoteId": null, "completedAt": null, "repeats": false, "links": [] })
@@ -1196,8 +1218,10 @@ impl Store {
         sort: Option<Value>,
     ) -> Result<Vec<i64>> {
         // Only a filter by text or tag needs the sealed part; sorts are all on plain columns.
-        let unseal =
-            filter.as_ref().and_then(Value::as_object).is_some_and(|f| f.contains_key("text") || f.contains_key("tag"));
+        let unseal = filter
+            .as_ref()
+            .and_then(Value::as_object)
+            .is_some_and(|f| ["text", "tag", "review"].iter().any(|k| f.contains_key(*k)));
         let all = self.space_read(account_id, kind, None, unseal).await?;
         query(kind, all, filter.as_ref(), sort.as_ref())
     }
@@ -1270,9 +1294,11 @@ fn etag(conn: &Connection, resource_id: i64) -> Result<Option<String>> {
 /// The journal entry of a day: its id and the entry.
 fn journal_day(conn: &Connection, account_id: i64, day: &str) -> Result<Option<(i64, Map<String, Value>)>> {
     let id: Option<i64> = conn
-        .query_row("SELECT id FROM space_journal WHERE account_id = ?1 AND day = ?2", params![account_id, day], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT id FROM space_journal WHERE account_id = ?1 AND day = ?2 AND review = 0",
+            params![account_id, day],
+            |r| r.get(0),
+        )
         .optional()?;
     let Some(id) = id else { return Ok(None) };
     Ok(Some((id, one(conn, Kind::Journal, account_id, id)?)))
@@ -1985,6 +2011,223 @@ impl Store {
                 )?;
                 if marked == 1 && (review.done_count > 0 || review.left > 0) {
                     out.push(review);
+                }
+            }
+            Ok(out)
+        })
+        .await
+    }
+}
+
+// --- Year review -------------------------------------------------------------------------------
+
+/// The setting that offers a year review once in December (docs/jmap-space.md#year-review).
+pub const YEAR_OFFER_KEY: &str = "space.review.december";
+/// Years one review covers, at most.
+pub const MAX_REVIEW_YEARS: usize = 5;
+/// The local hour on 1 December from which the offer goes out.
+const YEAR_OFFER_HOUR: u32 = 18;
+
+/// What a year review may read of one year: never a private journal entry or another review.
+/// Each list is in date order.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct YearInput {
+    pub year: i32,
+    /// Tasks ticked off that year: the day and title.
+    pub done: Vec<(NaiveDate, String)>,
+    /// Notes written that year: the day, text and tags.
+    pub notes: Vec<(NaiveDate, String, Vec<String>)>,
+    /// Journal entries: the day, mood (1 to 5), mood label and text.
+    pub journal: Vec<(NaiveDate, Option<i64>, Option<String>, String)>,
+    /// Contacts linked from those items: the name and how often, most linked first.
+    pub people: Vec<(String, usize)>,
+}
+
+/// The local day of a `UTCDate` property.
+fn local_day(value: &Value, tz: Tz) -> Option<NaiveDate> {
+    let at = chrono::DateTime::parse_from_rfc3339(value.as_str()?).ok()?;
+    Some(at.with_timezone(&tz).date_naive())
+}
+
+fn year_inputs(conn: &Connection, account_id: i64, years: &[i32]) -> Result<Vec<YearInput>> {
+    let tz = timezone(conn, account_id)?;
+    let mut out: Vec<YearInput> = years.iter().map(|year| YearInput { year: *year, ..YearInput::default() }).collect();
+    let mut linked: Vec<Vec<String>> = vec![Vec::new(); years.len()];
+    let mut slot = |day: NaiveDate, links: &Value| {
+        let index = years.iter().position(|year| *year == day.year())?;
+        for link in links.as_array().into_iter().flatten().filter(|link| link["type"] == "contact") {
+            linked[index].extend(link["id"].as_str().map(str::to_owned));
+        }
+        Some(index)
+    };
+    let text = |object: &Value, key: &str| object[key].as_str().unwrap_or_default().to_owned();
+    for task in tasks(conn, account_id, None)? {
+        if task["done"] != true {
+            continue;
+        }
+        let Some(day) = local_day(&task["completedAt"], tz) else { continue };
+        if let Some(index) = slot(day, &task["links"]) {
+            out[index].done.push((day, text(&task, "title")));
+        }
+    }
+    for note in notes(conn, account_id, None, true)? {
+        let Some(day) = local_day(&note["createdAt"], tz) else { continue };
+        if let Some(index) = slot(day, &note["links"]) {
+            let tags = note["tags"].as_array().into_iter().flatten().filter_map(|t| t.as_str().map(str::to_owned));
+            out[index].notes.push((day, text(&note, "text"), tags.collect()));
+        }
+    }
+    for entry in journal(conn, account_id, None, true)? {
+        // Private entries and reviews are never read, nor what they link to.
+        if entry["private"] != false || !entry["review"].is_null() {
+            continue;
+        }
+        let Some(day) = entry["date"].as_str().and_then(parse_date) else { continue };
+        if let Some(index) = slot(day, &entry["links"]) {
+            let label = entry["moodLabel"].as_str().map(str::to_owned);
+            out[index].journal.push((day, entry["mood"].as_i64(), label, text(&entry, "text")));
+        }
+    }
+    let mut names: std::collections::HashMap<i64, String> = std::collections::HashMap::new();
+    for (year, ids) in out.iter_mut().zip(linked) {
+        year.done.sort();
+        year.notes.sort_by_key(|(day, _, _)| *day);
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for id in ids {
+            let Some(card) = crate::prm::parse_id('k', &id) else { continue };
+            let name = match names.entry(card) {
+                std::collections::hash_map::Entry::Occupied(known) => known.get().clone(),
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    // Only the account's own or shared address books, like every other contact read.
+                    let visible = crate::prm::visible_card(conn, account_id, card)?;
+                    slot.insert(if visible { crate::prm::card_name(conn, card)? } else { String::new() }).clone()
+                }
+            };
+            if name.trim().is_empty() {
+                continue;
+            }
+            match counts.iter_mut().find(|(known, _)| *known == name) {
+                Some((_, count)) => *count += 1,
+                None => counts.push((name, 1)),
+            }
+        }
+        counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        year.people = counts;
+    }
+    Ok(out)
+}
+
+/// The day a review of `years` is kept under: 31 December of a single past year, else today.
+pub fn review_day(years: &[i32], today: NaiveDate) -> NaiveDate {
+    match years {
+        [year] if *year < today.year() => NaiveDate::from_ymd_opt(*year, 12, 31).unwrap_or(today),
+        _ => today,
+    }
+}
+
+/// Accounts due for the December offer at `now`: the setting on, some Space data, local time past
+/// 1 December 18:00, and no offer yet this year. Read without the writer: mostly none is due.
+fn year_offers_due(conn: &Connection, now: i64) -> Result<Vec<(i64, i32)>> {
+    let utc = chrono::DateTime::from_timestamp(now, 0).unwrap_or_default();
+    // Outside December anywhere on earth: nothing to look at.
+    if !(utc.month() == 12 || (utc.month() == 11 && utc.day() == 30) || (utc.month() == 1 && utc.day() == 1)) {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare_cached(
+        "SELECT a.account_id, o.year FROM (
+             SELECT account_id FROM space_notes UNION SELECT account_id FROM space_journal
+             UNION SELECT account_id FROM space_lists) a
+         LEFT JOIN space_year_offers o ON o.account_id = a.account_id",
+    )?;
+    let rows: Vec<(i64, Option<i32>)> =
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    drop(stmt);
+    let mut out = Vec::new();
+    for (account_id, offered) in rows {
+        let local = utc.with_timezone(&timezone(conn, account_id)?).naive_local();
+        let early = local.day() == 1 && chrono::Timelike::hour(&local) < YEAR_OFFER_HOUR;
+        if local.month() != 12 || early || offered == Some(local.year()) {
+            continue;
+        }
+        if crate::prm::suggestions::option(conn, account_id, YEAR_OFFER_KEY)? == Value::Bool(true) {
+            out.push((account_id, local.year()));
+        }
+    }
+    Ok(out)
+}
+
+impl Store {
+    /// What a year review reads of each of `years` ([`YearInput`]).
+    pub async fn space_year_inputs(&self, account_id: i64, years: Vec<i32>) -> Result<Vec<YearInput>> {
+        self.read(move |conn| year_inputs(conn, account_id, &years)).await
+    }
+
+    /// Makes the journal entry of a year review, pending until [`Store::space_review_finish`]: its
+    /// id, which is the job's.
+    pub async fn space_review_start(&self, account_id: i64, years: Vec<i32>) -> Result<i64> {
+        self.space_write(account_id, move |tx, log| {
+            let day = review_day(&years, day_of(now(), timezone(tx, account_id)?));
+            let mut object = blank(Kind::Journal);
+            object.insert("date".into(), json!(day.to_string()));
+            object.insert(
+                "review".into(),
+                json!({ "years": years, "pending": true, "error": null, "counts": [], "themes": [], "people": [],
+                    "highlights": [], "comparison": null }),
+            );
+            let id = write_journal(tx, account_id, None, &object)?;
+            log.record(tx, JOURNAL_TYPE, id, "created")?;
+            Ok(id)
+        })
+        .await
+    }
+
+    /// Ends a pending year review: `text` (when it worked) and what to put into its `review`. An
+    /// entry deleted or ended meanwhile is left alone.
+    pub async fn space_review_finish(
+        &self,
+        account_id: i64,
+        id: i64,
+        text: Option<String>,
+        result: Map<String, Value>,
+    ) -> Result<()> {
+        self.space_write(account_id, move |tx, log| {
+            let mut entry = match one(tx, Kind::Journal, account_id, id) {
+                Ok(entry) if entry.get("review").is_some_and(|r| r["pending"] == true) => entry,
+                Ok(_) | Err(StoreError::NotFound(_)) => return Ok(()),
+                Err(err) => return Err(err),
+            };
+            if let Some(Value::Object(review)) = entry.get_mut("review") {
+                review.extend(result);
+                review.insert("pending".into(), json!(false));
+            }
+            if let Some(text) = text {
+                entry.insert("text".into(), json!(text));
+            }
+            write_journal(tx, account_id, Some(id), &entry)?;
+            log.record(tx, JOURNAL_TYPE, id, "updated")
+        })
+        .await
+    }
+
+    /// The December offers due at `now` (docs/jmap-space.md#year-review), each marked sent: the
+    /// account and the year.
+    pub async fn space_year_offers_due(&self, now: i64) -> Result<Vec<(i64, i32)>> {
+        let due = self.read(move |conn| year_offers_due(conn, now)).await?;
+        if due.is_empty() {
+            return Ok(due);
+        }
+        self.write(move |tx| {
+            let mut out = Vec::new();
+            for (account_id, year) in due {
+                // Only the tick that marks it sends it.
+                let marked = tx.execute(
+                    "INSERT INTO space_year_offers (account_id, year) VALUES (?1, ?2)
+                     ON CONFLICT (account_id) DO UPDATE SET year = excluded.year
+                     WHERE space_year_offers.year IS NOT excluded.year",
+                    params![account_id, year],
+                )?;
+                if marked == 1 {
+                    out.push((account_id, year));
                 }
             }
             Ok(out)

@@ -13,7 +13,7 @@ mod channels;
 mod entries;
 mod photos;
 pub mod presets;
-mod suggestions;
+pub(crate) mod suggestions;
 
 pub use ai::ChatLine;
 pub(crate) use calendar::{

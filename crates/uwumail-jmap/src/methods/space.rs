@@ -247,6 +247,47 @@ async fn take_photos(ctx: &Ctx<'_>, kind: Kind, object: &mut serde_json::Map<Str
     Ok(())
 }
 
+/// `language` of a call: a tag, the person's language by default.
+async fn language(ctx: &Ctx<'_>, args: &Value) -> MethodResult<String> {
+    Ok(match args.get("language") {
+        None | Some(Value::Null) => ctx.jmap.store.language_of(ctx.account.id).await.map_err(method_error)?.to_owned(),
+        Some(Value::String(language)) if language.len() <= 35 => language.clone(),
+        Some(_) => return Err(MethodError::invalid_arguments("language is a language tag")),
+    })
+}
+
+/// Space/review: starts an AI review of one to five years; it ends up as a journal entry, whose
+/// id is the job's (docs/jmap-space.md#year-review).
+pub async fn review(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    use chrono::Datelike;
+    let tz = ctx.jmap.store.space_timezone(ctx.account.id).await.map_err(method_error)?;
+    let this_year = chrono::Utc::now().with_timezone(&tz).year();
+    let years: Vec<i32> = args
+        .get("years")
+        .and_then(Value::as_array)
+        .filter(|years| (1..=space::MAX_REVIEW_YEARS).contains(&years.len()))
+        .and_then(|years| {
+            years
+                .iter()
+                .map(|year| year.as_i64().filter(|y| (1970..=i64::from(this_year)).contains(y)).map(|y| y as i32))
+                .collect()
+        })
+        .ok_or_else(|| {
+            MethodError::invalid_arguments(format!(
+                "years lists 1 to {} years from 1970 to {this_year}",
+                space::MAX_REVIEW_YEARS
+            ))
+        })?;
+    let language = language(ctx, args).await?;
+    let assist = ctx
+        .jmap
+        .assist
+        .as_ref()
+        .ok_or_else(|| MethodError::new("assistUnavailable", "the AI assistant is not set up here"))?;
+    let id = assist.space_review(&ctx.account, years, language).await.map_err(super::assist::method_error)?;
+    Ok(json!({ "accountId": ctx.account_id(), "jobId": format!("sj{id}") }))
+}
+
 /// Space/prompt: the writing prompt of a day, from the built-in list or, with `ai`, the AI.
 pub async fn prompt(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     let store = &ctx.jmap.store;
@@ -258,11 +299,7 @@ pub async fn prompt(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
             .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
             .ok_or_else(|| MethodError::invalid_arguments("date is YYYY-MM-DD"))?,
     };
-    let language = match args.get("language") {
-        None | Some(Value::Null) => store.language_of(ctx.account.id).await.map_err(method_error)?,
-        Some(Value::String(language)) if language.len() <= 35 => language.as_str(),
-        Some(_) => return Err(MethodError::invalid_arguments("language is a language tag")),
-    };
+    let language = &language(ctx, args).await?;
     let setting = store.prm_option(ctx.account.id, "space.journal.prompts").await.map_err(method_error)?;
     let (prompt, source) = match setting.as_str() {
         Some("off") => (Value::Null, Value::Null),

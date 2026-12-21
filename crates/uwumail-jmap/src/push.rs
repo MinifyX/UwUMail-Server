@@ -189,6 +189,7 @@ pub(crate) fn all_types() -> Vec<String> {
                 "CalendarAlert",
                 "SpaceReminder",
                 "SpaceReview",
+                "SpaceYearReview",
                 "VerificationCode",
                 "McpApprovalRequest",
                 "NewsNotification",
@@ -236,7 +237,7 @@ impl Watcher {
 
     /// Whether a type that changed is pushed: asked for, and allowed to the login.
     fn wants(&self, kind: &str) -> bool {
-        let dav = ["CalendarAlert", "SpaceReminder", "SpaceReview"].contains(&kind)
+        let dav = ["CalendarAlert", "SpaceReminder", "SpaceReview", "SpaceYearReview"].contains(&kind)
             || crate::methods::DAV_TYPES.contains(&kind);
         (!self.masked_only || kind == "MaskedEmail")
             && (self.may_use_dav || !dav)
@@ -247,7 +248,8 @@ impl Watcher {
     /// calendar alert of this account. Safe to cancel: nothing is lost when it is. `None` when
     /// the server shuts down.
     pub async fn wait(&mut self) -> Option<Pushed> {
-        let wants_alerts = self.wants("CalendarAlert") || self.wants("SpaceReminder") || self.wants("SpaceReview");
+        let wants_alerts =
+            ["CalendarAlert", "SpaceReminder", "SpaceReview", "SpaceYearReview"].iter().any(|kind| self.wants(kind));
         loop {
             tokio::select! {
                 change = next_change(&self.store, self.account_id, &mut self.changes, &mut self.pending, &mut self.owners, self.last_modseq) => {
@@ -439,6 +441,7 @@ async fn next_event(mut listener: Listener) -> Option<(Result<Event, Infallible>
                 let data = crate::calendar_alerts::alert_json(&alert);
                 let name = match alert.push_type() {
                     "SpaceReview" => "spaceReview",
+                    "SpaceYearReview" => "spaceYearReview",
                     "SpaceReminder" => "spaceReminder",
                     _ => "calendarAlert",
                 };
