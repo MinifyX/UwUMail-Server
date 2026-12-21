@@ -46,6 +46,8 @@ pub const BUCKETS: [&str; 5] = ["inbox", "today", "soon", "planned", "someday"];
 const BUCKET_PROPERTY: &str = "X-UWUMAIL-SPACE-BUCKET";
 /// Apple Reminders' own order; Thunderbird keeps it untouched.
 const ORDER_PROPERTY: &str = "X-APPLE-SORT-ORDER";
+/// The note an AI result came from, on tasks and events (`sn12`).
+pub const SOURCE_PROPERTY: &str = "X-UWUMAIL-SPACE-SOURCE";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -68,7 +70,7 @@ impl Kind {
         match self {
             Kind::Note => &["state", "text", "tags", "pinned"],
             Kind::Journal => &["date", "text", "private"],
-            Kind::Task => &["title", "notes", "bucket", "due", "done", "order", "parentId"],
+            Kind::Task => &["title", "notes", "bucket", "due", "alert", "done", "order", "parentId"],
         }
     }
 
@@ -283,6 +285,8 @@ fn note_row(key: Option<&LessSafeKey>, account_id: i64, row: &rusqlite::Row<'_>)
         "state": row.get::<_, String>(1)?,
         "text": content["text"],
         "tags": content["tags"],
+        // What the AI made of the note; `null` like the text when not unsealed.
+        "results": if content.is_null() { Value::Null } else { content.get("results").cloned().unwrap_or(json!([])) },
         "pinned": row.get::<_, bool>(2)?,
         "sourceNoteId": row.get::<_, Option<i64>>(3)?.map(|id| format!("sn{id}")),
         "createdAt": utc_date(row.get(5)?),
@@ -330,11 +334,13 @@ fn one(conn: &Connection, kind: Kind, account_id: i64, id: i64) -> Result<Map<St
 /// Writes a note's sealed part and plain columns; `None` inserts.
 fn write_note(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object: &Map<String, Value>) -> Result<i64> {
     let state = match object.get("state").and_then(Value::as_str) {
-        Some(state @ ("inbox" | "note")) => state.to_owned(),
+        // `processed` is set by the server only; create and update refuse it from clients.
+        Some(state @ ("inbox" | "note" | "processed")) => state.to_owned(),
         None if object.get("state").is_none_or(Value::is_null) => "note".to_owned(),
         _ => return Err(bad("state", "inbox or note")),
     };
-    let content = json!({ "text": text(object, "text", MAX_TEXT_CHARS)?, "tags": tags(object)? });
+    let results = object.get("results").filter(|r| r.is_array()).cloned().unwrap_or(json!([]));
+    let content = json!({ "text": text(object, "text", MAX_TEXT_CHARS)?, "tags": tags(object)?, "results": results });
     let sealed = seal_with(&sealer(tx)?, &content.to_string(), &aad("space_notes", account_id))?;
     check_bytes(tx, account_id, "space_notes", id, sealed.len())?;
     let pinned = flag(object, "pinned")?;
@@ -581,9 +587,11 @@ fn task_object(
         "notes": text("DESCRIPTION"),
         "bucket": bucket,
         "due": due.map(|(due, _)| due),
+        "alert": alarms(todo, tz).into_iter().map(|(_, at)| at).min().map(|at| local_text(at, tz)),
         "done": todo.value("STATUS").is_some_and(|s| s.eq_ignore_ascii_case("COMPLETED")),
         "order": todo.value(ORDER_PROPERTY).and_then(|o| o.trim().parse::<i64>().ok()),
         "parentId": parent.map(|id| format!("st{id}")),
+        "sourceNoteId": todo.value(SOURCE_PROPERTY).filter(|s| parse_prefixed("sn", s).is_some()),
         "updatedAt": utc_date(row.modified_at),
     })))
 }
@@ -597,6 +605,96 @@ fn tasks(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<
         out.extend(task_object(conn, list, &row, tz, today)?);
     }
     Ok(out)
+}
+
+/// A local `YYYY-MM-DDTHH:MM:SS` in `tz` as a Unix time; the earlier of a doubled hour.
+fn local_time(text: &str, tz: Tz) -> Option<i64> {
+    let local = NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").ok()?;
+    // A time skipped by the clock change (02:30 on the spring day) is read an hour later.
+    let at = tz.from_local_datetime(&local).earliest().or_else(|| {
+        tz.from_local_datetime(&(local + chrono::Duration::hours(1))).earliest()
+    })?;
+    Some(at.timestamp())
+}
+
+fn local_text(at: i64, tz: Tz) -> String {
+    chrono::DateTime::from_timestamp(at, 0).unwrap_or_default().with_timezone(&tz).format("%Y-%m-%dT%H:%M:%S").to_string()
+}
+
+/// A DATE-TIME value as a Unix time: UTC, with an IANA `TZID`, or else floating in `tz`.
+fn instant(property: &Property, tz: Tz) -> Option<i64> {
+    let value = property.value.trim();
+    if let Some(utc) = value.strip_suffix('Z') {
+        return Some(NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S").ok()?.and_utc().timestamp());
+    }
+    let zone = property.param("TZID").and_then(|id| id.parse::<Tz>().ok()).unwrap_or(tz);
+    match NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S") {
+        Ok(local) => Some(zone.from_local_datetime(&local).earliest()?.timestamp()),
+        // A date: midnight there.
+        Err(_) => {
+            let date = NaiveDate::parse_from_str(value, "%Y%m%d").ok()?;
+            Some(zone.from_local_datetime(&date.and_time(chrono::NaiveTime::MIN)).earliest()?.timestamp())
+        }
+    }
+}
+
+/// When the VALARMs of a task go off (RFC 5545, 3.8.6.3), by alarm id: an absolute TRIGGER, or a
+/// duration from DTSTART (`RELATED=START`, the default) or DUE (`RELATED=END`); a task without the
+/// one named counts from the other. Alarms acknowledged at or after their time are left out.
+fn alarms(todo: &Component, tz: Tz) -> Vec<(String, i64)> {
+    let start = todo.property("DTSTART").and_then(|p| instant(p, tz));
+    let due = todo.property("DUE").and_then(|p| instant(p, tz));
+    let mut out = Vec::new();
+    for (index, alarm) in todo.components.iter().filter(|c| c.name == "VALARM").enumerate() {
+        let Some(trigger) = alarm.property("TRIGGER") else { continue };
+        let at = if trigger.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME")) {
+            instant(trigger, tz)
+        } else {
+            let base = if trigger.param("RELATED").is_some_and(|r| r.eq_ignore_ascii_case("END")) {
+                due.or(start)
+            } else {
+                start.or(due)
+            };
+            base.zip(duration_secs(&trigger.value)).map(|(base, offset)| base + offset)
+        };
+        let Some(at) = at else { continue };
+        if alarm.property("ACKNOWLEDGED").and_then(|p| instant(p, tz)).is_some_and(|ack| ack >= at) {
+            continue;
+        }
+        let id = alarm.value("UID").or_else(|| alarm.value("X-WR-ALARMUID")).map_or_else(|| index.to_string(), str::to_owned);
+        out.push((id, at));
+    }
+    out
+}
+
+/// A signed iCalendar duration (`-PT15M`, `P1D`, `PT0S`) in seconds (RFC 5545, 3.3.6).
+fn duration_secs(value: &str) -> Option<i64> {
+    let value = value.trim();
+    let (sign, value) = match value.strip_prefix('-') {
+        Some(rest) => (-1, rest),
+        None => (1, value.trim_start_matches('+')),
+    };
+    let (mut total, mut number, mut in_time) = (0i64, String::new(), false);
+    for c in value.strip_prefix('P')?.chars() {
+        match c {
+            'T' => in_time = true,
+            '0'..='9' => number.push(c),
+            _ => {
+                let n: i64 = number.parse().ok()?;
+                number.clear();
+                let unit = match (c, in_time) {
+                    ('W', false) => 7 * 86_400,
+                    ('D', false) => 86_400,
+                    ('H', true) => 3600,
+                    ('M', true) => 60,
+                    ('S', true) => 1,
+                    _ => return None,
+                };
+                total = total.checked_add(n.checked_mul(unit)?)?;
+            }
+        }
+    }
+    number.is_empty().then_some(sign * total)
 }
 
 fn utc_stamp(at: i64) -> String {
@@ -681,11 +779,8 @@ fn write_task(
                 todo.set(property);
             }
             Some(Value::String(due)) => {
-                let local = NaiveDateTime::parse_from_str(due, "%Y-%m-%dT%H:%M:%S")
-                    .ok()
-                    .and_then(|local| tz.from_local_datetime(&local).earliest())
-                    .ok_or_else(|| bad("due", "YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS"))?;
-                todo.set(Property::new("DUE", utc_stamp(local.timestamp())));
+                let at = local_time(due, tz).ok_or_else(|| bad("due", "YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS"))?;
+                todo.set(Property::new("DUE", utc_stamp(at)));
             }
             Some(_) => return Err(bad("due", "YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS")),
         }
@@ -711,6 +806,30 @@ fn write_task(
             todo.remove("COMPLETED");
             todo.remove("PERCENT-COMPLETE");
         }
+    }
+    if changed("alert") {
+        // One alarm at an absolute time, as Apple Reminders writes it; other alarms go with it.
+        todo.components.retain(|c| c.name != "VALARM");
+        match merged.get("alert") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(at)) => {
+                let at = local_time(at, tz).ok_or_else(|| bad("alert", "YYYY-MM-DDTHH:MM:SS"))?;
+                let mut alarm = Component::new("VALARM");
+                alarm.set(Property::new("UID", hex::encode(random_bytes::<16>())));
+                alarm.set(Property::new("ACTION", "DISPLAY"));
+                alarm.set(Property::new("DESCRIPTION", "Reminder"));
+                let mut trigger = Property::new("TRIGGER", utc_stamp(at));
+                trigger.set_param("VALUE", "DATE-TIME");
+                alarm.set(trigger);
+                todo.components.push(alarm);
+            }
+            Some(_) => return Err(bad("alert", "YYYY-MM-DDTHH:MM:SS or null")),
+        }
+    }
+    if existing.is_none()
+        && let Some(source) = merged.get("sourceNoteId").and_then(Value::as_str)
+    {
+        todo.set(Property::new(SOURCE_PROPERTY, source));
     }
     if changed("order") {
         match merged.get("order") {
@@ -767,10 +886,13 @@ fn check_bucket(asked: Option<&Value>, stored: &Map<String, Value>) -> Result<()
 /// What an empty object of a kind holds, so a create is a patch on it.
 fn blank(kind: Kind) -> Map<String, Value> {
     let blank = match kind {
-        Kind::Note => json!({ "state": "note", "text": "", "tags": [], "pinned": false }),
+        Kind::Note => {
+            json!({ "state": "note", "text": "", "tags": [], "results": [], "pinned": false, "sourceNoteId": null })
+        }
         Kind::Journal => json!({ "date": null, "text": "", "private": false }),
         Kind::Task => {
-            json!({ "title": "", "notes": "", "bucket": "inbox", "due": null, "done": false, "order": null, "parentId": null })
+            json!({ "title": "", "notes": "", "bucket": "inbox", "due": null, "alert": null, "done": false, "order": null,
+                "parentId": null, "sourceNoteId": null })
         }
     };
     blank.as_object().cloned().unwrap_or_default()
@@ -791,6 +913,9 @@ fn create(
     kind: Kind,
     input: &Map<String, Value>,
 ) -> Result<Value> {
+    if input.get("state").and_then(Value::as_str) == Some("processed") {
+        return Err(bad("state", "inbox or note"));
+    }
     let blank = blank(kind);
     let merged = merge(kind, &blank, input)?;
     let id = match kind {
@@ -821,6 +946,9 @@ fn update(
 ) -> Result<Value> {
     let old = one(tx, kind, account_id, id)?;
     let merged = merge(kind, &old, patch)?;
+    if merged.get("state") != old.get("state") && merged.get("state").and_then(Value::as_str) == Some("processed") {
+        return Err(bad("state", "inbox or note"));
+    }
     if merged == old {
         return Ok(Value::Object(old));
     }
@@ -945,6 +1073,345 @@ impl Store {
             .await?;
         self.notify_log(account_id, logged);
         Ok(value)
+    }
+}
+
+// --- AI results --------------------------------------------------------------------------------
+
+/// One thing the AI made of an inbox note, already checked by the assistant
+/// (docs/jmap-space.md#ai-sorting).
+#[derive(Debug, Clone, PartialEq)]
+pub enum SpaceResult {
+    /// A SpaceTask create (title, notes, bucket, due, alert), with the person it is about.
+    Task { object: Map<String, Value>, person: Option<String> },
+    /// A SpaceNote create (text, tags).
+    Note(Map<String, Value>),
+    /// Text for the end of that day's journal entry.
+    Journal { date: String, text: String },
+    /// An event in the own default calendar: `start` a date (all day) or a local date and time.
+    Event { title: String, notes: String, start: String, end: Option<String> },
+    /// An event with other people: only proposed, never stored or sent.
+    Suggestion(Value),
+}
+
+fn source_note(note_id: i64) -> String {
+    format!("sn{note_id}")
+}
+
+/// The journal entry of a day, with its text: `(id, text, private)`.
+fn journal_day(conn: &Connection, account_id: i64, day: &str) -> Result<Option<(i64, String, bool)>> {
+    let id: Option<i64> = conn
+        .query_row("SELECT id FROM space_journal WHERE account_id = ?1 AND day = ?2", params![account_id, day], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    let Some(id) = id else { return Ok(None) };
+    let entry = one(conn, Kind::Journal, account_id, id)?;
+    Ok(Some((id, entry["text"].as_str().unwrap_or_default().to_owned(), entry["private"] == true)))
+}
+
+fn write_day(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, day: &str, text: &str, private: bool) -> Result<i64> {
+    let object = json!({ "date": day, "text": text, "private": private });
+    write_journal(tx, account_id, id, object.as_object().unwrap_or(&Map::new()))
+}
+
+/// Writes an event into the account's own default calendar; `None` when there is none to write to.
+fn write_event(
+    tx: &Transaction<'_>,
+    log: &mut ChangeLog,
+    account_id: i64,
+    (title, notes, start, end): (&str, &str, &str, Option<&str>),
+    source: &str,
+) -> Result<Option<i64>> {
+    let calendar: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM dav_collections WHERE account_id = ?1 AND kind = 'calendar' AND is_default",
+            [account_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(calendar) = calendar else { return Ok(None) };
+    let calendar = own_collection(tx, account_id, calendar)?;
+    if calendar.filled() {
+        return Ok(None);
+    }
+    let tz = timezone(tx, account_id)?;
+    let mut vevent = Component::new("VEVENT");
+    let token = hex::encode(random_bytes::<16>());
+    let uid = format!("{token}@uwumail");
+    vevent.set(Property::new("UID", uid.clone()));
+    vevent.set(Property::new("DTSTAMP", utc_stamp(now())));
+    if let Some(date) = parse_date(start) {
+        let mut begin = Property::new("DTSTART", date.format("%Y%m%d").to_string());
+        begin.set_param("VALUE", "DATE");
+        let mut until = Property::new("DTEND", (date + chrono::Duration::days(1)).format("%Y%m%d").to_string());
+        until.set_param("VALUE", "DATE");
+        vevent.set(begin);
+        vevent.set(until);
+    } else {
+        let begin = local_time(start, tz).ok_or_else(|| bad("start", "YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS"))?;
+        let until = end.and_then(|end| local_time(end, tz)).filter(|until| *until > begin).unwrap_or(begin + 3600);
+        vevent.set(Property::new("DTSTART", utc_stamp(begin)));
+        vevent.set(Property::new("DTEND", utc_stamp(until)));
+    }
+    vevent.set(Property::new("SUMMARY", escape(title)));
+    if !notes.is_empty() {
+        vevent.set(Property::new("DESCRIPTION", escape(notes)));
+    }
+    vevent.set(Property::new(SOURCE_PROPERTY, source));
+    let mut body = Component::new("VCALENDAR");
+    body.set(Property::new("VERSION", "2.0"));
+    body.set(Property::new("PRODID", "-//UwUMail//Space//EN"));
+    body.components.push(vevent);
+    let content = body.to_ics();
+    let checked = crate::ical::check_calendar(&content, &calendar.components)
+        .map_err(|refused| forbidden(format!("the event cannot be stored: {refused:?}")))?;
+    let write = DavWrite {
+        name: format!("{token}.ics"),
+        content,
+        uid,
+        component: checked.component,
+        starts_at: checked.starts_at,
+        ends_at: checked.ends_at,
+    };
+    Ok(put_entry(tx, log, &calendar, &write, &DavPrecondition::default())?.1)
+}
+
+/// One result written; its entry in the note's `results`.
+fn apply_one(
+    tx: &Transaction<'_>,
+    log: &mut ChangeLog,
+    account_id: i64,
+    note_id: i64,
+    result: SpaceResult,
+) -> Result<Option<Value>> {
+    let source = source_note(note_id);
+    Ok(match result {
+        SpaceResult::Task { object, person } => {
+            let mut merged = merge(Kind::Task, &blank(Kind::Task), &object)?;
+            merged.insert("sourceNoteId".into(), json!(source));
+            let list = ensure_list(tx, log, account_id)?;
+            let id = write_task(tx, log, account_id, &list, None, &Map::new(), &merged)?;
+            Some(json!({ "type": TASK_TYPE, "id": format!("st{id}"), "person": person }))
+        }
+        SpaceResult::Note(object) => {
+            let merged = merge(Kind::Note, &blank(Kind::Note), &object)?;
+            let id = write_note(tx, account_id, None, &merged)?;
+            tx.execute("UPDATE space_notes SET source_id = ?1 WHERE id = ?2", params![note_id, id])?;
+            log.record(tx, NOTE_TYPE, id, "created")?;
+            Some(json!({ "type": NOTE_TYPE, "id": format!("sn{id}") }))
+        }
+        SpaceResult::Journal { date, text } => {
+            let (id, created) = match journal_day(tx, account_id, &date)? {
+                Some((id, old, private)) => {
+                    let joined = if old.trim().is_empty() { text.clone() } else { format!("{old}\n\n{text}") };
+                    write_day(tx, account_id, Some(id), &date, &joined, private)?;
+                    log.record(tx, JOURNAL_TYPE, id, "updated")?;
+                    (id, false)
+                }
+                None => {
+                    let id = write_day(tx, account_id, None, &date, &text, false)?;
+                    log.record(tx, JOURNAL_TYPE, id, "created")?;
+                    (id, true)
+                }
+            };
+            Some(json!({ "type": JOURNAL_TYPE, "id": format!("sj{id}"), "text": text, "created": created }))
+        }
+        SpaceResult::Event { title, notes, start, end } => {
+            match write_event(tx, log, account_id, (&title, &notes, &start, end.as_deref()), &source)? {
+                Some(id) => Some(json!({ "type": "CalendarEvent", "id": format!("v{id}") })),
+                // No calendar of its own to write to: offered like an event with others.
+                None => Some(json!({ "type": "EventSuggestion", "title": title, "start": start, "end": end, "people": [] })),
+            }
+        }
+        SpaceResult::Suggestion(mut suggestion) => {
+            suggestion["type"] = json!("EventSuggestion");
+            Some(suggestion)
+        }
+    })
+}
+
+/// Writes what the AI made of an inbox note and marks the note `processed` with its results.
+/// `None` when the note is gone or no longer in the inbox (someone sorted it meanwhile).
+fn apply(
+    tx: &Transaction<'_>,
+    log: &mut ChangeLog,
+    account_id: i64,
+    note_id: i64,
+    results: Vec<SpaceResult>,
+) -> Result<Option<Value>> {
+    let mut note = match one(tx, Kind::Note, account_id, note_id) {
+        Ok(note) if note.get("state").and_then(Value::as_str) == Some("inbox") => note,
+        Ok(_) | Err(StoreError::NotFound(_)) => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let mut made = Vec::new();
+    for result in results {
+        match apply_one(tx, log, account_id, note_id, result) {
+            Ok(entry) => made.extend(entry),
+            // One result that does not fit (a quota, a bad date) leaves out only itself.
+            Err(err @ StoreError::Rule { .. }) => tracing::info!(%err, "a Space result was left out"),
+            Err(err) => return Err(err),
+        }
+    }
+    note.insert("state".into(), json!("processed"));
+    note.insert("results".into(), Value::Array(made));
+    write_note(tx, account_id, Some(note_id), &note)?;
+    log.record(tx, NOTE_TYPE, note_id, "updated")?;
+    Ok(Some(Value::Object(one(tx, Kind::Note, account_id, note_id)?)))
+}
+
+/// Takes back everything made from a processed note and puts it back into the inbox. What was
+/// deleted or changed by hand since is left as it is.
+fn undo(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, note_id: i64) -> Result<Value> {
+    let mut note = one(tx, Kind::Note, account_id, note_id)?;
+    if note.get("state").and_then(Value::as_str) != Some("processed") {
+        return Err(unsupported("invalidArguments", "only a processed note can be undone"));
+    }
+    let source = source_note(note_id);
+    let results = note.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
+    for result in results {
+        let id = result["id"].as_str().unwrap_or_default();
+        let gone = |err: StoreError| match err {
+            StoreError::NotFound(_) => Ok(()),
+            other => Err(other),
+        };
+        match result["type"].as_str() {
+            Some(TASK_TYPE) => {
+                let Some(id) = parse_prefixed("st", id) else { continue };
+                destroy(tx, log, account_id, Kind::Task, id).or_else(gone)?;
+            }
+            Some(NOTE_TYPE) => {
+                let Some(id) = parse_prefixed("sn", id) else { continue };
+                // Only a note that still came from this one.
+                let ours: bool = tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM space_notes WHERE id = ?1 AND account_id = ?2 AND source_id = ?3)",
+                    params![id, account_id, note_id],
+                    |row| row.get(0),
+                )?;
+                if ours {
+                    destroy(tx, log, account_id, Kind::Note, id)?;
+                }
+            }
+            Some(JOURNAL_TYPE) => {
+                let added = result["text"].as_str().unwrap_or_default();
+                let Some(id) = parse_prefixed("sj", id) else { continue };
+                let Ok(entry) = one(tx, Kind::Journal, account_id, id) else { continue };
+                let (day, text) = (entry["date"].as_str().unwrap_or_default(), entry["text"].as_str().unwrap_or_default());
+                let joined = format!("\n\n{added}");
+                let rest = if let Some(at) = text.rfind(&joined) {
+                    format!("{}{}", &text[..at], &text[at + joined.len()..])
+                } else if let Some(at) = text.rfind(added).filter(|_| !added.is_empty()) {
+                    format!("{}{}", &text[..at], &text[at + added.len()..])
+                } else {
+                    continue;
+                };
+                if rest.trim().is_empty() && result["created"] == true {
+                    destroy(tx, log, account_id, Kind::Journal, id)?;
+                } else {
+                    write_day(tx, account_id, Some(id), day, &rest, entry["private"] == true)?;
+                    log.record(tx, JOURNAL_TYPE, id, "updated")?;
+                }
+            }
+            Some("CalendarEvent") => {
+                let Some(id) = id.strip_prefix('v').and_then(|id| id.parse::<i64>().ok()) else { continue };
+                let found: Option<(i64, String, String)> = tx
+                    .query_row(
+                        "SELECT r.collection_id, r.name, r.content FROM dav_resources r
+                         JOIN dav_collections c ON c.id = r.collection_id WHERE r.id = ?1 AND c.account_id = ?2",
+                        params![id, account_id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )
+                    .optional()?;
+                let Some((collection, name, content)) = found else { continue };
+                let marked = Component::parse(&content).is_some_and(|calendar| {
+                    calendar.components.iter().any(|c| c.value(SOURCE_PROPERTY) == Some(source.as_str()))
+                });
+                if marked {
+                    delete_entry(tx, log, &own_collection(tx, account_id, collection)?, &name, None)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    note.insert("state".into(), json!("inbox"));
+    note.insert("results".into(), json!([]));
+    write_note(tx, account_id, Some(note_id), &note)?;
+    log.record(tx, NOTE_TYPE, note_id, "updated")?;
+    Ok(Value::Object(one(tx, Kind::Note, account_id, note_id)?))
+}
+
+/// A task of the account's Space list that is not done, parsed.
+fn open_task(conn: &Connection, account_id: i64, resource_id: i64) -> Result<Option<(Component, Tz)>> {
+    let Some(list) = list_id(conn, account_id)? else { return Ok(None) };
+    let Some(row) = task_rows(conn, list, Some(&[resource_id]))?.pop() else { return Ok(None) };
+    let Some(mut calendar) = Component::parse(&row.content) else { return Ok(None) };
+    let Some(todo) = vtodo(&mut calendar).cloned() else { return Ok(None) };
+    if todo.value("STATUS").is_some_and(|s| s.eq_ignore_ascii_case("COMPLETED") || s.eq_ignore_ascii_case("CANCELLED")) {
+        return Ok(None);
+    }
+    Ok(Some((todo, timezone(conn, account_id)?)))
+}
+
+/// When a task's reminders go off after `now`: its VALARMs, or its due time when it has none and
+/// is due at a time (not a whole day).
+fn task_alerts(todo: &Component, tz: Tz, now: i64) -> Vec<crate::PlannedAlert> {
+    let mut times = alarms(todo, tz);
+    if todo.components.iter().all(|c| c.name != "VALARM")
+        && let Some(due) = todo.property("DUE").filter(|due| due.value.trim().len() > 8)
+        && let Some(at) = instant(due, tz)
+    {
+        times.push(("due".into(), at));
+    }
+    // shortcut: a repeating task rings for its first time only; later ones need RRULE expansion.
+    times
+        .into_iter()
+        .filter(|(_, at)| *at > now)
+        .map(|(alert_id, fire_at)| crate::PlannedAlert { alert_id, recurrence_id: None, fire_at, action: "display".into() })
+        .collect()
+}
+
+impl Store {
+    /// Writes the AI's results for an inbox note; `None` when it is no longer in the inbox.
+    pub async fn space_apply(&self, account_id: i64, note_id: i64, results: Vec<SpaceResult>) -> Result<Option<Value>> {
+        self.space_write(account_id, move |tx, log| apply(tx, log, account_id, note_id, results)).await
+    }
+
+    /// `SpaceNote/undo`: takes the results of a processed note back.
+    pub async fn space_undo(&self, account_id: i64, note_id: i64) -> Result<Value> {
+        self.space_write(account_id, move |tx, log| undo(tx, log, account_id, note_id)).await
+    }
+
+    /// The reminders of a Space task after `now`; `None` when the entry is no task of the
+    /// account's Space list, empty when it is done.
+    pub async fn space_task_alerts(
+        &self,
+        account_id: i64,
+        resource_id: i64,
+        now: i64,
+    ) -> Result<Option<Vec<crate::PlannedAlert>>> {
+        self.read(move |conn| {
+            let Some(list) = list_id(conn, account_id)? else { return Ok(None) };
+            if task_rows(conn, list, Some(&[resource_id]))?.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(match open_task(conn, account_id, resource_id)? {
+                Some((todo, tz)) => task_alerts(&todo, tz, now),
+                None => Vec::new(),
+            }))
+        })
+        .await
+    }
+
+    /// The UID and title of an open Space task, for its reminder.
+    pub async fn space_task_reminder(&self, account_id: i64, resource_id: i64) -> Result<Option<(String, String)>> {
+        self.read(move |conn| {
+            Ok(open_task(conn, account_id, resource_id)?.map(|(todo, _)| {
+                let uid = todo.value("UID").unwrap_or_default().to_owned();
+                (uid, todo.value("SUMMARY").map(unescape).unwrap_or_default())
+            }))
+        })
+        .await
     }
 }
 

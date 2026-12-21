@@ -398,6 +398,10 @@ impl ChangeLog {
             };
             if let Some(change) = change {
                 self.record_for(conn, collection.account_id, crate::space::TASK_TYPE, resource_id, change)?;
+                // Its alarms ring as Space reminders (docs/jmap-space.md#reminders).
+                if change != "destroyed" {
+                    crate::calendar_alerts::mark(conn, &[collection.account_id], resource_id)?;
+                }
             }
         }
         // Only events are CalendarEvents; tasks and journal entries stay CalDAV's.
