@@ -444,11 +444,39 @@ impl crate::Jmap {
                             alert_id: String::new(),
                             task_title: None,
                             review: Some(review),
+                            year_offer: None,
                         });
                     }
                 }
             }
             Err(err) => tracing::warn!(%err, "reading due Space reviews failed"),
+        }
+        // … and the December offer of a year review (docs/jmap-space.md#year-review): no AI call,
+        // and only where the person could then ask for one.
+        if let Some(assist) = &self.inner.assist {
+            match store.space_year_offers_due(now).await {
+                Ok(offers) => {
+                    for (account_id, year) in offers {
+                        let Ok(Some(account)) = store.account_by_id(account_id).await else { continue };
+                        if account.protocols.caldav
+                            && account.deleted_at.is_none()
+                            && assist.space_available(&account).await.is_ok()
+                        {
+                            store.announce_calendar_alert(uwumail_store::CalendarAlertFired {
+                                account_id,
+                                event_id: 0,
+                                uid: String::new(),
+                                recurrence_id: None,
+                                alert_id: String::new(),
+                                task_title: None,
+                                review: None,
+                                year_offer: Some(year),
+                            });
+                        }
+                    }
+                }
+                Err(err) => tracing::warn!(%err, "reading due Space year review offers failed"),
+            }
         }
         match store.calendar_alerts_to_plan(BATCH).await {
             Ok(pairs) => {
@@ -517,6 +545,7 @@ impl crate::Jmap {
                     // Short and plain enough for a notification and a 4 KB push.
                     task_title: Some(title.chars().filter(|c| !c.is_control()).take(120).collect()),
                     review: None,
+                    year_offer: None,
                 });
             }
             return;
@@ -566,12 +595,17 @@ impl crate::Jmap {
             alert_id: due.alert.alert_id.clone(),
             task_title: None,
             review: None,
+            year_offer: None,
         });
     }
 }
 
-/// The CalendarAlert object a push carries, the SpaceReminder of a task or a SpaceReview.
+/// The CalendarAlert object a push carries, the SpaceReminder of a task, a SpaceReview or a
+/// SpaceYearReview.
 pub fn alert_json(alert: &uwumail_store::CalendarAlertFired) -> Value {
+    if let Some(year) = alert.year_offer {
+        return json!({ "@type": "SpaceYearReview", "accountId": crate::ids::account(alert.account_id), "year": year });
+    }
     if let Some(review) = &alert.review {
         return json!({
             "@type": "SpaceReview",

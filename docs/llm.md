@@ -21,6 +21,7 @@ for admins and for people setting it up for themselves.
 | Auto-labels | New mail in the inbox | on delivery, only for people who switched it on |
 | Label again | Reader: the model judges every label for one mail and proposes new ones when none fits (`AssistLabel/suggest`) | a click |
 | Space sorting | Quick notes captured in Space become tasks, reminders, events, notes or journal text ([jmap-space.md](jmap-space.md#ai-sorting)); counted as `space` | on capture, unless the person switched `space.ai` off; or a click |
+| Space year review | A review of one to five years from done tasks, notes and journal entries that are not private (text, mood), linked contacts' names and counts per month ([jmap-space.md](jmap-space.md#year-review)); counted as `space` | only when the person asks (`Space/review`); the December push asks no one |
 | Space writing prompt | A journal prompt for the day from the date and the three latest entries that are not private ([jmap-space.md](jmap-space.md#writing-prompts)); counted as `space` | at most once a day, only with `space.journal.prompts: "ai"` and `space.ai` on |
 | Mail of other accounts | The UwUMail app, for its Exchange, Gmail and IMAP accounts | only when the admin allows it ([below](#mail-of-other-accounts)) |
 

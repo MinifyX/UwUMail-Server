@@ -561,6 +561,7 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "SpaceNote/process" => single(space::process(ctx, &args).await?),
         "SpaceNote/undo" => single(space::undo(ctx, &args).await?),
         "Space/prompt" => single(space::prompt(ctx, &args).await?),
+        "Space/review" => single(space::review(ctx, &args).await?),
         "Space/linksFor" => single(space::links_for(ctx, &args).await?),
         "SpaceTask/moveToTomorrow" => single(space::move_to_tomorrow(ctx, &args).await?),
         _ if capability_of_space(name).is_some() => {

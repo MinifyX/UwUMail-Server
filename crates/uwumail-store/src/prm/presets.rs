@@ -33,14 +33,16 @@ const CONTACTS: &[Row] = &[
     ("prm.cheatSheet", Choice::Bool, ["false", "true", "true"]),
 ];
 
-/// Space (docs/jmap-space.md): the AI sorts captured notes; the journal's extras. The evening
-/// review is off in `balanced`: the review worker only looks at accounts that stored `true`.
+/// Space (docs/jmap-space.md): the AI sorts captured notes; the journal's extras; the December
+/// offer of a year review. The evening review is off in `balanced`: the review worker only looks
+/// at accounts that stored `true`.
 const SPACE: &[Row] = &[
     ("space.ai", Choice::Bool, ["false", "true", "true"]),
     ("space.journal.mood", Choice::Bool, ["false", "true", "true"]),
     ("space.journal.photos", Choice::Bool, ["false", "true", "true"]),
     ("space.journal.prompts", Choice::Prompt, ["off", "list", "ai"]),
     ("space.journal.review", Choice::Bool, ["false", "false", "true"]),
+    ("space.review.december", Choice::Bool, ["false", "true", "true"]),
 ];
 
 const AREAS: &[(&str, &[Row])] = &[("contacts", CONTACTS), ("space", SPACE)];

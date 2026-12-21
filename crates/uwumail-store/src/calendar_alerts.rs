@@ -24,11 +24,17 @@ pub struct CalendarAlertFired {
     pub task_title: Option<String>,
     /// The evening review of Space (`SpaceReview`); the other fields are empty then.
     pub review: Option<crate::space::SpaceReview>,
+    /// The year whose review Space offers in December (`SpaceYearReview`); the other fields are
+    /// empty then.
+    pub year_offer: Option<i32>,
 }
 
 impl CalendarAlertFired {
     /// The push type it goes out as.
     pub fn push_type(&self) -> &'static str {
+        if self.year_offer.is_some() {
+            return "SpaceYearReview";
+        }
         match (&self.review, &self.task_title) {
             (Some(_), _) => "SpaceReview",
             (None, Some(_)) => "SpaceReminder",

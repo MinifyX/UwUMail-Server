@@ -3,7 +3,8 @@
 Space is a private area of an account: quick notes that land in an inbox first, normal notes, one
 journal entry per day and tasks. The plan with all decisions is
 [`docs/plans/space.md`](plans/space.md); this page is the contract for client authors (phase 3:
-storage, JMAP, capture, AI sorting, reminders, journal extras, links and the evening review).
+storage, JMAP, capture, AI sorting, reminders, journal extras, links and the evening review;
+phase 5: the year review).
 
 ## Capability
 
@@ -158,10 +159,12 @@ journal together hold at most 64 MiB of sealed text (`overQuota`).
 | `prompt` | `String\|null` (≤ 500 chars): the writing prompt the entry answers | client |
 | `photos` | `Id[]` (≤ `maxPhotos`): blob ids of the entry's photos | client |
 | `links` | `Link[]`, see [Links](#links) | client |
+| `review` | `Object\|null`: a year review's result, see [Year review](#year-review); `null` for every other entry | server |
 | `createdAt`, `updatedAt` | `UTCDate` | server |
 
 A second entry for a day (create or moving `date`) gives `alreadyExists` with `existingId`.
-Filter: `after` (date ≥), `before` (date <), `private`, `text`. Sort: `date` (default, newest
+A year review is an entry of its own and may share its day with the day's entry. Filter: `after`
+(date ≥), `before` (date <), `private`, `review` (`true`: only reviews, `false`: none), `text`. Sort: `date` (default, newest
 first), `createdAt`, `updatedAt`. Text the AI adds to an entry keeps its mood, photos and links.
 
 Photos: upload the picture (`POST /jmap/upload/{accountId}`, at most `maxPhotoBytes`) and put its
@@ -222,6 +225,67 @@ unless the task has alarms relative to its dates or more than one (written by ot
 are kept and follow `due`. `bucket` is `planned` until tomorrow reads it as `today`. Answers
 `{"accountId", "moved": {id: SpaceTask}, "notMoved": {id: SetError}}`; a done or repeating task is
 `invalidProperties`, an unknown one `notFound`.
+
+## Year review
+
+`Space/review` `{"accountId", "years", "language"?}` (`years` 1 to 5 years, e.g. `[2025, 2026]`,
+from 1970 to this year in the account's time zone; duplicates count once; `language` as for
+[writing prompts](#writing-prompts)) starts the review in the background and answers
+`{"accountId", "jobId"}`. `jobId` is the id of a new `Journal` entry the review is written into:
+the client sees it arrive as a `Journal` change (and over push) and shows it while
+`review.pending` is `true`. It is dated 31 December of the year for a single past year, else the
+day asked. The person's provider writes it like the AI sorting (feature `space` in
+`Assist/usage`, the provider's daily limits; also with `space.ai` off, since the person asked).
+`assistUnavailable` without a provider, `nothingFound` (and no entry) when those years hold nothing
+to look back on; while a review of the person is still running, another one
+gets `providerFailed` with `retryAfter`.
+
+```json
+"review": {
+  "years": [2025, 2026],
+  "pending": false,
+  "error": null,
+  "counts": [{ "year": 2025, "done": 120, "notes": 40, "entries": 210 }, { "year": 2026, "done": 98, "notes": 55, "entries": 230 }],
+  "summary": "Du hast dieses Jahr …",
+  "themes": ["Umzug", "Backen"],
+  "people": ["Nyu Example"],
+  "highlights": ["Im März Kaffee mit Nyu."],
+  "comparison": "Mehr gebacken als 2025."
+}
+```
+
+`counts` are the server's own counts (done tasks by `completedAt`, notes by `createdAt`, journal
+entries that are not private, by `date`). The entry's `text` puts it together for reading
+("Rückblick 2025, 2026", the summary, done per year, themes, people, highlights, the comparison),
+in German for a `de…` language, else in English. `error` works like `sortError`: `nothingFound`
+(an answer with nothing usable), `overQuota`,
+`unavailable` or `failed` (also a review cut off by a restart: still pending after an hour). A
+failed review stays as an empty entry the client may delete. The person may edit or delete a
+review like any entry; `review` itself is set by the server only.
+
+The model gets, between `<year value="2026">` markers as data, per year: counts per month (done,
+notes, entries, average mood), the names of contacts linked from those items with how often, the
+done tasks (date and title, 120 characters), the journal entries that are not private (date, mood,
+mood label, 600 characters) and the notes not yet sorted (date, tags, 300 characters; a sorted
+note lives on as its tasks and entries), one line each without
+line breaks. All years together get at most 60,000 characters, a quarter for tasks and notes each
+and half for the journal; when a list is longer, lines are taken evenly over the year. It never
+gets a private journal entry, what a private entry links to, or another review. It has no tools
+and answers JSON of a fixed shape; the server keeps at most 6 themes, 8 people (only names that
+are in the data), 6 highlights (200 characters each), a summary of 2,000 characters and a
+comparison only for several years.
+
+With `space.review.december` on (on by default, off in the preset `quiet`), an account that uses
+Space gets one push a year, at the first tick from 1 December, 18:00 in its time zone:
+
+```json
+{ "@type": "SpaceYearReview", "accountId": "a1", "year": 2026 }
+```
+
+to the EventSource (event `spaceYearReview`), the WebSocket and Web Push subscriptions whose
+`types` name `SpaceYearReview` (`null` is not enough), only with CalDAV allowed and an AI provider
+the person may use for Space. Nothing goes to
+the AI until the person asks: the app shows "Dein Jahr im Rückblick?" and calls `Space/review`.
 
 ## Links
 
