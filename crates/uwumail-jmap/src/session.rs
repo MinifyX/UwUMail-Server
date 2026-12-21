@@ -326,6 +326,10 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             "maxTags": uwumail_store::space::MAX_TAGS,
             "maxTagChars": uwumail_store::space::MAX_TAG_CHARS,
             "maxNotes": uwumail_store::space::MAX_NOTES,
+            "maxPhotos": uwumail_store::space::MAX_PHOTOS,
+            "maxPhotoBytes": uwumail_store::space::MAX_PHOTO_BYTES,
+            "maxLinks": uwumail_store::space::MAX_LINKS,
+            "linkTypes": uwumail_store::space::LINK_TYPES,
             "buckets": uwumail_store::space::BUCKETS
         });
         document["primaryAccounts"][SPACE] = json!(account_id);

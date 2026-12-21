@@ -105,6 +105,20 @@ pub async fn download(
             None => problem(StatusCode::NOT_FOUND, "Unknown blob."),
         };
     }
+    // A Space journal photo (`J` + id, docs/jmap-space.md): own account, with Space's CalDAV rule.
+    if let Some(photo) = blob_id.strip_prefix('J') {
+        let photo = photo.parse::<i64>().ok().filter(|_| {
+            account == ids::account(login.account.id) && login.may_use_dav() && login.account.protocols.caldav
+        });
+        let found = match photo {
+            Some(photo) => jmap.inner.store.space_photo(login.account.id, photo).await.ok().flatten(),
+            None => None,
+        };
+        return match found {
+            Some((bytes, media_type)) => blob_response(bytes, media_type, &name),
+            None => problem(StatusCode::NOT_FOUND, "Unknown blob."),
+        };
+    }
     let owner = login.account;
     let Some(reference) = ids::parse_blob(&blob_id) else {
         return problem(StatusCode::NOT_FOUND, "Unknown blob.");

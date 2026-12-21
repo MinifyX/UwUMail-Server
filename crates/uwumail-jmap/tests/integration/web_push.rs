@@ -886,6 +886,7 @@ async fn space_reminders_carry_their_title_only_encrypted() {
         recurrence_id: None,
         alert_id: "due".into(),
         task_title: Some("Zahnarzt anrufen".into()),
+        review: None,
     });
     let (mut enc, mut plain) = (None, None);
     while enc.is_none() || plain.is_none() {

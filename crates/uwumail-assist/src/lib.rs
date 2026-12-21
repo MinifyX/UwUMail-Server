@@ -162,6 +162,8 @@ struct Inner {
     applying: Mutex<HashMap<i64, usize>>,
     /// Space notes being sorted, so one asked for twice is sent to the model once.
     sorting: Mutex<HashSet<i64>>,
+    /// Today's AI writing prompt per person (docs/jmap-space.md#writing-prompts): one request a day.
+    prompts: Mutex<HashMap<i64, (chrono::NaiveDate, String)>>,
     /// The text in a mail's pictures, for `Assist/extractEvents` with `includeImages`.
     image_text: Option<ImageText>,
     /// What models cost, once loaded from the database.
@@ -185,6 +187,7 @@ impl Assist {
                 estimating: Mutex::new(HashMap::new()),
                 applying: Mutex::new(HashMap::new()),
                 sorting: Mutex::new(HashSet::new()),
+                prompts: Mutex::new(HashMap::new()),
                 image_text: None,
                 prices: std::sync::RwLock::new(None),
                 price_sources: prices::PriceSources::default(),

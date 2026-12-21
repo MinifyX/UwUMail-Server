@@ -403,6 +403,12 @@ pub fn validate_setting(key: &str, value: &Value) -> Result<(), SettingProblem> 
             return crate::prm::validate_setting_value(value).map_err(|why| invalid(format!("{key} {why}")));
         }
         "remoteImages" => return one_of(key, value, &["ask", "always"]),
+        "space.journal.reviewTime" => {
+            return match value.as_str().and_then(|t| chrono::NaiveTime::parse_from_str(t, "%H:%M").ok()) {
+                Some(_) if value.as_str().is_some_and(|t| t.len() == 5) => Ok(()),
+                _ => Err(invalid("space.journal.reviewTime must be a time HH:MM")),
+            };
+        }
         "blockTrackers" => return one_of(key, value, &["server", "on", "off"]),
         "assist.currency" => return one_of(key, value, &["EUR", "USD"]),
         "nyu.animations" => return one_of(key, value, &["on", "reduced", "off"]),

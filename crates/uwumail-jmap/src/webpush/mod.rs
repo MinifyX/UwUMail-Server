@@ -634,11 +634,13 @@ impl WebPush {
                 continue;
             }
             let (push, mut body) = (self.clone(), body.clone());
-            // A task's title is the person's own text: only where the push service can't read it.
+            // A task's title (and a review's done tasks) is the person's own text: only where the
+            // push service can't read it.
             if target.keys.is_none()
                 && let Some(object) = body.as_object_mut()
             {
                 object.remove("title");
+                object.remove("done");
             }
             tokio::spawn(async move { push.deliver_alert(&target, &body).await });
         }

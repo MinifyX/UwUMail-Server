@@ -76,6 +76,19 @@ pub(crate) fn parse_id(prefix: char, value: &str) -> Option<i64> {
     if plain { digits.parse().ok() } else { None }
 }
 
+/// See [`Store::prm_cards_named_in`].
+pub(crate) fn cards_named_in(conn: &Connection, account_id: i64, text: &str, limit: usize) -> Result<Vec<i64>> {
+    let folded = crate::birthday_import::fold(text);
+    let said: std::collections::BTreeSet<&str> =
+        folded.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 3).collect();
+    Ok(channels::cards_for_suggestions(conn, account_id)?
+        .into_iter()
+        .filter(|card| card.words.iter().any(|w| said.contains(w.as_str())))
+        .map(|card| card.id)
+        .take(limit)
+        .collect())
+}
+
 pub(crate) fn card_id(resource_id: i64) -> String {
     format!("k{resource_id}")
 }
@@ -381,18 +394,7 @@ impl Store {
     /// of three letters or more that stands as a word in the text, accent- and case-insensitive.
     /// At most `limit`, in card order.
     pub async fn prm_cards_named_in(&self, account_id: i64, text: String, limit: usize) -> Result<Vec<i64>> {
-        self.read(move |conn| {
-            let folded = crate::birthday_import::fold(&text);
-            let said: std::collections::BTreeSet<&str> =
-                folded.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 3).collect();
-            Ok(channels::cards_for_suggestions(conn, account_id)?
-                .into_iter()
-                .filter(|card| card.words.iter().any(|w| said.contains(w.as_str())))
-                .map(|card| card.id)
-                .take(limit)
-                .collect())
-        })
-        .await
+        self.read(move |conn| cards_named_in(conn, account_id, &text, limit)).await
     }
 
     pub async fn prm_card_context(&self, account_id: i64, card: i64) -> Result<Value> {

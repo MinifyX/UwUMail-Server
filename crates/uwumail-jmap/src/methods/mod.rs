@@ -560,6 +560,9 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "Space/capture" => single(space::capture(ctx, &args).await?),
         "SpaceNote/process" => single(space::process(ctx, &args).await?),
         "SpaceNote/undo" => single(space::undo(ctx, &args).await?),
+        "Space/prompt" => single(space::prompt(ctx, &args).await?),
+        "Space/linksFor" => single(space::links_for(ctx, &args).await?),
+        "SpaceTask/moveToTomorrow" => single(space::move_to_tomorrow(ctx, &args).await?),
         _ if capability_of_space(name).is_some() => {
             let (type_name, method) = name.split_once('/').unwrap_or_default();
             let kind = capability_of_space(name).unwrap_or(uwumail_store::space::Kind::Note);

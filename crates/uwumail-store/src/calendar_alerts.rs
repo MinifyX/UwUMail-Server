@@ -22,12 +22,18 @@ pub struct CalendarAlertFired {
     /// The title of a Space task whose reminder this is (`SpaceReminder`, docs/jmap-space.md);
     /// `None` for an event's alert.
     pub task_title: Option<String>,
+    /// The evening review of Space (`SpaceReview`); the other fields are empty then.
+    pub review: Option<crate::space::SpaceReview>,
 }
 
 impl CalendarAlertFired {
     /// The push type it goes out as.
     pub fn push_type(&self) -> &'static str {
-        if self.task_title.is_some() { "SpaceReminder" } else { "CalendarAlert" }
+        match (&self.review, &self.task_title) {
+            (Some(_), _) => "SpaceReview",
+            (None, Some(_)) => "SpaceReminder",
+            (None, None) => "CalendarAlert",
+        }
     }
 }
 
