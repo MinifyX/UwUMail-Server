@@ -32,7 +32,10 @@ const CONTACTS: &[Row] = &[
     ("prm.cheatSheet", Choice::Bool, ["false", "true", "true"]),
 ];
 
-const AREAS: &[(&str, &[Row])] = &[("contacts", CONTACTS)];
+/// Space (docs/jmap-space.md): the AI sorts captured notes.
+const SPACE: &[Row] = &[("space.ai", Choice::Bool, ["false", "true", "true"])];
+
+const AREAS: &[(&str, &[Row])] = &[("contacts", CONTACTS), ("space", SPACE)];
 const AREA_PRESETS: [&str; 3] = ["off", "balanced", "on"];
 /// Global presets and the area preset each stands for.
 const GLOBAL_PRESETS: [(&str, &str); 3] = [("quiet", "off"), ("balanced", "balanced"), ("all", "on")];
@@ -70,26 +73,29 @@ pub fn default_value(key: &str) -> Option<Value> {
     Some(value(*choice, presets[1]))
 }
 
+/// Whether an area's values are those of its preset number `i`.
+fn fits(rows: &[Row], values: &Map<String, Value>, i: usize) -> bool {
+    rows.iter().all(|(key, choice, presets)| {
+        let current = values.get(*key).cloned().unwrap_or_else(|| value(*choice, presets[1]));
+        current == value(*choice, presets[i])
+    })
+}
+
 fn area_preset(rows: &[Row], values: &Map<String, Value>) -> &'static str {
-    AREA_PRESETS
-        .iter()
-        .enumerate()
-        .find(|(i, _)| {
-            rows.iter().all(|(key, choice, presets)| {
-                let current = values.get(*key).cloned().unwrap_or_else(|| value(*choice, presets[1]));
-                current == value(*choice, presets[*i])
-            })
-        })
-        .map_or("custom", |(_, name)| name)
+    (0..AREA_PRESETS.len()).find(|i| fits(rows, values, *i)).map_or("custom", |i| AREA_PRESETS[i])
 }
 
 /// `{ "all": …, "areas": { "contacts": … } }` for these settings.
 pub fn current(values: &Map<String, Value>) -> Value {
     let areas: Map<String, Value> =
         AREAS.iter().map(|(area, rows)| ((*area).to_owned(), json!(area_preset(rows, values)))).collect();
+    // An area whose `on` equals its `balanced` (a single switch) fits both global presets.
     let all = GLOBAL_PRESETS
         .iter()
-        .find(|(_, preset)| areas.values().all(|v| v == preset))
+        .find(|(_, preset)| {
+            let i = AREA_PRESETS.iter().position(|p| p == preset).unwrap_or(1);
+            AREAS.iter().all(|(_, rows)| fits(rows, values, i))
+        })
         .map_or("custom", |(name, _)| name);
     json!({ "all": all, "areas": areas })
 }
@@ -151,14 +157,20 @@ mod tests {
     #[test]
     fn presets_are_worked_out_from_the_values() {
         let mut values = Map::new();
-        assert_eq!(current(&values), json!({ "all": "balanced", "areas": { "contacts": "balanced" } }));
+        assert_eq!(
+            current(&values),
+            json!({ "all": "balanced", "areas": { "contacts": "balanced", "space": "balanced" } })
+        );
         for (key, v) in writes(None, "quiet").unwrap() {
             values.insert(key, v.unwrap());
         }
         assert_eq!(current(&values)["all"], "quiet");
         values.insert("prm.callLog".into(), json!(true));
-        assert_eq!(current(&values), json!({ "all": "custom", "areas": { "contacts": "custom" } }));
-        for (key, v) in writes(Some("contacts"), "on").unwrap() {
+        assert_eq!(
+            current(&values),
+            json!({ "all": "custom", "areas": { "contacts": "custom", "space": "off" } })
+        );
+        for (key, v) in writes(Some("contacts"), "on").unwrap().into_iter().chain(writes(Some("space"), "on").unwrap()) {
             assert_eq!(validate(&key, v.as_ref().unwrap()), Some(Ok(())));
             values.insert(key, v.unwrap());
         }
@@ -168,5 +180,6 @@ mod tests {
         assert_eq!(validate("prm.ai.chats", &json!("someone")).map(|r| r.is_err()), Some(true));
         assert_eq!(validate("theme", &json!("dark")), None);
         assert_eq!(table()["areas"]["contacts"]["off"]["prm.ai.chats"], "off");
+        assert_eq!(table()["areas"]["space"]["balanced"]["space.ai"], true);
     }
 }

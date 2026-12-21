@@ -23,6 +23,7 @@ pub use prm_photos::{PhotoPerson, PhotoSource, SourceInfo};
 mod rescan;
 pub use rescan::{LOGO_GATE_BYTES, LogoGate, from_authentic, logo_gate, logo_gate_of};
 mod shipments;
+pub mod space;
 pub mod spam;
 mod worker;
 

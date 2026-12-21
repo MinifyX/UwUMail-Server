@@ -139,5 +139,61 @@ pub async fn capture(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         return Err(MethodError::invalid_arguments(format!("text has at most {} characters", space::MAX_TEXT_CHARS)));
     }
     let note = ctx.jmap.store.space_capture(ctx.account.id, text.to_owned()).await.map_err(method_error)?;
+    // The AI sorts it in the background when the person lets it; without one it stays in the inbox.
+    if let Some(assist) = &ctx.jmap.assist
+        && assist.space_sorts(ctx.account.id).await.unwrap_or(false)
+        && let Some(id) = note["id"].as_str().and_then(|id| id_of(ctx, Kind::Note.prefix(), id))
+    {
+        assist.spawn_space_sort(ctx.account.clone(), id);
+    }
+    Ok(json!({ "accountId": ctx.account_id(), "id": note["id"] }))
+}
+
+/// SpaceNote/process: sorts inbox notes with the AI in the background, also with `space.ai` off.
+pub async fn process(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let ids = args
+        .get("ids")
+        .and_then(Value::as_array)
+        .ok_or_else(|| MethodError::invalid_arguments("ids is required"))?;
+    if ids.len() > crate::MAX_OBJECTS_IN_SET {
+        return Err(MethodError::kind("requestTooLarge"));
+    }
+    let assist = ctx
+        .jmap
+        .assist
+        .as_ref()
+        .ok_or_else(|| MethodError::new("assistUnavailable", "the AI assistant is not set up here"))?;
+    assist.space_available(&ctx.account).await.map_err(super::assist::method_error)?;
+    let mut processing = Vec::new();
+    let mut not_processing = serde_json::Map::new();
+    for wanted in ids.iter().filter_map(Value::as_str) {
+        let note = match id_of(ctx, Kind::Note.prefix(), wanted) {
+            Some(id) => ctx.jmap.store.space_get(ctx.account.id, Kind::Note, Some(vec![id])).await?.pop().map(|n| (id, n)),
+            None => None,
+        };
+        match note {
+            Some((id, note)) if note["state"] == "inbox" => {
+                assist.spawn_space_sort(ctx.account.clone(), id);
+                processing.push(json!(wanted));
+            }
+            Some(_) => {
+                not_processing.insert(wanted.into(), SetError::new("invalidProperties", "not in the inbox").to_json());
+            }
+            None => {
+                not_processing.insert(wanted.into(), SetError::not_found().to_json());
+            }
+        }
+    }
+    Ok(json!({ "accountId": ctx.account_id(), "processing": processing, "notProcessing": not_processing }))
+}
+
+/// SpaceNote/undo: removes what the AI made of a note and puts it back into the inbox.
+pub async fn undo(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let id = args
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| id_of(ctx, Kind::Note.prefix(), id))
+        .ok_or_else(|| MethodError::invalid_arguments("id must be a note id"))?;
+    let note = ctx.jmap.store.space_undo(ctx.account.id, id).await.map_err(method_error)?;
     Ok(json!({ "accountId": ctx.account_id(), "id": note["id"] }))
 }

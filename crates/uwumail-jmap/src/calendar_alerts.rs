@@ -465,6 +465,9 @@ impl crate::Jmap {
         if !account.protocols.caldav || account.deleted_at.is_some() {
             return Vec::new();
         }
+        if let Ok(Some(reminders)) = self.inner.store.space_task_alerts(account_id, event_id, now).await {
+            return reminders;
+        }
         let ctx = crate::methods::Ctx::new(&self.inner, account, Vec::new(), Default::default());
         let Ok(Some((record, event, floating))) = crate::methods::event_for_alerts(&ctx, event_id).await else {
             return Vec::new();
@@ -483,6 +486,17 @@ impl crate::Jmap {
         let Ok(Some(record)) =
             store.calendar_events(due.account_id, Some(vec![due.event_id])).await.map(|mut r| r.pop())
         else {
+            // A Space task: its reminder (docs/jmap-space.md#reminders).
+            if let Ok(Some((uid, title))) = store.space_task_reminder(due.account_id, due.event_id).await {
+                store.announce_calendar_alert(uwumail_store::CalendarAlertFired {
+                    account_id: due.account_id,
+                    event_id: due.event_id,
+                    uid,
+                    recurrence_id: None,
+                    alert_id: due.alert.alert_id.clone(),
+                    task_title: Some(title),
+                });
+            }
             return;
         };
         if due.alert.action == "email" {
@@ -528,12 +542,23 @@ impl crate::Jmap {
             uid: record.uid,
             recurrence_id: due.alert.recurrence_id.clone(),
             alert_id: due.alert.alert_id.clone(),
+            task_title: None,
         });
     }
 }
 
-/// The CalendarAlert object a push carries.
+/// The CalendarAlert object a push carries, or the SpaceReminder of a task.
 pub fn alert_json(alert: &uwumail_store::CalendarAlertFired) -> Value {
+    if let Some(title) = &alert.task_title {
+        return json!({
+            "@type": "SpaceReminder",
+            "accountId": crate::ids::account(alert.account_id),
+            "spaceTaskId": format!("st{}", alert.event_id),
+            "uid": alert.uid,
+            "alertId": alert.alert_id,
+            "title": title,
+        });
+    }
     json!({
         "@type": "CalendarAlert",
         "accountId": crate::ids::account(alert.account_id),

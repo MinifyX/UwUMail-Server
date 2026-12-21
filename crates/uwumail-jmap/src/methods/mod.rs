@@ -558,6 +558,8 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "AssistLabel/suggest" => single(assist::label_suggest(ctx, &args).await?),
         "AssistLabel/checkOverlap" => single(assist::label_check_overlap(ctx, &args).await?),
         "Space/capture" => single(space::capture(ctx, &args).await?),
+        "SpaceNote/process" => single(space::process(ctx, &args).await?),
+        "SpaceNote/undo" => single(space::undo(ctx, &args).await?),
         _ if capability_of_space(name).is_some() => {
             let (type_name, method) = name.split_once('/').unwrap_or_default();
             let kind = capability_of_space(name).unwrap_or(uwumail_store::space::Kind::Note);

@@ -628,13 +628,18 @@ impl WebPush {
     async fn alert(&self, store: &Store, alert: &uwumail_store::CalendarAlertFired) {
         let Ok(targets) = store.push_targets(vec![alert.account_id]).await else { return };
         let body = crate::calendar_alerts::alert_json(alert);
+        let kind = alert.push_type();
         for target in targets {
-            if !target.may_use_dav
-                || target.types.as_ref().is_some_and(|types| !types.iter().any(|t| t == "CalendarAlert"))
-            {
+            if !target.may_use_dav || target.types.as_ref().is_some_and(|types| !types.iter().any(|t| t == kind)) {
                 continue;
             }
-            let (push, body) = (self.clone(), body.clone());
+            let (push, mut body) = (self.clone(), body.clone());
+            // A task's title is the person's own text: only where the push service can't read it.
+            if target.keys.is_none()
+                && let Some(object) = body.as_object_mut()
+            {
+                object.remove("title");
+            }
             tokio::spawn(async move { push.deliver_alert(&target, &body).await });
         }
     }
