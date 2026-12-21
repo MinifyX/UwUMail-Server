@@ -267,13 +267,17 @@ impl Assist {
             return Ok(text.clone());
         }
         let store = self.store();
-        let filter = json!({ "private": false, "review": false, "before": date.to_string() });
+        let filter = json!({ "private": false, "before": date.to_string() });
         let ids = store.space_query(account.id, Kind::Journal, Some(filter), None).await?;
-        let recent =
-            store.space_get(account.id, Kind::Journal, Some(ids.into_iter().take(PROMPT_ENTRIES).collect())).await?;
+        // A few more than needed: year reviews among them are left out (filtering by `review`
+        // would unseal every entry).
+        let recent = store
+            .space_get(account.id, Kind::Journal, Some(ids.into_iter().take(PROMPT_ENTRIES + 3).collect()))
+            .await?;
         let entries: Vec<String> = recent
             .iter()
-            .filter(|entry| entry["private"] == false)
+            .filter(|entry| entry["private"] == false && entry["review"].is_null())
+            .take(PROMPT_ENTRIES)
             .map(|entry| entry["text"].as_str().unwrap_or_default().chars().take(PROMPT_ENTRY_CHARS).collect())
             .filter(|text: &String| !text.trim().is_empty())
             .collect();

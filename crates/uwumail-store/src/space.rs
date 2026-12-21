@@ -2137,10 +2137,11 @@ fn year_offers_due(conn: &Connection, now: i64) -> Result<Vec<(i64, i32)>> {
         "SELECT a.account_id, o.year FROM (
              SELECT account_id FROM space_notes UNION SELECT account_id FROM space_journal
              UNION SELECT account_id FROM space_lists) a
-         LEFT JOIN space_year_offers o ON o.account_id = a.account_id",
+         LEFT JOIN space_year_offers o ON o.account_id = a.account_id
+         WHERE o.year IS NULL OR o.year < ?1",
     )?;
     let rows: Vec<(i64, Option<i32>)> =
-        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        stmt.query_map([utc.year()], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     drop(stmt);
     let mut out = Vec::new();
     for (account_id, offered) in rows {
