@@ -236,7 +236,8 @@ the client sees it arrive as a `Journal` change (and over push) and shows it whi
 `review.pending` is `true`. It is dated 31 December of the year for a single past year, else the
 day asked. The person's provider writes it like the AI sorting (feature `space` in
 `Assist/usage`, the provider's daily limits; also with `space.ai` off, since the person asked).
-`assistUnavailable` without a provider; while a review of the person is still running, another one
+`assistUnavailable` without a provider, `nothingFound` (and no entry) when those years hold nothing
+to look back on; while a review of the person is still running, another one
 gets `providerFailed` with `retryAfter`.
 
 ```json
@@ -257,7 +258,7 @@ gets `providerFailed` with `retryAfter`.
 entries that are not private, by `date`). The entry's `text` puts it together for reading
 ("Rückblick 2025, 2026", the summary, done per year, themes, people, highlights, the comparison),
 in German for a `de…` language, else in English. `error` works like `sortError`: `nothingFound`
-(nothing in those years, then nobody is asked, or an answer with nothing usable), `overQuota`,
+(an answer with nothing usable), `overQuota`,
 `unavailable` or `failed` (also a review cut off by a restart: still pending after an hour). A
 failed review stays as an empty entry the client may delete. The person may edit or delete a
 review like any entry; `review` itself is set by the server only.
@@ -265,7 +266,8 @@ review like any entry; `review` itself is set by the server only.
 The model gets, between `<year value="2026">` markers as data, per year: counts per month (done,
 notes, entries, average mood), the names of contacts linked from those items with how often, the
 done tasks (date and title, 120 characters), the journal entries that are not private (date, mood,
-mood label, 600 characters) and the notes (date, tags, 300 characters), one line each without
+mood label, 600 characters) and the notes not yet sorted (date, tags, 300 characters; a sorted
+note lives on as its tasks and entries), one line each without
 line breaks. All years together get at most 60,000 characters, a quarter for tasks and notes each
 and half for the journal; when a list is longer, lines are taken evenly over the year. It never
 gets a private journal entry, what a private entry links to, or another review. It has no tools
@@ -281,7 +283,8 @@ Space gets one push a year, at the first tick from 1 December, 18:00 in its time
 ```
 
 to the EventSource (event `spaceYearReview`), the WebSocket and Web Push subscriptions whose
-`types` name `SpaceYearReview` (`null` is not enough), only with CalDAV allowed. Nothing goes to
+`types` name `SpaceYearReview` (`null` is not enough), only with CalDAV allowed and an AI provider
+the person may use for Space. Nothing goes to
 the AI until the person asks: the app shows "Dein Jahr im Rückblick?" and calls `Space/review`.
 
 ## Links

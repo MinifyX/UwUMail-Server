@@ -562,9 +562,22 @@ async fn year_reviews_are_asked_for_and_offered_once_in_december() {
         chrono_tz::Europe::Berlin.from_local_datetime(&local).earliest().unwrap().timestamp()
     };
     let mut alerts = server.store.subscribe_calendar_alerts();
-    server.jmap.calendar_alerts_tick(at("2026-12-01", "18:00")).await;
-    assert!(alerts.try_recv().is_err(), "only for accounts that use Space");
     server.call("Space/capture", json!({ "text": "Milch kaufen" })).await;
+    server.jmap.calendar_alerts_tick(at("2026-12-01", "18:00")).await;
+    assert!(alerts.try_recv().is_err(), "not without the assistant, which the person would need");
+
+    // With the assistant (its provider is never asked here).
+    let mut server = server;
+    let assist = uwumail_assist::Assist::for_tests(server.store.clone(), "mail.example.org", Default::default());
+    let input = json!({ "name": "Hausmodell", "kind": "openaiCompatible", "baseUrl": "http://127.0.0.1:9/v1",
+        "apiKey": "sk-test-0000", "model": "big-model" });
+    assist.create_server_provider(serde_json::from_value(input).unwrap()).await.unwrap();
+    server.jmap = Jmap::new(super::common::smtp(&server.store)).with_assist(assist);
+    server.router = server.jmap.router();
+    let empty = server.call("Space/review", json!({ "years": [2020] })).await;
+    assert_eq!(empty["type"], "nothingFound", "no entry for nothing: {empty}");
+    let journal = server.call("Journal/query", json!({})).await;
+    assert_eq!(journal["ids"], json!([]), "{journal}");
     server.jmap.calendar_alerts_tick(at("2026-11-30", "20:00")).await;
     server.jmap.calendar_alerts_tick(at("2026-12-01", "17:59")).await;
     assert!(alerts.try_recv().is_err(), "not before 1 December, 18:00");

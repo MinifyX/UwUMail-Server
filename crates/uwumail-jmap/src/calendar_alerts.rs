@@ -451,26 +451,32 @@ impl crate::Jmap {
             }
             Err(err) => tracing::warn!(%err, "reading due Space reviews failed"),
         }
-        // … and the December offer of a year review (docs/jmap-space.md#year-review): no AI call.
-        match store.space_year_offers_due(now).await {
-            Ok(offers) => {
-                for (account_id, year) in offers {
-                    let Ok(Some(account)) = store.account_by_id(account_id).await else { continue };
-                    if account.protocols.caldav && account.deleted_at.is_none() {
-                        store.announce_calendar_alert(uwumail_store::CalendarAlertFired {
-                            account_id,
-                            event_id: 0,
-                            uid: String::new(),
-                            recurrence_id: None,
-                            alert_id: String::new(),
-                            task_title: None,
-                            review: None,
-                            year_offer: Some(year),
-                        });
+        // … and the December offer of a year review (docs/jmap-space.md#year-review): no AI call,
+        // and only where the person could then ask for one.
+        if let Some(assist) = &self.inner.assist {
+            match store.space_year_offers_due(now).await {
+                Ok(offers) => {
+                    for (account_id, year) in offers {
+                        let Ok(Some(account)) = store.account_by_id(account_id).await else { continue };
+                        if account.protocols.caldav
+                            && account.deleted_at.is_none()
+                            && assist.space_available(&account).await.is_ok()
+                        {
+                            store.announce_calendar_alert(uwumail_store::CalendarAlertFired {
+                                account_id,
+                                event_id: 0,
+                                uid: String::new(),
+                                recurrence_id: None,
+                                alert_id: String::new(),
+                                task_title: None,
+                                review: None,
+                                year_offer: Some(year),
+                            });
+                        }
                     }
                 }
+                Err(err) => tracing::warn!(%err, "reading due Space year review offers failed"),
             }
-            Err(err) => tracing::warn!(%err, "reading due Space year review offers failed"),
         }
         match store.calendar_alerts_to_plan(BATCH).await {
             Ok(pairs) => {

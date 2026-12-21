@@ -421,7 +421,12 @@ fn journal(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool
                 "prompt": sealed("prompt", Value::Null),
                 "photos": sealed("photos", json!([])),
                 "private": row.get::<_, bool>(2)?,
-                "review": if row.get::<_, bool>(6)? { year_review(&content, row.get(5)?) } else { Value::Null },
+                // Unsealed or not, a review reads as an object, so a /query can filter by it.
+                "review": match (row.get::<_, bool>(6)?, content.is_null()) {
+                    (false, _) => Value::Null,
+                    (true, true) => json!({}),
+                    (true, false) => year_review(&content, row.get(5)?),
+                },
                 "createdAt": utc_date(row.get(4)?),
                 "updatedAt": utc_date(row.get(5)?),
             }));
@@ -1221,7 +1226,7 @@ impl Store {
         let unseal = filter
             .as_ref()
             .and_then(Value::as_object)
-            .is_some_and(|f| ["text", "tag", "review"].iter().any(|k| f.contains_key(*k)));
+            .is_some_and(|f| ["text", "tag"].iter().any(|k| f.contains_key(*k)));
         let all = self.space_read(account_id, kind, None, unseal).await?;
         query(kind, all, filter.as_ref(), sort.as_ref())
     }
@@ -2071,6 +2076,10 @@ fn year_inputs(conn: &Connection, account_id: i64, years: &[i32]) -> Result<Vec<
         }
     }
     for note in notes(conn, account_id, None, true)? {
+        // A sorted note lives on as its tasks and entries, which may be private by now.
+        if note["state"] == "processed" {
+            continue;
+        }
         let Some(day) = local_day(&note["createdAt"], tz) else { continue };
         if let Some(index) = slot(day, &note["links"]) {
             let tags = note["tags"].as_array().into_iter().flatten().filter_map(|t| t.as_str().map(str::to_owned));
@@ -2197,14 +2206,24 @@ impl Store {
                 Ok(_) | Err(StoreError::NotFound(_)) => return Ok(()),
                 Err(err) => return Err(err),
             };
-            if let Some(Value::Object(review)) = entry.get_mut("review") {
+            let mut done = entry.clone();
+            if let Some(Value::Object(review)) = done.get_mut("review") {
                 review.extend(result);
                 review.insert("pending".into(), json!(false));
             }
-            if let Some(text) = text {
-                entry.insert("text".into(), json!(text));
+            // Text the person wrote meanwhile stays.
+            if let Some(text) = text.filter(|_| entry["text"].as_str().unwrap_or_default().trim().is_empty()) {
+                done.insert("text".into(), json!(text));
             }
-            write_journal(tx, account_id, Some(id), &entry)?;
+            if let Err(err) = write_journal(tx, account_id, Some(id), &done) {
+                // Over quota, say: the entry still ends, marked failed, rather than pending for an hour.
+                tracing::info!(account_id, %err, "a Space year review could not be kept");
+                if let Some(Value::Object(review)) = entry.get_mut("review") {
+                    review.insert("pending".into(), json!(false));
+                    review.insert("error".into(), json!("failed"));
+                }
+                write_journal(tx, account_id, Some(id), &entry)?;
+            }
             log.record(tx, JOURNAL_TYPE, id, "updated")
         })
         .await

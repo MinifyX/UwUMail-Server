@@ -3,7 +3,7 @@
 //! reaches the model.
 
 use serde_json::{Value, json};
-use uwumail_store::space::Kind;
+use uwumail_store::space::{Kind, SpaceResult};
 use uwumail_store::{DavKind, NewDavCollection};
 
 use super::common::{Reply, chat, rig};
@@ -213,6 +213,13 @@ async fn a_year_review_reads_no_private_entry_and_is_kept_in_the_journal() {
     store.space_create(mia, Kind::Note, object(json!({ "text": "Idee: Blog", "tags": ["Blog"] }))).await.unwrap();
     let task = store.space_create(mia, Kind::Task, object(json!({ "title": "Steuer" }))).await.unwrap();
     store.space_update(mia, Kind::Task, id(&task["id"], "st"), object(json!({ "done": true }))).await.unwrap();
+    // A capture sorted into an entry that is private by now: its note is not read either.
+    let note = store.space_capture(mia, "Geheimer Plan".into()).await.unwrap();
+    let sorted = vec![SpaceResult::Journal { date: format!("{last}-06-01"), text: "Geheimer Plan".into() }];
+    store.space_apply(mia, id(&note["id"], "sn"), sorted).await.unwrap();
+    let day = json!({ "after": format!("{last}-06-01"), "before": format!("{last}-06-02") });
+    let entry = store.space_query(mia, Kind::Journal, Some(day), None).await.unwrap()[0];
+    store.space_update(mia, Kind::Journal, entry, object(json!({ "private": true }))).await.unwrap();
 
     // Without a provider nothing starts.
     assert!(rig.assist.space_review(&rig.mia, vec![this], "de".into()).await.is_err());
@@ -231,7 +238,7 @@ async fn a_year_review_reads_no_private_entry_and_is_kept_in_the_journal() {
         "{sent}"
     );
     assert!(sent.contains(&format!("<year value=\\\"{last}\\\">")) && sent.contains("German"), "{sent}");
-    assert!(!sent.contains("Geheimnis"), "a private entry went to the model");
+    assert!(!sent.contains("Geheimnis") && !sent.contains("Geheimer"), "a private entry went to the model");
 
     // Kept as its own entry on today, beside the day's entry.
     assert_eq!(entry["date"], today.to_string());
@@ -249,7 +256,7 @@ async fn a_year_review_reads_no_private_entry_and_is_kept_in_the_journal() {
     let days = store.space_query(mia, Kind::Journal, Some(json!({ "review": true })), None).await.unwrap();
     assert_eq!(days, vec![job]);
     let plain = store.space_query(mia, Kind::Journal, Some(json!({ "review": false })), None).await.unwrap();
-    assert_eq!(plain.len(), 3);
+    assert_eq!(plain.len(), 4);
 
     // A single past year is kept on its last day; the daily limit is used up, so it fails marked.
     let job = rig.assist.space_review(&rig.mia, vec![last], "en".into()).await.unwrap();

@@ -284,6 +284,11 @@ pub async fn review(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
         .assist
         .as_ref()
         .ok_or_else(|| MethodError::new("assistUnavailable", "the AI assistant is not set up here"))?;
+    // Nothing in those years: no entry is made and nobody is asked.
+    let inputs = ctx.jmap.store.space_year_inputs(ctx.account.id, years.clone()).await.map_err(method_error)?;
+    if inputs.iter().all(|year| year.done.is_empty() && year.notes.is_empty() && year.journal.is_empty()) {
+        return Err(MethodError::new("nothingFound", "there is nothing to look back on in those years"));
+    }
     let id = assist.space_review(&ctx.account, years, language).await.map_err(super::assist::method_error)?;
     Ok(json!({ "accountId": ctx.account_id(), "jobId": format!("sj{id}") }))
 }

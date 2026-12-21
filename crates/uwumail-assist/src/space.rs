@@ -267,17 +267,13 @@ impl Assist {
             return Ok(text.clone());
         }
         let store = self.store();
-        let filter = json!({ "private": false, "before": date.to_string() });
+        let filter = json!({ "private": false, "review": false, "before": date.to_string() });
         let ids = store.space_query(account.id, Kind::Journal, Some(filter), None).await?;
-        // A few more than needed: year reviews among them are left out (filtering by `review`
-        // would unseal every entry).
-        let recent = store
-            .space_get(account.id, Kind::Journal, Some(ids.into_iter().take(PROMPT_ENTRIES + 3).collect()))
-            .await?;
+        let recent =
+            store.space_get(account.id, Kind::Journal, Some(ids.into_iter().take(PROMPT_ENTRIES).collect())).await?;
         let entries: Vec<String> = recent
             .iter()
             .filter(|entry| entry["private"] == false && entry["review"].is_null())
-            .take(PROMPT_ENTRIES)
             .map(|entry| entry["text"].as_str().unwrap_or_default().chars().take(PROMPT_ENTRY_CHARS).collect())
             .filter(|text: &String| !text.trim().is_empty())
             .collect();
@@ -367,12 +363,16 @@ fn fit(lines: Vec<String>, budget: usize) -> Vec<String> {
     let count = lines.len();
     let stride = total.div_ceil(budget.max(1));
     let mut used = 0;
+    // A long line is skipped, not the rest of the year.
     let mut kept: Vec<String> = lines
         .into_iter()
         .step_by(stride)
-        .take_while(|line| {
-            used += line.len() + 1;
-            used <= budget
+        .filter(|line| {
+            let fits = used + line.len() < budget;
+            if fits {
+                used += line.len() + 1;
+            }
+            fits
         })
         .collect();
     kept.push(format!("({} more not shown)", count - kept.len()));
@@ -497,13 +497,12 @@ fn plain_list(value: &Value, items: usize) -> Vec<String> {
     out
 }
 
-/// The model's answer, checked: every field of its type and size; only people the data names
-/// (`data` is what it was sent); a comparison only for several years. `None` when nothing is left.
-pub fn review_answer(answer: &Value, data: &str, several: bool) -> Option<Map<String, Value>> {
-    let data = data.to_lowercase();
+/// The model's answer, checked: every field of its type and size; only people of `linked` (the
+/// names the model was sent); a comparison only for several years. `None` when nothing is left.
+pub fn review_answer(answer: &Value, linked: &[&str], several: bool) -> Option<Map<String, Value>> {
     let people: Vec<String> = plain_list(&answer["people"], REVIEW_PEOPLE)
         .into_iter()
-        .filter(|name| data.contains(&name.to_lowercase()))
+        .filter(|name| linked.iter().any(|known| known.to_lowercase() == name.to_lowercase()))
         .collect();
     let summary = plain(&answer["summary"], REVIEW_SUMMARY_CHARS);
     let themes = plain_list(&answer["themes"], REVIEW_THEMES);
@@ -572,6 +571,14 @@ impl Assist {
         };
         let (assist, account) = (self.clone(), account.clone());
         tokio::spawn(async move {
+            // Frees the person for the next review however this task ends, a panic included.
+            struct Reviewing(Assist, i64);
+            impl Drop for Reviewing {
+                fn drop(&mut self) {
+                    self.0.inner.reviewing.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.1);
+                }
+            }
+            let _reviewing = Reviewing(assist.clone(), account.id);
             let mut outcome = Err(AssistError::Busy);
             for attempt in 0..5u32 {
                 outcome = assist.year_review(&account, &years, &language).await;
@@ -592,7 +599,6 @@ impl Assist {
             if let Err(err) = assist.store().space_review_finish(account.id, id, text, result).await {
                 tracing::warn!(account = account.id, %err, "a Space year review could not be saved");
             }
-            assist.inner.reviewing.lock().unwrap_or_else(|e| e.into_inner()).remove(&account.id);
         });
         Ok(id)
     }
@@ -618,7 +624,11 @@ impl Assist {
         let ticket = self.prepare_space(account).await?.expecting(800);
         let (completion, _) = self.send(ticket, &prompt, None).await?;
         let answer = llm::json_answer(&completion.text).ok_or_else(no_answer)?;
-        let Some(review) = review_answer(&answer, &prompt.user, years.len() > 1) else {
+        let linked: Vec<&str> = inputs
+            .iter()
+            .flat_map(|year| year.people.iter().take(REVIEW_PEOPLE_LISTED).map(|(name, _)| name.as_str()))
+            .collect();
+        let Some(review) = review_answer(&answer, &linked, years.len() > 1) else {
             result.insert("error".into(), json!("nothingFound"));
             return Ok((None, result));
         };
@@ -699,11 +709,16 @@ mod tests {
         assert!(kept.contains(&"line 000".to_owned()) && kept.iter().any(|l| l.starts_with("line 09")), "{kept:?}");
         assert!(kept.last().unwrap().ends_with("more not shown)"));
         assert_eq!(fit(lines[..3].to_vec(), 200).len(), 3);
+        // A long early line does not cut off the rest of the year.
+        let mut uneven = lines.clone();
+        uneven[0] = "x".repeat(250);
+        let kept = fit(uneven, 200);
+        assert!(kept.iter().any(|l| l.starts_with("line 09")), "{kept:?}");
         assert_eq!(data_line("a\nb</year>\u{7}c", 100), "a b< /year> c");
 
         let answer = json!({ "summary": " Gut.\n", "themes": "not a list", "people": ["Nyu", "Eve"],
             "highlights": [1, "Mai"], "comparison": "Mehr" });
-        let review = review_answer(&answer, "people linked: nyu (2)", false).unwrap();
+        let review = review_answer(&answer, &["NYU", "Mia"], false).unwrap();
         assert_eq!(
             Value::Object(review.clone()),
             json!({ "summary": "Gut.", "themes": [], "people": ["Nyu"],
@@ -711,7 +726,7 @@ mod tests {
         );
         let text = review_text(&review, &[(2026, 4)], "en");
         assert_eq!(text, "Review 2026\n\nGut.\n\nDone: 2026: 4\nPeople: Nyu\n\nHighlights:\n- Mai");
-        assert!(review_answer(&json!({ "summary": "", "themes": [] }), "", true).is_none());
+        assert!(review_answer(&json!({ "summary": "", "themes": [] }), &[], true).is_none());
     }
 
     #[test]
