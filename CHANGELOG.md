@@ -45,6 +45,16 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   asking the AI. Journal
   entries take the filter `review`. Migration 0122 rebuilds `space_journal` so a review can share
   a day with the day's entry.
+- Space hardening after the security review: a task `due`/`alert` with a year outside 1970–9999
+  is refused instead of crashing the server; `SpaceNote/undo` keeps a journal entry that got a
+  photo, mood, link or edit since and never cuts the AI text out of the person's own words; notes,
+  journal and photos also stay within a smaller account quota; a row that cannot be unsealed is
+  left out (logged) instead of failing every read, and no new sealing key is made while sealed
+  Space data exists; one sort worker per person queues captures; `Space/review` refuses a second
+  review before reading the Space; the AI writing prompt is cached per de/en; an evening review
+  error for one account no longer stops everyone's; accounts with the December offer off are
+  looked at once a year (turned on later in December, the offer waits for next year); reminder
+  pushes leave out a UID over 255 bytes.
 
 ## 0.60.2
 

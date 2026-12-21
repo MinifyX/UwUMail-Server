@@ -80,7 +80,7 @@ and its `results`:
   { "type": "CalendarEvent", "id": "v9", "etag": "\"9a…\"" },
   { "type": "EventSuggestion", "title": "Kino", "notes": "", "start": "2026-12-23T20:00:00", "end": null, "people": ["Nyu"], "suggestedLinks": [] },
   { "type": "SpaceNote", "id": "sn12", "updatedAt": "2026-12-21T14:05:00Z" },
-  { "type": "Journal", "id": "sj3", "text": "Heute war gut", "created": false }
+  { "type": "Journal", "id": "sj3", "text": "Heute war gut", "created": false, "updatedAt": "2026-12-21T14:05:00Z" }
 ]
 ```
 
@@ -106,7 +106,8 @@ already being sorted are sorted once. Answers `{"accountId", "processing": [ids]
 
 `{"accountId", "id"}` of a `processed` note: destroys the tasks, notes and events made from it
 (those deleted or changed since, by their ETag or `updatedAt` in `results`, are skipped), takes
-the added text out of the journal entry (and the entry, if it was made for it and is empty then),
+the added text out of the journal entry, only in the form it was added (and the entry, if it was
+made for it, is empty then and has not changed since: no edit, photo, mood or link),
 and puts the note back into the inbox with `results: []`. Answers `{"accountId", "id"}`;
 `invalidArguments` for a note that is not processed.
 
@@ -145,7 +146,8 @@ one with `types: null` gets it and should ignore an `@type` it does not know (RF
 
 Filter: `state`, `pinned`, `tag` (one tag), `text` (case-insensitive substring). Sort:
 `createdAt` (default, newest first), `updatedAt`. At most 50,000 notes per account, and notes and
-journal together hold at most 64 MiB of sealed text (`overQuota`).
+journal together hold at most 64 MiB of sealed text, or the account's quota when that is smaller
+(`overQuota`).
 
 ## Journal (id prefix `sj`)
 
@@ -173,7 +175,8 @@ bytes, seals it with the server key like the text and answers the entry with the
 id (`J5`); download it like any blob (`/jmap/download/{accountId}/J5/{name}`, own account only).
 A photo taken out of `photos` or whose entry is destroyed is deleted, and so is one a day old that
 no entry took (a write that failed after its upload). At most 512 MiB of photos per account
-(`overQuota`), on top of the mail quota: photos are not counted in it. An unknown or foreign photo id gives `invalidProperties`, an upload that is
+(or the account's quota when that is smaller; `overQuota`), on top of the mail quota: photos are
+not counted in it. An unknown or foreign photo id gives `invalidProperties`, an upload that is
 not there `blobNotFound`, one too large `tooLarge`. The upload itself stays in the account's
 uploads, unsealed, until uploads expire. Photos from Immich are not offered yet: the photo
 libraries PRM uses ([jmap-prm-channels.md](jmap-prm-channels.md)) deliberately keep no pictures
@@ -276,7 +279,8 @@ are in the data), 6 highlights (200 characters each), a summary of 2,000 charact
 comparison only for several years.
 
 With `space.review.december` on (on by default, off in the preset `quiet`), an account that uses
-Space gets one push a year, at the first tick from 1 December, 18:00 in its time zone:
+Space gets one push a year, at the first tick from 1 December, 18:00 in its time zone (the setting
+is read at that tick: turned on later, the offer waits for next December):
 
 ```json
 { "@type": "SpaceYearReview", "accountId": "a1", "year": 2026 }

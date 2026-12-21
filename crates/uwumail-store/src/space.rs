@@ -259,6 +259,25 @@ fn read_key(conn: &Connection, unseal: bool) -> Result<Option<Option<LessSafeKey
     Ok(existing_sealer(conn)?.map(Some))
 }
 
+/// The sealing key for a Space write. Never a new one while sealed Space rows exist: after a lost
+/// `fetch.secret_key`, new rows under a fresh key would hide that the old ones no longer open.
+fn space_sealer(conn: &Connection) -> Result<LessSafeKey> {
+    if let Some(key) = existing_sealer(conn)? {
+        return Ok(key);
+    }
+    let sealed: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM space_notes) OR EXISTS (SELECT 1 FROM space_journal)
+             OR EXISTS (SELECT 1 FROM space_photos)",
+        [],
+        |row| row.get(0),
+    )?;
+    if sealed {
+        tracing::error!("the sealing key (fetch.secret_key) is gone while sealed Space data exists: restore it");
+        return Err(StoreError::Internal("the server's sealing key is missing".into()));
+    }
+    sealer(conn)
+}
+
 fn unseal_content(key: Option<&LessSafeKey>, sealed: &[u8], aad: &[u8]) -> Result<Value> {
     let Some(key) = key else { return Ok(Value::Null) };
     serde_json::from_str(&unseal_with(key, sealed, aad)?)
@@ -269,8 +288,17 @@ fn count(conn: &Connection, table: &str, account_id: i64) -> Result<i64> {
     Ok(conn.query_row(&format!("SELECT count(*) FROM {table} WHERE account_id = ?1"), [account_id], |row| row.get(0))?)
 }
 
-/// Refuses a write that would take the account's sealed text over [`MAX_BYTES`]; `replacing` is
-/// the row being rewritten, whose old size does not count.
+/// `max`, or the account's quota when it has a smaller one (like DAV's budget).
+fn budget(conn: &Connection, account_id: i64, max: i64) -> Result<i64> {
+    let quota: Option<i64> = conn
+        .query_row("SELECT quota_bytes FROM accounts WHERE id = ?1", [account_id], |row| row.get(0))
+        .optional()?
+        .flatten();
+    Ok(quota.filter(|quota| *quota > 0).map_or(max, |quota| quota.min(max)))
+}
+
+/// Refuses a write that would take the account's sealed text over [`MAX_BYTES`] (or a smaller
+/// quota); `replacing` is the row being rewritten, whose old size does not count.
 fn check_bytes(conn: &Connection, account_id: i64, table: &str, replacing: Option<i64>, size: usize) -> Result<()> {
     let used: i64 = conn.query_row(
         &format!(
@@ -281,8 +309,9 @@ fn check_bytes(conn: &Connection, account_id: i64, table: &str, replacing: Optio
         params![account_id, replacing],
         |row| row.get(0),
     )?;
-    if used + size as i64 > MAX_BYTES {
-        return Err(over_quota(format!("notes and journal hold at most {MAX_BYTES} bytes")));
+    let max = budget(conn, account_id, MAX_BYTES)?;
+    if used + size as i64 > max {
+        return Err(over_quota(format!("notes and journal hold at most {max} bytes")));
     }
     Ok(())
 }
@@ -291,11 +320,24 @@ fn check_bytes(conn: &Connection, account_id: i64, table: &str, replacing: Optio
 
 const NOTE_COLUMNS: &str = "id, state, pinned, source_id, sealed, created_at, updated_at";
 
-fn note_row(conn: &Connection, key: Option<&LessSafeKey>, account_id: i64, row: &rusqlite::Row<'_>) -> Result<Value> {
-    let content = unseal_content(key, &row.get::<_, Vec<u8>>(4)?, &aad("space_notes", account_id))?;
+/// A note, or `None` (logged) for one that cannot be unsealed, so it does not take every read down.
+fn note_row(
+    conn: &Connection,
+    key: Option<&LessSafeKey>,
+    account_id: i64,
+    row: &rusqlite::Row<'_>,
+    with_links: bool,
+) -> Result<Option<Value>> {
     let id = format!("sn{}", row.get::<_, i64>(0)?);
-    Ok(json!({
-        "links": if key.is_some() { links(conn, &id)? } else { Value::Null },
+    let content = match unseal_content(key, &row.get::<_, Vec<u8>>(4)?, &aad("space_notes", account_id)) {
+        Ok(content) => content,
+        Err(err) => {
+            tracing::warn!(account_id, id, %err, "a Space note cannot be unsealed: left out");
+            return Ok(None);
+        }
+    };
+    Ok(Some(json!({
+        "links": if key.is_some() && with_links { links(conn, &id)? } else { Value::Null },
         "id": id,
         "state": row.get::<_, String>(1)?,
         "text": content["text"],
@@ -308,12 +350,18 @@ fn note_row(conn: &Connection, key: Option<&LessSafeKey>, account_id: i64, row: 
         "sourceNoteId": row.get::<_, Option<i64>>(3)?.map(|id| format!("sn{id}")),
         "createdAt": utc_date(row.get(5)?),
         "updatedAt": utc_date(row.get(6)?),
-    }))
+    })))
 }
 
 /// Notes with their text and tags, or with those `null` when `unseal` is false (a /query that
-/// needs neither).
-fn notes(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool) -> Result<Vec<Value>> {
+/// needs neither); `links` only `with_links` (a /query filters on none).
+fn notes(
+    conn: &Connection,
+    account_id: i64,
+    ids: Option<&[i64]>,
+    unseal: bool,
+    with_links: bool,
+) -> Result<Vec<Value>> {
     let Some(key) = read_key(conn, unseal)? else { return Ok(Vec::new()) };
     let key = key.as_ref();
     let mut out = Vec::new();
@@ -323,7 +371,7 @@ fn notes(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool) 
                 conn.prepare(&format!("SELECT {NOTE_COLUMNS} FROM space_notes WHERE account_id = ?1 ORDER BY id"))?;
             let mut rows = stmt.query([account_id])?;
             while let Some(row) = rows.next()? {
-                out.push(note_row(conn, key, account_id, row)?);
+                out.extend(note_row(conn, key, account_id, row, with_links)?);
             }
         }
         Some(ids) => {
@@ -331,7 +379,7 @@ fn notes(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool) 
                 .prepare_cached(&format!("SELECT {NOTE_COLUMNS} FROM space_notes WHERE account_id = ?1 AND id = ?2"))?;
             for id in ids {
                 if let Some(row) = stmt.query(params![account_id, id])?.next()? {
-                    out.push(note_row(conn, key, account_id, row)?);
+                    out.extend(note_row(conn, key, account_id, row, with_links)?);
                 }
             }
         }
@@ -341,8 +389,8 @@ fn notes(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool) 
 
 fn one(conn: &Connection, kind: Kind, account_id: i64, id: i64) -> Result<Map<String, Value>> {
     let found = match kind {
-        Kind::Note => notes(conn, account_id, Some(&[id]), true)?,
-        Kind::Journal => journal(conn, account_id, Some(&[id]), true)?,
+        Kind::Note => notes(conn, account_id, Some(&[id]), true, true)?,
+        Kind::Journal => journal(conn, account_id, Some(&[id]), true, true)?,
         Kind::Task => tasks(conn, account_id, Some(&[id]))?,
     };
     found.into_iter().next().and_then(|object| object.as_object().cloned()).ok_or_else(|| not_found(kind, id))
@@ -360,7 +408,7 @@ fn write_note(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object: &M
     let sort_error = object.get("sortError").filter(|e| e.is_string()).cloned().unwrap_or(Value::Null);
     let content = json!({ "text": text(object, "text", MAX_TEXT_CHARS)?, "tags": tags(object)?, "results": results,
         "sortError": sort_error });
-    let sealed = seal_with(&sealer(tx)?, &content.to_string(), &aad("space_notes", account_id))?;
+    let sealed = seal_with(&space_sealer(tx)?, &content.to_string(), &aad("space_notes", account_id))?;
     check_bytes(tx, account_id, "space_notes", id, sealed.len())?;
     let pinned = flag(object, "pinned")?;
     let now = now();
@@ -392,7 +440,13 @@ const JOURNAL_COLUMNS: &str = "id, day, private, sealed, created_at, updated_at,
 /// A year review still running after this long was cut off (a restart): it reads as failed.
 const REVIEW_STALE_SECS: i64 = 3_600;
 
-fn journal(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool) -> Result<Vec<Value>> {
+fn journal(
+    conn: &Connection,
+    account_id: i64,
+    ids: Option<&[i64]>,
+    unseal: bool,
+    with_links: bool,
+) -> Result<Vec<Value>> {
     let Some(key) = read_key(conn, unseal)? else { return Ok(Vec::new()) };
     let aad = aad("space_journal", account_id);
     let mut stmt = conn.prepare_cached(&format!(
@@ -406,13 +460,20 @@ fn journal(conn: &Connection, account_id: i64, ids: Option<&[i64]>, unseal: bool
     for id in wanted {
         let mut rows = stmt.query(params![account_id, id])?;
         while let Some(row) = rows.next()? {
-            let content = unseal_content(key.as_ref(), &row.get::<_, Vec<u8>>(3)?, &aad)?;
             let id = format!("sj{}", row.get::<_, i64>(0)?);
+            let content = match unseal_content(key.as_ref(), &row.get::<_, Vec<u8>>(3)?, &aad) {
+                Ok(content) => content,
+                // Left out rather than taking every read of the journal down.
+                Err(err) => {
+                    tracing::warn!(account_id, id, %err, "a Space journal entry cannot be unsealed: left out");
+                    continue;
+                }
+            };
             let sealed = |key: &str, empty: Value| {
                 if content.is_null() { Value::Null } else { content.get(key).cloned().unwrap_or(empty) }
             };
             out.push(json!({
-                "links": if content.is_null() { Value::Null } else { links(conn, &id)? },
+                "links": if content.is_null() || !with_links { Value::Null } else { links(conn, &id)? },
                 "id": id,
                 "date": row.get::<_, String>(1)?,
                 "text": content["text"],
@@ -481,7 +542,7 @@ fn write_journal(tx: &Transaction<'_>, account_id: i64, id: Option<i64>, object:
     if let Some(review) = review {
         content["review"] = review.clone();
     }
-    let sealed = seal_with(&sealer(tx)?, &content.to_string(), &aad("space_journal", account_id))?;
+    let sealed = seal_with(&space_sealer(tx)?, &content.to_string(), &aad("space_journal", account_id))?;
     check_bytes(tx, account_id, "space_journal", id, sealed.len())?;
     let private = flag(object, "private")?;
     let now = now();
@@ -782,9 +843,12 @@ fn tasks(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<
     Ok(out)
 }
 
-/// A local `YYYY-MM-DDTHH:MM:SS` in `tz` as a Unix time; the earlier of a doubled hour.
+/// A local `YYYY-MM-DDTHH:MM:SS` in `tz` as a Unix time; the earlier of a doubled hour. Years
+/// outside 1970..=9999 are refused (chrono accepts up to +262142, where the arithmetic overflows).
 fn local_time(text: &str, tz: Tz) -> Option<i64> {
-    local_stamp(NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").ok()?, tz)
+    let local = NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").ok()?;
+    (1970..=9999).contains(&chrono::Datelike::year(&local)).then_some(())?;
+    local_stamp(local, tz)
 }
 
 /// A local time in `tz` as a Unix time: the earlier of a doubled hour, and a time skipped by the
@@ -793,7 +857,7 @@ fn local_stamp(local: NaiveDateTime, tz: Tz) -> Option<i64> {
     let at = tz
         .from_local_datetime(&local)
         .earliest()
-        .or_else(|| tz.from_local_datetime(&(local + chrono::Duration::hours(1))).earliest())?;
+        .or_else(|| tz.from_local_datetime(&local.checked_add_signed(chrono::Duration::hours(1))?).earliest())?;
     Some(at.timestamp())
 }
 
@@ -1202,13 +1266,20 @@ fn destroy(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, kind: Kin
 impl Store {
     /// The objects of a kind; all of the account's with `ids` `None`, unknown ids left out.
     pub async fn space_get(&self, account_id: i64, kind: Kind, ids: Option<Vec<i64>>) -> Result<Vec<Value>> {
-        self.space_read(account_id, kind, ids, true).await
+        self.space_read(account_id, kind, ids, true, true).await
     }
 
-    async fn space_read(&self, account_id: i64, kind: Kind, ids: Option<Vec<i64>>, unseal: bool) -> Result<Vec<Value>> {
+    async fn space_read(
+        &self,
+        account_id: i64,
+        kind: Kind,
+        ids: Option<Vec<i64>>,
+        unseal: bool,
+        with_links: bool,
+    ) -> Result<Vec<Value>> {
         self.read(move |conn| match kind {
-            Kind::Note => notes(conn, account_id, ids.as_deref(), unseal),
-            Kind::Journal => journal(conn, account_id, ids.as_deref(), unseal),
+            Kind::Note => notes(conn, account_id, ids.as_deref(), unseal, with_links),
+            Kind::Journal => journal(conn, account_id, ids.as_deref(), unseal, with_links),
             Kind::Task => tasks(conn, account_id, ids.as_deref()),
         })
         .await
@@ -1227,7 +1298,9 @@ impl Store {
             .as_ref()
             .and_then(Value::as_object)
             .is_some_and(|f| ["text", "tag"].iter().any(|k| f.contains_key(*k)));
-        let all = self.space_read(account_id, kind, None, unseal).await?;
+        // shortcut: a text search still unseals the whole account per call, bounded by MAX_BYTES and
+        // the request rate limit; add a per-account cache keyed by modseq if it shows up in load.
+        let all = self.space_read(account_id, kind, None, unseal, false).await?;
         query(kind, all, filter.as_ref(), sort.as_ref())
     }
 
@@ -1428,7 +1501,10 @@ fn apply_one(
                     (id, true)
                 }
             };
-            Some(json!({ "type": JOURNAL_TYPE, "id": format!("sj{id}"), "text": text, "created": created }))
+            let updated = one(tx, Kind::Journal, account_id, id)?["updatedAt"].clone();
+            Some(
+                json!({ "type": JOURNAL_TYPE, "id": format!("sj{id}"), "text": text, "created": created, "updatedAt": updated }),
+            )
         }
         SpaceResult::Event { title, notes, start, end } => {
             match write_event(tx, log, account_id, (&title, &notes, &start, end.as_deref()), &source)? {
@@ -1545,15 +1621,25 @@ fn undo(tx: &Transaction<'_>, log: &mut ChangeLog, account_id: i64, note_id: i64
                 let Ok(entry) = one(tx, Kind::Journal, account_id, id) else { continue };
                 let (day, text) =
                     (entry["date"].as_str().unwrap_or_default(), entry["text"].as_str().unwrap_or_default());
+                // Only the text in the form it was added (appended after a blank line, or the whole
+                // start of an entry made for it), never a match inside the person's own words.
                 let joined = format!("\n\n{added}");
-                let rest = if let Some(at) = text.rfind(&joined) {
+                let rest = if let Some(at) = text.rfind(&joined).filter(|_| !added.is_empty()) {
                     format!("{}{}", &text[..at], &text[at + joined.len()..])
-                } else if let Some(at) = text.rfind(added).filter(|_| !added.is_empty()) {
-                    format!("{}{}", &text[..at], &text[at + added.len()..])
+                } else if let Some(after) = text
+                    .strip_prefix(added)
+                    .filter(|after| !added.is_empty() && (after.is_empty() || after.starts_with('\n')))
+                {
+                    after.to_owned()
                 } else {
                     continue;
                 };
-                if rest.trim().is_empty() && result["created"] == true {
+                // The entry goes only when nothing was added to it since: no edit, photo, mood or link.
+                let untouched = entry["updatedAt"] == result["updatedAt"]
+                    && entry["photos"].as_array().is_none_or(Vec::is_empty)
+                    && entry["links"].as_array().is_none_or(Vec::is_empty)
+                    && entry["mood"].is_null();
+                if rest.trim().is_empty() && result["created"] == true && untouched {
                     destroy(tx, log, account_id, Kind::Journal, id)?;
                 } else {
                     write_day(tx, account_id, Some(id), day, &rest, Some(&entry))?;
@@ -1686,11 +1772,12 @@ impl Store {
         .await
     }
 
-    /// The UID and title of an open Space task, for its reminder.
+    /// The UID and title of an open Space task, for its reminder. A UID over 255 bytes (any length
+    /// over CalDAV) is left empty, so the push stays under 4 KB; clients have `spaceTaskId`.
     pub async fn space_task_reminder(&self, account_id: i64, resource_id: i64) -> Result<Option<(String, String)>> {
         self.read(move |conn| {
             Ok(open_task(conn, account_id, resource_id)?.map(|(todo, _)| {
-                let uid = todo.value("UID").unwrap_or_default().to_owned();
+                let uid = todo.value("UID").filter(|uid| uid.len() <= 255).unwrap_or_default().to_owned();
                 (uid, todo.value("SUMMARY").map(unescape).unwrap_or_default())
             }))
         })
@@ -1892,17 +1979,24 @@ fn reviews_due(conn: &Connection, now: i64) -> Result<Vec<SpaceReview>> {
     drop(stmt);
     let mut out = Vec::new();
     for (account_id, time, sent) in rows {
-        let tz = timezone(conn, account_id)?;
-        let local = chrono::DateTime::from_timestamp(now, 0).unwrap_or_default().with_timezone(&tz).naive_local();
-        let at = time
-            .and_then(|t| serde_json::from_str::<String>(&t).ok())
-            .and_then(|t| chrono::NaiveTime::parse_from_str(&t, "%H:%M").ok())
-            .unwrap_or(chrono::NaiveTime::from_hms_opt(20, 0, 0).unwrap_or_default());
-        let today = local.date();
-        if local.time() < at || sent.as_deref() == Some(today.to_string().as_str()) {
-            continue;
+        let due = || -> Result<Option<SpaceReview>> {
+            let tz = timezone(conn, account_id)?;
+            let local = chrono::DateTime::from_timestamp(now, 0).unwrap_or_default().with_timezone(&tz).naive_local();
+            let at = time
+                .and_then(|t| serde_json::from_str::<String>(&t).ok())
+                .and_then(|t| chrono::NaiveTime::parse_from_str(&t, "%H:%M").ok())
+                .unwrap_or(chrono::NaiveTime::from_hms_opt(20, 0, 0).unwrap_or_default());
+            let today = local.date();
+            if local.time() < at || sent.as_deref() == Some(today.to_string().as_str()) {
+                return Ok(None);
+            }
+            review(conn, account_id, today, tz).map(Some)
+        };
+        // One account that cannot be read does not hold up everyone else's review.
+        match due() {
+            Ok(review) => out.extend(review),
+            Err(err) => tracing::warn!(account_id, %err, "a Space evening review could not be read"),
         }
-        out.push(review(conn, account_id, today, tz)?);
     }
     Ok(out)
 }
@@ -1947,10 +2041,11 @@ impl Store {
                 [account_id],
                 |row| row.get(0),
             )?;
-            if used + bytes.len() as i64 > MAX_PHOTO_TOTAL {
-                return Err(over_quota(format!("journal photos hold at most {MAX_PHOTO_TOTAL} bytes")));
+            let max = budget(tx, account_id, MAX_PHOTO_TOTAL)?;
+            if used + bytes.len() as i64 > max {
+                return Err(over_quota(format!("journal photos hold at most {max} bytes")));
             }
-            let sealed = seal_bytes(&sealer(tx)?, &bytes, &aad("space_photos", account_id))?;
+            let sealed = seal_bytes(&space_sealer(tx)?, &bytes, &aad("space_photos", account_id))?;
             let id: i64 = tx.query_row(
                 "INSERT INTO space_photos (account_id, media_type, size, sealed, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
@@ -2075,7 +2170,7 @@ fn year_inputs(conn: &Connection, account_id: i64, years: &[i32]) -> Result<Vec<
             out[index].done.push((day, text(&task, "title")));
         }
     }
-    for note in notes(conn, account_id, None, true)? {
+    for note in notes(conn, account_id, None, true, true)? {
         // A sorted note lives on as its tasks and entries, which may be private by now.
         if note["state"] == "processed" {
             continue;
@@ -2086,7 +2181,7 @@ fn year_inputs(conn: &Connection, account_id: i64, years: &[i32]) -> Result<Vec<
             out[index].notes.push((day, text(&note, "text"), tags.collect()));
         }
     }
-    for entry in journal(conn, account_id, None, true)? {
+    for entry in journal(conn, account_id, None, true, true)? {
         // Private entries and reviews are never read, nor what they link to.
         if entry["private"] != false || !entry["review"].is_null() {
             continue;
@@ -2134,9 +2229,10 @@ pub fn review_day(years: &[i32], today: NaiveDate) -> NaiveDate {
     }
 }
 
-/// Accounts due for the December offer at `now`: the setting on, some Space data, local time past
-/// 1 December 18:00, and no offer yet this year. Read without the writer: mostly none is due.
-fn year_offers_due(conn: &Connection, now: i64) -> Result<Vec<(i64, i32)>> {
+/// Accounts due for the December offer at `now`: some Space data, local time past 1 December
+/// 18:00, and no offer yet this year; with whether the setting is on. Read without the writer:
+/// mostly none is due.
+fn year_offers_due(conn: &Connection, now: i64) -> Result<Vec<(i64, i32, bool)>> {
     let utc = chrono::DateTime::from_timestamp(now, 0).unwrap_or_default();
     // Outside December anywhere on earth: nothing to look at.
     if !(utc.month() == 12 || (utc.month() == 11 && utc.day() == 30) || (utc.month() == 1 && utc.day() == 1)) {
@@ -2159,9 +2255,8 @@ fn year_offers_due(conn: &Connection, now: i64) -> Result<Vec<(i64, i32)>> {
         if local.month() != 12 || early || offered == Some(local.year()) {
             continue;
         }
-        if crate::prm::suggestions::option(conn, account_id, YEAR_OFFER_KEY)? == Value::Bool(true) {
-            out.push((account_id, local.year()));
-        }
+        let wanted = crate::prm::suggestions::option(conn, account_id, YEAR_OFFER_KEY)? == Value::Bool(true);
+        out.push((account_id, local.year(), wanted));
     }
     Ok(out)
 }
@@ -2230,15 +2325,16 @@ impl Store {
     }
 
     /// The December offers due at `now` (docs/jmap-space.md#year-review), each marked sent: the
-    /// account and the year.
+    /// account and the year. Accounts with the setting off are marked too, so each is looked at
+    /// once a year rather than on every tick of December.
     pub async fn space_year_offers_due(&self, now: i64) -> Result<Vec<(i64, i32)>> {
         let due = self.read(move |conn| year_offers_due(conn, now)).await?;
         if due.is_empty() {
-            return Ok(due);
+            return Ok(Vec::new());
         }
         self.write(move |tx| {
             let mut out = Vec::new();
-            for (account_id, year) in due {
+            for (account_id, year, wanted) in due {
                 // Only the tick that marks it sends it.
                 let marked = tx.execute(
                     "INSERT INTO space_year_offers (account_id, year) VALUES (?1, ?2)
@@ -2246,7 +2342,7 @@ impl Store {
                      WHERE space_year_offers.year IS NOT excluded.year",
                     params![account_id, year],
                 )?;
-                if marked == 1 {
+                if marked == 1 && wanted {
                     out.push((account_id, year));
                 }
             }
@@ -2259,6 +2355,49 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_row_that_cannot_be_unsealed_is_left_out_and_no_new_key_is_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        store.create_domain("uwu.test").await.unwrap();
+        let account = crate::NewAccount {
+            address: "mini@uwu.test".into(),
+            display_name: String::new(),
+            password: None,
+            role: crate::Role::User,
+            quota_bytes: 0,
+            protocols: None,
+        };
+        let mia = store.create_account(account.clone()).await.unwrap().id;
+        // A small quota caps Space too.
+        let small = crate::NewAccount { address: "leni@uwu.test".into(), quota_bytes: 100, ..account };
+        let leni = store.create_account(small).await.unwrap().id;
+        assert!(store.space_capture(leni, "x".repeat(200)).await.is_err());
+        let made = store.space_capture(mia, "kaputt".into()).await.unwrap();
+        let broken = parse_prefixed("sn", made["id"].as_str().unwrap()).unwrap();
+        store.space_capture(mia, "heil".into()).await.unwrap();
+        store
+            .write(move |tx| Ok(tx.execute("UPDATE space_notes SET sealed = x'00' WHERE id = ?1", [broken])?))
+            .await
+            .unwrap();
+        let notes = store.space_get(mia, Kind::Note, None).await.unwrap();
+        assert_eq!((notes.len(), notes[0]["text"].as_str()), (1, Some("heil")), "{notes:?}");
+
+        // The key is gone: nothing new is sealed under a fresh one.
+        store.write(|tx| crate::db::delete_setting(tx, "fetch.secret_key")).await.unwrap();
+        assert!(store.space_capture(mia, "neu".into()).await.is_err());
+    }
+
+    #[test]
+    fn local_time_near_chronos_limit_is_refused_not_a_panic() {
+        let ny: Tz = "America/New_York".parse().unwrap();
+        assert_eq!(local_time("+262142-12-31T23:30:00", ny), None);
+        assert_eq!(local_time("10000-01-01T00:00:00", ny), None);
+        let last = NaiveDateTime::parse_from_str("+262142-12-31T23:30:00", "%Y-%m-%dT%H:%M:%S").unwrap();
+        assert_eq!(local_stamp(last, ny), None);
+        assert!(local_time("2027-03-14T02:30:00", ny).is_some());
+    }
 
     #[test]
     fn alarm_durations_and_times() {

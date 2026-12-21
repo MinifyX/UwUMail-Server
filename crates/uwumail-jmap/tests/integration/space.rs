@@ -589,4 +589,8 @@ async fn year_reviews_are_asked_for_and_offered_once_in_december() {
     server.settings(json!({ "space.review.december": false })).await;
     server.jmap.calendar_alerts_tick(at("2027-12-02", "10:00")).await;
     assert!(alerts.try_recv().is_err(), "off in the settings");
+    // Looked at once that year: turned on later, it waits for next December.
+    server.settings(json!({ "space.review.december": true })).await;
+    server.jmap.calendar_alerts_tick(at("2027-12-03", "10:00")).await;
+    assert!(alerts.try_recv().is_err(), "an account with the offer off is marked for the year");
 }

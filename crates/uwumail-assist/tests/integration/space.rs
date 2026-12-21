@@ -128,6 +128,43 @@ async fn empty_answers_stay_in_the_inbox_and_undo_keeps_edits() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn journal_undo_keeps_what_the_person_added_and_their_own_words() {
+    let rig = rig().await;
+    let (mia, store) = (rig.mia.id, &rig.store);
+    let entry_of = |date: &'static str| async move {
+        let day = json!({ "after": date, "before": format!("{date}T") });
+        store.space_query(mia, Kind::Journal, Some(day), None).await.unwrap()
+    };
+    // An entry made by the sort that got a mood since: undo takes the text, the entry stays.
+    let note = id(&store.space_capture(mia, "Gut".into()).await.unwrap()["id"], "sn");
+    let sorted = vec![SpaceResult::Journal { date: "2026-06-01".into(), text: "Gut".into() }];
+    store.space_apply(mia, note, sorted).await.unwrap();
+    let made = entry_of("2026-06-01").await;
+    store.space_update(mia, Kind::Journal, made[0], object(json!({ "mood": 4 }))).await.unwrap();
+    store.space_undo(mia, note).await.unwrap();
+    let kept = store.space_get(mia, Kind::Journal, Some(made.clone())).await.unwrap();
+    assert_eq!((kept.len(), kept[0]["text"].as_str(), kept[0]["mood"].as_i64()), (1, Some(""), Some(4)), "{kept:?}");
+
+    // The added text moved into the person's words: undo leaves them alone.
+    let note = id(&store.space_capture(mia, "Gut".into()).await.unwrap()["id"], "sn");
+    let sorted = vec![SpaceResult::Journal { date: "2026-06-01".into(), text: "Gut".into() }];
+    store.space_apply(mia, note, sorted).await.unwrap();
+    let edited = object(json!({ "text": "Gut gelaunt" }));
+    store.space_update(mia, Kind::Journal, made[0], edited).await.unwrap();
+    store.space_undo(mia, note).await.unwrap();
+    let kept = store.space_get(mia, Kind::Journal, Some(made)).await.unwrap();
+    assert_eq!(kept[0]["text"], "Gut gelaunt");
+
+    // Untouched, a made entry goes again.
+    let note = id(&store.space_capture(mia, "Toll".into()).await.unwrap()["id"], "sn");
+    let sorted = vec![SpaceResult::Journal { date: "2026-07-01".into(), text: "Toll".into() }];
+    store.space_apply(mia, note, sorted).await.unwrap();
+    assert_eq!(entry_of("2026-07-01").await.len(), 1);
+    store.space_undo(mia, note).await.unwrap();
+    assert!(entry_of("2026-07-01").await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn many_notes_are_sorted_one_after_the_other_and_failures_marked() {
     let rig = rig().await;
     let (mia, store) = (rig.mia.id, &rig.store);
@@ -139,8 +176,11 @@ async fn many_notes_are_sorted_one_after_the_other_and_failures_marked() {
             if i == 4 { "no json".to_owned() } else { json!({ "items": [item("task", "x", json!({}))] }).to_string() };
         rig.fake.push(Reply::Json(200, chat(&answer), vec![]));
     }
-    // Asked twice (capture, then process): sorted once.
-    rig.assist.spawn_space_sort(rig.mia.clone(), ids.clone());
+    // One ask per capture queues behind the person's one worker, in order (the fake answers in
+    // order, so parallel jobs would mix them up); asked again (process): sorted once.
+    for note in &ids {
+        rig.assist.spawn_space_sort(rig.mia.clone(), vec![*note]);
+    }
     rig.assist.spawn_space_sort(rig.mia.clone(), ids.clone());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
@@ -175,8 +215,10 @@ async fn writing_prompts_read_recent_entries_but_never_private_ones() {
     let sent = rig.fake.seen()[0].body.to_string();
     assert!(sent.contains("Kaffee mit Nyu") && sent.contains("German"), "{sent}");
     assert!(!sent.contains("Geheimnis"), "a private entry went to the model");
-    // Once a day: the second ask is answered without the model.
-    assert_eq!(rig.assist.space_prompt(&rig.mia, date, "de").await.unwrap(), "Wie war der Kaffee?");
+    // Once a day: the second ask is answered without the model, in any German tag.
+    for tag in ["de", "de-AT", "de-x-1"] {
+        assert_eq!(rig.assist.space_prompt(&rig.mia, date, tag).await.unwrap(), "Wie war der Kaffee?");
+    }
     assert_eq!(rig.fake.seen().len(), 1);
 }
 
