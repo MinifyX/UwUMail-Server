@@ -256,6 +256,8 @@ impl Assist {
     /// An AI writing prompt for the person's journal on `date`, once a day: the model gets the
     /// date and up to three recent entries that are not private (docs/jmap-space.md#writing-prompts).
     pub async fn space_prompt(&self, account: &Account, date: NaiveDate, language: &str) -> Result<String> {
+        // Only German and English are known: other tags share their cache slot, not a new request.
+        let language = if language.starts_with("de") { "de" } else { "en" };
         if let Some((_, _, text)) = self
             .inner
             .prompts
@@ -294,18 +296,41 @@ impl Assist {
         Ok(text)
     }
 
-    /// [`Assist::space_sort`] for these notes one after the other, in the background: one job, so
-    /// a long list does not crowd out the person's other requests. A busy assistant is asked again
-    /// a few times; a failure leaves the note in the inbox with `sortError`, where nothing is lost.
-    /// A note already being sorted is skipped.
+    /// [`Assist::space_sort`] for these notes one after the other, in the background: one job per
+    /// person, which later calls (one per capture) queue up behind, so a burst does not crowd out
+    /// the person's other requests. A busy assistant is asked again a few times; a failure leaves
+    /// the note in the inbox with `sortError`, where nothing is lost. A note already being sorted
+    /// is skipped.
     pub fn spawn_space_sort(&self, account: Account, note_ids: Vec<i64>) {
         let assist = self.clone();
         let note_ids: Vec<i64> = {
             let mut sorting = assist.inner.sorting.lock().unwrap_or_else(|e| e.into_inner());
             note_ids.into_iter().filter(|id| sorting.insert(*id)).collect()
         };
+        {
+            let mut queues = assist.inner.sort_queues.lock().unwrap_or_else(|e| e.into_inner());
+            match queues.entry(account.id) {
+                // The person's worker is running and takes these too.
+                std::collections::hash_map::Entry::Occupied(mut queue) => {
+                    queue.get_mut().extend(note_ids);
+                    return;
+                }
+                std::collections::hash_map::Entry::Vacant(queue) => {
+                    queue.insert(note_ids.into());
+                }
+            }
+        }
         tokio::spawn(async move {
-            for note_id in note_ids {
+            loop {
+                let next = {
+                    let mut queues = assist.inner.sort_queues.lock().unwrap_or_else(|e| e.into_inner());
+                    let next = queues.get_mut(&account.id).and_then(|queue| queue.pop_front());
+                    if next.is_none() {
+                        queues.remove(&account.id);
+                    }
+                    next
+                };
+                let Some(note_id) = next else { break };
                 let mut outcome = Err(AssistError::Busy);
                 for attempt in 0..5u32 {
                     outcome = assist.space_sort(&account, note_id).await;
@@ -551,6 +576,12 @@ pub fn review_text(review: &Map<String, Value>, counts: &[(i32, usize)], languag
 }
 
 impl Assist {
+    /// Whether a year review of this person is running, so a second ask is refused before the
+    /// whole Space is read for it.
+    pub fn space_reviewing(&self, account_id: i64) -> bool {
+        self.inner.reviewing.lock().unwrap_or_else(|e| e.into_inner()).contains(&account_id)
+    }
+
     /// Starts a year review of `years` (the caller checks them) in `language`: the pending journal
     /// entry's id, which the client follows. One at a time per person ([`AssistError::Busy`]);
     /// [`AssistError::Unavailable`] without a provider.
