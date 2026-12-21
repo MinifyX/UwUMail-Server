@@ -26,7 +26,8 @@ The one other push is a `CalendarAlert` for a subscription whose `types` are
 subscriptions whose `types` are `null` or name `SpaceReminder`, with the task's title only when
 encrypted (see [jmap-space.md](jmap-space.md#reminders)); Space's evening review to those naming
 `SpaceReview` (`null` is not enough), its done tasks only when encrypted
-(see [jmap-space.md](jmap-space.md#evening-review)).
+(see [jmap-space.md](jmap-space.md#evening-review)), and the December offer of a year review to
+those naming `SpaceYearReview` (see [jmap-space.md](jmap-space.md#year-review)).
 A subscription that came with keys and whose `types` name `VerificationCode`
 (`null` is not enough) also gets each new sign-in code, encrypted, as soon as
 it arrives (see [jmap-verification.md](jmap-verification.md#web-push)).

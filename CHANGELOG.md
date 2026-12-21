@@ -33,6 +33,16 @@ release. Versions follow semver; `-beta.N` versions are pre-releases.
   and AI results carry `suggestedLinks` to contacts they name. Tasks show `completedAt` and
   `repeats`. New settings `space.journal.mood`, `.photos`, `.prompts`, `.review` (in the presets)
   and `.reviewTime`. Migration 0121. Photos from Immich are not offered yet.
+- Space, phase 5 (docs/jmap-space.md#year-review): `Space/review` writes an AI review of one to
+  five years in the background (feature `space`, daily limits) as a journal entry of its own with
+  `review` (counts per year, themes, people, highlights, a comparison for several years, or an
+  `error` like `sortError`); a single past year is kept on 31 December, else on the day asked.
+  The model reads done tasks, notes and journal entries that are not private (text and mood),
+  the names of linked contacts and counts per month, trimmed to 60,000 characters; never a private
+  entry or another review. The new setting `space.review.december` (in the presets, off in
+  `quiet`) pushes `SpaceYearReview` once from 1 December, 18:00, without asking the AI. Journal
+  entries take the filter `review`. Migration 0122 rebuilds `space_journal` so a review can share
+  a day with the day's entry.
 
 ## 0.60.2
 
