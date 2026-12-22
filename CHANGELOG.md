@@ -3,6 +3,14 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.61.1
+
+Webmail only; no migration.
+
+- The webmail moves to 0.56.0: deleting a mail takes it out of the list at once while Nyu plays and
+  the server deletes in the background (a failure brings the mail back with a message), and the
+  new notifications from UwUSuite-Design 2.7.
+
 ## 0.61.0
 
 Update the server before the webmail and the apps. Space AI sorting is on by default where an AI
