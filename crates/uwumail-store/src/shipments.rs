@@ -672,6 +672,41 @@ fn replay(tx: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// The shipments of an account whose events name `email_id`, oldest first.
+fn mail_shipments(conn: &Connection, account_id: i64, email_id: i64) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT DISTINCT e.shipment_id FROM shipment_events e JOIN shipments s ON s.id = e.shipment_id
+         WHERE e.email_id = ?1 AND s.account_id = ?2 ORDER BY e.shipment_id",
+    )?;
+    Ok(stmt.query_map(params![email_id, account_id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Moves one mail from the tracking mailbox back to `to` (the Inbox). Returns the modseq it used.
+fn move_mail_back(tx: &Transaction<'_>, account_id: i64, email_id: i64, to: Option<i64>) -> Result<Option<i64>> {
+    let (Some(from), Some(to)) = (role_mailbox(tx, account_id, MailboxRole::Shipments)?, to) else {
+        return Ok(None);
+    };
+    let there: bool = tx
+        .prepare_cached("SELECT 1 FROM email_mailboxes WHERE email_id = ?1 AND mailbox_id = ?2")?
+        .exists(params![email_id, from])?;
+    if !there {
+        return Ok(None);
+    }
+    let mut batch = Batch { by_hand: false, by_server: true, ..Batch::new(account_id) };
+    let mailboxes = MailboxesChange::Patch(vec![(from, false), (to, true)]);
+    update_one(tx, &mut batch, &EmailUpdate { id: email_id, mailboxes, ..Default::default() })?;
+    Ok(batch.modseq)
+}
+
+/// What [`Store::record_shipment_asked`] did: the shipment the mail is about now (`None` when it
+/// names no number and no order), whether it is new, and the sender it learned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskedShipment {
+    pub id: Option<i64>,
+    pub created: bool,
+    pub learned_sender: Option<String>,
+}
+
 /// Other orders of one mail looked at for a shared parcel.
 const MAX_MORE_ORDERS: usize = 10;
 
@@ -1279,6 +1314,7 @@ impl Store {
         number: String,
         title: Option<String>,
         client_name: Option<String>,
+        email_id: Option<i64>,
     ) -> Result<i64> {
         let number: String = number.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase();
         if number.is_empty()
@@ -1304,6 +1340,19 @@ impl Store {
                         |row| row.get(0),
                     )
                     .optional()?;
+                // The mail the parcel was in („Als Paket erkennen“ found no number), the person's own.
+                if let Some(email_id) = email_id {
+                    let mine = tx
+                        .prepare_cached("SELECT 1 FROM emails WHERE id = ?1 AND account_id = ?2")?
+                        .exists(params![email_id, account_id])?;
+                    if !mine {
+                        return Err(StoreError::Invalid("emailId is no mail of this account".into()));
+                    }
+                    tx.execute(
+                        "DELETE FROM shipment_ignored WHERE account_id = ?1 AND kind = 'email' AND value = ?2",
+                        params![account_id, email_id.to_string()],
+                    )?;
+                }
                 if known.is_some() {
                     return Err(StoreError::Rule {
                         code: "alreadyExists",
@@ -1340,7 +1389,7 @@ impl Store {
                     text: None,
                     location: None,
                     source: "client".into(),
-                    email_id: None,
+                    email_id,
                     client_name,
                 };
                 add_event(tx, id, &event)?;
@@ -1494,6 +1543,10 @@ impl Store {
                     let carrier = |sender: &&str| sender.rsplit_once('@').is_some_and(|(_, host)| Carrier::of_host(host).is_some());
                     if let Some(sender) = sender.as_deref().filter(|sender| ignore_senders && !carrier(sender)) {
                         ignore(tx, account_id, "sender", sender)?;
+                        tx.execute(
+                            "DELETE FROM shipment_ignored WHERE account_id = ?1 AND kind = 'learned' AND value = ?2",
+                            params![account_id, sender],
+                        )?;
                     }
                 }
                 // No parcel after all: its mail is the person's again.
@@ -1535,6 +1588,170 @@ impl Store {
             Ok(())
         })
         .await
+    }
+
+    /// The senders the person taught that their mail is about parcels („Künftige Mails von diesem
+    /// Absender auch erkennen“), oldest first (`Shipment/learned`).
+    pub async fn shipment_learned_senders(&self, account_id: i64) -> Result<Vec<IgnoredSender>> {
+        self.read(move |conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, value FROM shipment_ignored WHERE account_id = ?1 AND kind = 'learned' ORDER BY id",
+            )?;
+            let rows =
+                stmt.query_map([account_id], |row| Ok(IgnoredSender { id: row.get(0)?, sender: row.get(1)? }))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+        .await
+    }
+
+    /// Takes taught senders off again; unknown ids are passed over.
+    pub async fn remove_shipment_learned_senders(&self, account_id: i64, ids: Vec<i64>) -> Result<()> {
+        self.write(move |tx| {
+            for id in ids {
+                tx.execute(
+                    "DELETE FROM shipment_ignored WHERE id = ?1 AND account_id = ?2 AND kind = 'learned'",
+                    params![id, account_id],
+                )?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Whether the person taught that mail from `sender` is about parcels.
+    pub async fn shipment_sender_learned(&self, account_id: i64, sender: String) -> Result<bool> {
+        let sender = sender.to_lowercase();
+        self.read(move |conn| ignored(conn, account_id, "learned", &sender)).await
+    }
+
+    /// Notes a parcel in one mail because the person says it is one („Als Paket erkennen“,
+    /// docs/jmap-shipments.md, `Shipment/fromEmail`): what said otherwise before (the mail, its
+    /// sender, the number or order put aside as „Kein Paket“) is lifted, and the event is the
+    /// person's (`client`), so a look back or a later reading never takes it away. With
+    /// `learn_sender` the sender's later mail passes as parcel mail too. `facts` without a number
+    /// and an order make no shipment.
+    pub async fn record_shipment_asked(
+        &self,
+        account_id: i64,
+        email_id: i64,
+        facts: ShipmentFacts,
+        learn_sender: bool,
+        client_name: Option<String>,
+    ) -> Result<AskedShipment> {
+        let client_name = limited(client_name.as_deref(), CLIENT_MAX_CHARS, "the app")?;
+        let (asked, modseq) = self
+            .write(move |tx| {
+                if !enabled(tx, account_id)? {
+                    return Err(StoreError::Rule {
+                        code: "shipmentsOff",
+                        message: "shipments are switched off for this account".into(),
+                    });
+                }
+                let (received_at, subject, sender): (i64, String, Option<String>) = tx
+                    .query_row(
+                        "SELECT received_at, subject, lower(json_extract(from_addr, '$[0].email'))
+                         FROM emails WHERE id = ?1 AND account_id = ?2",
+                        params![email_id, account_id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )
+                    .optional()?
+                    .ok_or_else(|| StoreError::NotFound(format!("email {email_id}")))?;
+                let lift = |kind: &str, value: &str| {
+                    tx.execute(
+                        "DELETE FROM shipment_ignored WHERE account_id = ?1 AND kind = ?2 AND value = ?3",
+                        params![account_id, kind, value],
+                    )
+                };
+                lift("email", &email_id.to_string())?;
+                for number in &facts.numbers {
+                    lift("number", number)?;
+                }
+                if let Some(order) = &facts.order_ref {
+                    lift("order", order)?;
+                }
+                let mut learned = None;
+                if let Some(sender) = sender.as_deref().filter(|sender| sender.contains('@')) {
+                    lift("sender", sender)?;
+                    if learn_sender {
+                        ignore(tx, account_id, "learned", sender)?;
+                        learned = Some(sender.to_owned());
+                    }
+                }
+                // New rows get ids above the highest one, so a card at or below it was there before.
+                let newest: i64 = tx.query_row("SELECT coalesce(max(id), 0) FROM shipments", [], |row| row.get(0))?;
+                let mut modseq = None;
+                if !facts.numbers.is_empty() || facts.order_ref.is_some() {
+                    // The person vouches for the mail, so it may also end a parcel.
+                    modseq = record_mail(tx, account_id, email_id, received_at, &subject, &facts, "client", true)?;
+                    tx.execute(
+                        "UPDATE shipment_events SET client_name = ?2
+                         WHERE email_id = ?1 AND source = 'client' AND client_name IS NULL",
+                        params![email_id, client_name],
+                    )?;
+                }
+                let after = mail_shipments(tx, account_id, email_id)?;
+                let id = after.first().map(|id| parent_of(tx, *id).map(|parent| parent.unwrap_or(*id))).transpose()?;
+                let created = id.is_some_and(|id| id > newest);
+                Ok((AskedShipment { id, created, learned_sender: learned }, modseq))
+            })
+            .await?;
+        if let Some(modseq) = modseq {
+            self.notify_change(account_id, modseq);
+            self.hide_tracking_mail(account_id, email_id).await?;
+        }
+        Ok(asked)
+    }
+
+    /// Takes back what [`Store::record_shipment_asked`] did with a mail (the app's „Rückgängig“):
+    /// the person's events from it go, a shipment left without events goes as if never found (no
+    /// „Kein Paket“ is noted) and its mail returns to the Inbox; with `forget_sender` the sender is
+    /// no longer taught.
+    pub async fn undo_shipment_asked(&self, account_id: i64, email_id: i64, forget_sender: bool) -> Result<()> {
+        let modseqs = self
+            .write(move |tx| {
+                let mut modseqs = Vec::new();
+                let mut undone = false;
+                for id in mail_shipments(tx, account_id, email_id)? {
+                    let removed = tx.execute(
+                        "DELETE FROM shipment_events WHERE shipment_id = ?1 AND email_id = ?2 AND source = 'client'",
+                        params![id, email_id],
+                    )?;
+                    if removed == 0 {
+                        continue;
+                    }
+                    undone = true;
+                    let left: i64 =
+                        tx.query_row("SELECT count(*) FROM shipment_events WHERE shipment_id = ?1", [id], |row| {
+                            row.get(0)
+                        })?;
+                    if left == 0 {
+                        modseqs.push(destroy(tx, account_id, id)?);
+                    } else {
+                        replay(tx, id)?;
+                        modseqs.push(changed(tx, account_id, id, "updated")?);
+                    }
+                }
+                // A mail no shipment names any more leaves the tracking mailbox, also when the
+                // shipment it joined lives on with other mail.
+                if undone && mail_shipments(tx, account_id, email_id)?.is_empty() {
+                    let inbox = role_mailbox(tx, account_id, MailboxRole::Inbox)?;
+                    modseqs.extend(move_mail_back(tx, account_id, email_id, inbox)?);
+                }
+                if forget_sender {
+                    tx.execute(
+                        "DELETE FROM shipment_ignored WHERE account_id = ?1 AND kind = 'learned'
+                           AND value = (SELECT lower(json_extract(from_addr, '$[0].email')) FROM emails
+                                        WHERE id = ?2 AND account_id = ?1)",
+                        params![account_id, email_id],
+                    )?;
+                }
+                Ok(modseqs)
+            })
+            .await?;
+        for modseq in modseqs {
+            self.notify_change(account_id, modseq);
+        }
+        Ok(())
     }
 
     /// The other mails of the shipments a mail told of (merged ones included), newest first, at
@@ -1579,7 +1796,7 @@ impl Store {
                     rows.collect::<rusqlite::Result<_>>()?
                 };
                 tx.execute(
-                    "DELETE FROM shipment_ignored WHERE kind != 'sender' AND created_at < ?1",
+                    "DELETE FROM shipment_ignored WHERE kind NOT IN ('sender', 'learned') AND created_at < ?1",
                     [now - IGNORED_SECS],
                 )?;
                 let mut gone = Vec::with_capacity(stale.len());
@@ -2100,7 +2317,7 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         store.remove_shipment_ignored_senders(account, vec![senders[0].id]).await.unwrap();
         assert!(store.record_shipment_mail(account, third, t + 120, "Versandt".into(), new, true).await.unwrap());
         // A number added by hand is wanted again.
-        store.create_shipment(account, Carrier::Dhl, "00340434000000000001".into(), None, None).await.unwrap();
+        store.create_shipment(account, Carrier::Dhl, "00340434000000000001".into(), None, None, None).await.unwrap();
         let late = mail(&store, account).await;
         let moved = facts(&["00340434000000000001"], Some(ShipmentStatus::InTransit), None);
         assert!(store.record_shipment_mail(account, late, t + 180, "Unterwegs".into(), moved, true).await.unwrap());
@@ -2258,10 +2475,14 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         let (store, _dir, account) = setup().await;
         // The migration queued none: the account came after it.
         store.shipment_rescan_progress(account, 0, 0, true).await.unwrap();
-        let id =
-            store.create_shipment(account, Carrier::Ups, "1z 999 aa1 0123456784".into(), None, None).await.unwrap();
+        let id = store
+            .create_shipment(account, Carrier::Ups, "1z 999 aa1 0123456784".into(), None, None, None)
+            .await
+            .unwrap();
         assert_eq!(store.shipments(account, None).await.unwrap()[0].number.as_deref(), Some("1Z999AA10123456784"));
-        assert!(store.create_shipment(account, Carrier::Ups, "1Z999AA10123456784".into(), None, None).await.is_err());
+        assert!(
+            store.create_shipment(account, Carrier::Ups, "1Z999AA10123456784".into(), None, None, None).await.is_err()
+        );
 
         let mut off = Map::new();
         off.insert("shipments".into(), json!("off"));
@@ -2512,5 +2733,20 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         assert_eq!(left[0].number.as_deref(), Some("00340434000000000012"));
         assert_eq!(left[0].status, ShipmentStatus::Shipped);
         assert_eq!(left[0].email_ids(), vec![real]);
+    }
+
+    #[tokio::test]
+    async fn a_taught_sender_outlives_the_daily_sweep() {
+        let (store, _dir, account) = setup().await;
+        let one = mail_from(&store, account, "news@shop.example").await;
+        let asked = store.record_shipment_asked(account, one, facts(&[], None, None), true, None).await.unwrap();
+        assert_eq!(asked.learned_sender.as_deref(), Some("news@shop.example"));
+        // As if taught 91 days ago.
+        store
+            .write(|tx| Ok(tx.execute("UPDATE shipment_ignored SET created_at = created_at - 91 * 86400", [])?))
+            .await
+            .unwrap();
+        store.prune_shipments().await.unwrap();
+        assert!(store.shipment_sender_learned(account, "news@shop.example".into()).await.unwrap());
     }
 }

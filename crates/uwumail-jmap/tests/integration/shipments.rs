@@ -500,3 +500,111 @@ async fn cards_are_put_together_and_what_was_deleted_stays_away() {
     deliver(&server, &next.replace("shipped-2@", "shipped-3@")).await;
     assert_eq!(call(&server, "Shipment/get", all).await["list"].as_array().unwrap().len(), 2);
 }
+
+/// A shop's newsletter that also names the parcel: the rules take it for advertising.
+const NEWSLETTER: &str = "From: Beispielshop <news@shop.example>
+To: mini@example.org
+Subject: Frohe Weihnachten von Beispielshop
+Date: Wed, 23 Dec 2026 03:34:00 +0100
+Message-ID: <xmas-1@shop.example>
+List-Unsubscribe: <https://shop.example/abmelden>
+Content-Type: text/plain; charset=utf-8
+
+20 % Rabatt mit dem Gutschein XMAS!
+Ihr Paket 00340434161234567890 ist bei DHL.
+";
+
+const NO_NUMBER: &str = "From: Beispielshop <news@shop.example>
+To: mini@example.org
+Subject: Frohe Weihnachten von Beispielshop
+Date: Wed, 23 Dec 2026 04:00:00 +0100
+Message-ID: <xmas-2@shop.example>
+Content-Type: text/plain; charset=utf-8
+
+Ihr Geschenk ist schon unterwegs.
+";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mail_the_person_calls_a_parcel_becomes_one_and_can_be_taken_back() {
+    let server = server().await;
+    let account = server.account_id(MINI).await;
+    let session = server.session_of(MINI).await;
+    assert_eq!(session["accounts"][&account]["accountCapabilities"][SHIPMENTS]["fromEmail"], true);
+    assert!(shipment(&Mail::parse(NEWSLETTER.replace('\n', "\r\n").as_bytes())).is_none(), "the rules miss it");
+    let email = server.deliver(MINI, NEWSLETTER).await;
+
+    let asked = call(&server, "Shipment/fromEmail", json!({ "accountId": account, "emailId": email })).await;
+    assert_eq!(asked["found"], true, "{asked}");
+    assert_eq!(asked["created"], true, "{asked}");
+    assert_eq!(asked["learnedSender"], "news@shop.example");
+    let card = &asked["shipment"];
+    assert_eq!(card["number"], "00340434161234567890", "{asked}");
+    assert_eq!(card["carrier"], "dhl");
+    assert_eq!(card["emailIds"], json!([email]));
+    assert_eq!(card["events"][0]["source"], "client");
+    let id = card["id"].as_str().unwrap().to_owned();
+    // Asking again changes nothing.
+    let again = call(&server, "Shipment/fromEmail", json!({ "accountId": account, "emailId": email })).await;
+    assert_eq!((again["created"].clone(), again["shipment"]["id"].clone()), (json!(false), json!(id)), "{again}");
+
+    let learned = call(&server, "Shipment/learned", json!({ "accountId": account })).await;
+    assert_eq!(learned["list"][0]["sender"], "news@shop.example", "{learned}");
+
+    // Undo: the card goes, and so does the taught sender.
+    let undo = json!({ "accountId": account, "emailId": email, "undo": true, "forgetSender": true });
+    assert_eq!(call(&server, "Shipment/fromEmail", undo).await["undone"], true);
+    let gone = call(&server, "Shipment/get", json!({ "accountId": account, "ids": [id] })).await;
+    assert_eq!(gone["notFound"], json!([id]), "{gone}");
+    assert_eq!(call(&server, "Shipment/learned", json!({ "accountId": account })).await["list"], json!([]));
+
+    // A second mail about the same parcel joins the card; undoing it brings that mail back to
+    // the Inbox while the card lives on with the first.
+    let only = |mail: &str| json!({ "accountId": account, "emailId": mail, "learnSender": false });
+    let first = call(&server, "Shipment/fromEmail", only(&email)).await;
+    let id = first["shipment"]["id"].as_str().unwrap_or_else(|| panic!("{first}")).to_owned();
+    // Another status, so the two events differ even when both mails come in the same second.
+    let later = NEWSLETTER.replace("xmas-1@", "xmas-3@").replace("ist bei DHL", "wurde zugestellt");
+    let second = server.deliver(MINI, &later).await;
+    let joined = call(&server, "Shipment/fromEmail", only(&second)).await;
+    assert_eq!((joined["created"].clone(), joined["shipment"]["id"].clone()), (json!(false), json!(id)), "{joined}");
+    let inbox = server.store.mailboxes(server.id(MINI).await).await.unwrap();
+    let inbox = format!("m{}", inbox.iter().find(|m| m.role == Some(MailboxRole::Inbox)).unwrap().id);
+    let in_inbox = |mail: String| {
+        let (server, inbox, account) = (&server, &inbox, &account);
+        async move {
+            let using = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"];
+            let get =
+                json!([["Email/get", { "accountId": account, "ids": [mail], "properties": ["mailboxIds"] }, "0"]]);
+            let got = server.api_using(MINI, &using, get).await;
+            args(&got, 0, "Email/get")["list"][0]["mailboxIds"].get(inbox).is_some()
+        }
+    };
+    assert!(!in_inbox(second.clone()).await, "tracking mail leaves the Inbox");
+    let undo = json!({ "accountId": account, "emailId": second, "undo": true });
+    assert_eq!(call(&server, "Shipment/fromEmail", undo).await["undone"], true);
+    assert!(in_inbox(second.clone()).await, "the undone mail is back in the Inbox");
+    let kept = call(&server, "Shipment/get", json!({ "accountId": account, "ids": [id] })).await;
+    assert_eq!(kept["list"][0]["emailIds"], json!([email]), "{kept}");
+    let undo = json!({ "accountId": account, "emailId": email, "undo": true });
+    assert_eq!(call(&server, "Shipment/fromEmail", undo).await["undone"], true);
+
+    // Nothing to follow: a suggestion for the app's dialog, whose create ties the mail.
+    let other = server.deliver(MINI, NO_NUMBER).await;
+    let arguments = json!({ "accountId": account, "emailId": other, "learnSender": false });
+    let asked = call(&server, "Shipment/fromEmail", arguments).await;
+    assert_eq!(asked["found"], false, "{asked}");
+    assert_eq!(asked["shipment"], Value::Null);
+    assert_eq!(asked["suggestion"]["merchant"], "Beispielshop", "{asked}");
+    assert_eq!(asked["learnedSender"], Value::Null);
+    let create = json!({ "accountId": account, "create": { "c1": {
+        "carrier": "dhl", "number": NEXT, "title": "Beispielshop", "emailId": other
+    } } });
+    let created = call(&server, "Shipment/set", create).await;
+    let new = created["created"]["c1"]["id"].as_str().unwrap_or_else(|| panic!("{created}")).to_owned();
+    let got = call(&server, "Shipment/get", json!({ "accountId": account, "ids": [new] })).await;
+    assert_eq!(got["list"][0]["emailIds"], json!([other]), "{got}");
+
+    let missing = json!([["Shipment/fromEmail", { "accountId": account, "emailId": "e999999" }, "0"]]);
+    let missing = server.api_using(MINI, &USING, missing).await;
+    assert_eq!(args(&missing, 0, "error")["type"], "notFound", "{missing:?}");
+}

@@ -252,7 +252,11 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
                     MASKED: {},
                     UNSUBSCRIBE: {},
                     VERIFICATION: {},
-                    SHIPMENTS: { "maxEvents": uwumail_store::SHIPMENT_MAX_EVENTS, "maxRescanDays": uwumail_store::SHIPMENT_RESCAN_MAX_DAYS },
+                    SHIPMENTS: {
+                        "maxEvents": uwumail_store::SHIPMENT_MAX_EVENTS,
+                        "maxRescanDays": uwumail_store::SHIPMENT_RESCAN_MAX_DAYS,
+                        "fromEmail": true
+                    },
                     RECEIPTS: {
                         "graceDays": uwumail_store::RECEIPT_GRACE_DAYS,
                         "retentionYears": uwumail_store::RECEIPT_RETENTION_YEARS,

@@ -19,13 +19,14 @@ parcel, by its number only and at fixed addresses, never through a link from a m
 and in the `accountCapabilities` of the person's own account only:
 
 ```json
-"urn:uwumail:jmap:shipments": { "maxEvents": 200, "maxRescanDays": 90, "lookupCarriers": ["dhl", "deutschePost"] }
+"urn:uwumail:jmap:shipments": { "maxEvents": 200, "maxRescanDays": 90, "fromEmail": true, "lookupCarriers": ["dhl", "deutschePost"] }
 ```
 
 | Property | |
 | --- | --- |
 | `maxEvents` | events one shipment keeps, and that one `addEvents` may bring |
 | `maxRescanDays` | the furthest `Shipment/rescan` looks back, in days |
+| `fromEmail` | `true` when the server knows `Shipment/fromEmail` and `Shipment/learned` and takes `emailId` in `create`. Apps hide „Als Paket erkennen“ without it |
 | `lookupCarriers` | the carriers the server asks itself for this account (see [Carrier lookup](#carrier-lookup)); `[]` while the lookup is off for the server or the account |
 
 An app password with the usage `mail` is enough.
@@ -191,6 +192,8 @@ limits, and the cost limits. A failed ask never stops the labels.
 | `Shipment/queryChanges` | always `cannotCalculateChanges`; query again |
 | `Shipment/set` | create, update, destroy, below |
 | `Shipment/rescan` | look back through older mail, below |
+| `Shipment/fromEmail` | „Als Paket erkennen“: this mail is about a parcel, below |
+| `Shipment/learned` | the senders taught to be parcel mail, below |
 
 Changes come as the data type `Shipment` over EventSource, WebSocket and
 [push](jmap-push.md) like `Email`.
@@ -213,7 +216,9 @@ the most recently updated come first.
 
 ### Shipment/set
 
-- **create** takes `carrier`, `number` and an optional `title`, for a parcel the
+- **create** takes `carrier`, `number`, an optional `title` and an optional
+  `emailId` (a mail of the person's own account the parcel was in: its event
+  carries it, so the mail shows with the shipment), for a parcel the
   person adds by hand; it starts as `shipped`. The number is normalized; the same carrier and number
   twice is `alreadyExists`, an unknown carrier or a bad number
   `invalidProperties`. The answer has `id`, `trackingUrl`, `status`,
@@ -252,6 +257,86 @@ may call it.
 This is how Home Assistant (or the app) writes the carrier's live status back:
 it reads `number` and `carrier`, asks the carrier's API itself and sends what it
 learned as `addEvents`.
+
+### Shipment/fromEmail
+
+„Als Paket erkennen“: the person says a mail is about a parcel. The server reads
+that one mail again as if it surely were shipping mail (no check whether it
+looks like a newsletter, who sent it, or whether a number has a second sign; the
+rest, such as check digits, stays), lifts what said otherwise before (the mail,
+its sender, its number or order put aside as „Kein Paket“), and notes what it
+finds. The event is the person's (`source: "client"` with `emailId` and
+`clientName`), so a look back, a migration that reads cards again or the mail
+going to Junk never takes it away. Only in the person's own account.
+
+```json
+["Shipment/fromEmail", { "accountId": "a1", "emailId": "e42", "learnSender": true }, "0"]
+```
+
+| Argument | |
+| --- | --- |
+| `emailId` | the mail, required |
+| `learnSender` | default `true`: the sender's address is taught („Künftige Mails von diesem Absender auch erkennen“); its later mail counts as parcel mail when its sender is authenticated and the spam filter does not doubt it, at delivery and in a rescan. See `Shipment/learned` |
+| `undo` | default `false`: take back what an earlier call did with this mail („Rückgängig“), see below |
+| `forgetSender` | with `undo` only: also stop teaching the sender. Send it when the answer you undo had `learnedSender` |
+
+Found (a number or an order number):
+
+```json
+["Shipment/fromEmail", {
+  "accountId": "a1", "emailId": "e42",
+  "found": true, "created": true,
+  "shipment": { "id": "s7", "carrier": "dhl", "number": "00340434000000000000", "status": "shipped", "...": "a whole Shipment as Shipment/get gives it" },
+  "suggestion": null,
+  "learnedSender": "paketankuendigung@dhl.example"
+}, "0"]
+```
+
+`created` is `false` when the mail joined a shipment that was there already
+(the same number, order or the mail itself). As with any tracking mail, a mail
+in the Inbox then moves to „Pakete“ (see [Tracking mail](#tracking-mail)).
+
+Nothing to follow (no number, no order number):
+
+```json
+["Shipment/fromEmail", {
+  "accountId": "a1", "emailId": "e42",
+  "found": false, "created": false, "shipment": null,
+  "suggestion": { "carrier": "dhl", "merchant": "Beispielshop" },
+  "learnedSender": "news@shop.example"
+}, "0"]
+```
+
+`suggestion.carrier` (a carrier id, or `null`) and `suggestion.merchant` (the
+shop or sender name, or `null`) fill the app's „Sendung hinzufügen“ dialog;
+its `Shipment/set` `create` sends `emailId` to tie the mail to the new shipment.
+
+Undo:
+
+```json
+["Shipment/fromEmail", { "accountId": "a1", "emailId": "e42", "undo": true, "forgetSender": true }, "0"]
+→ ["Shipment/fromEmail", { "accountId": "a1", "emailId": "e42", "undone": true }, "0"]
+```
+
+The person's events from that mail go. A shipment left without events goes
+without being noted as „Kein Paket“ (`Shipment/changes` reports it destroyed)
+and its mail returns from „Pakete“ to the Inbox; one with other events only
+loses the mail and plays its status again. The lifted „Kein Paket“ notes do not
+come back.
+
+Errors: `invalidArguments` (no `emailId`, a flag that is not a boolean),
+`notFound` (no such mail in the account), `forbidden` (shipments are off),
+`accountNotSupportedByMethod` (someone else's account).
+
+### Shipment/learned
+
+`{ "accountId" }` answers `{ "accountId", "list": [{ "id", "sender" }] }`: the
+senders taught with `learnSender`, oldest first. They stay until removed here
+(no expiry). With `"remove": ["3", …]` (at
+most 500 ids from the list) they are taken off first. Only the owner of the
+account may call it. Putting a sender on the `Shipment/ignored` list
+(`onDestroyIgnoreSenders`) takes it off this one, and `Shipment/fromEmail`
+takes it off that one.
 
 ### Shipment/rescan
 

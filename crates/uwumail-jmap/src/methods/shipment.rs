@@ -425,7 +425,7 @@ fn refused(err: StoreError) -> SetError {
 }
 
 const UPDATABLE: &[&str] = &["title", "hidden", "addEvents", "removeEvents", "mergeIds", "unmergeIds"];
-const CREATABLE: &[&str] = &["carrier", "number", "title"];
+const CREATABLE: &[&str] = &["carrier", "number", "title", "emailId"];
 
 fn check_known(object: &Map<String, Value>, allowed: &[&str]) -> Result<(), SetError> {
     match object.keys().find(|key| !allowed.contains(&key.as_str())) {
@@ -458,10 +458,19 @@ pub async fn set(ctx: &mut Ctx<'_>, args: &Value) -> MethodResult<Value> {
                     .ok_or_else(|| SetError::invalid_properties(&["number"], "number is required"))?
                     .to_owned();
                 let title = text(object, "title")?.map(str::to_owned);
+                let email = text(object, "emailId")?
+                    .map(|email| {
+                        ctx.parse_id('e', email)
+                            .ok_or_else(|| SetError::invalid_properties(&["emailId"], "emailId is no mail id"))
+                    })
+                    .transpose()?;
+                if email.is_some() && ctx.shared.is_some() {
+                    return Err(SetError::invalid_properties(&["emailId"], "only in one's own account"));
+                }
                 if !inbox_allows(ctx, "w").await.map_err(|_| SetError::not_found())? {
                     return Err(SetError::new("forbidden", "adding a shipment needs the right to change the Inbox"));
                 }
-                store.create_shipment(account_id, carrier, number, title, client.clone()).await.map_err(refused)
+                store.create_shipment(account_id, carrier, number, title, client.clone(), email).await.map_err(refused)
             }
             .await;
             match result {
@@ -573,6 +582,83 @@ pub async fn ignored(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     let list = store.shipment_ignored_senders(ctx.account.id).await?;
     let list: Vec<Value> = list.iter().map(|one| json!({ "id": one.id.to_string(), "sender": one.sender })).collect();
     Ok(json!({ "accountId": ctx.account_id(), "list": list }))
+}
+
+/// The senders the person taught that their mail is about parcels; `remove` takes some off first.
+pub async fn learned(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let store = &ctx.jmap.store;
+    if let Some(remove) = args.get("remove").filter(|remove| !remove.is_null()) {
+        let ids = remove.as_array().filter(|ids| ids.len() <= 500);
+        let ids = ids.and_then(|ids| ids.iter().map(|id| id.as_str()?.parse().ok()).collect::<Option<Vec<i64>>>());
+        let ids = ids.ok_or_else(|| MethodError::invalid_arguments("remove is a list of ids from the list"))?;
+        store.remove_shipment_learned_senders(ctx.account.id, ids).await?;
+    }
+    let list = store.shipment_learned_senders(ctx.account.id).await?;
+    let list: Vec<Value> = list.iter().map(|one| json!({ "id": one.id.to_string(), "sender": one.sender })).collect();
+    Ok(json!({ "accountId": ctx.account_id(), "list": list }))
+}
+
+/// How much of a mail „Als Paket erkennen“ reads.
+const MAX_ASKED_BYTES: usize = 4 * 1024 * 1024;
+
+/// „Als Paket erkennen“: reads one mail for a parcel as if it surely were shipping mail, and notes
+/// what it finds as the person's own; or, with `undo`, takes that back.
+pub async fn from_email(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
+    let flag = |key: &str, default: bool| match args.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(on)) => Ok(*on),
+        Some(_) => Err(MethodError::invalid_arguments(format!("{key} is true or false"))),
+    };
+    let wanted = args
+        .get("emailId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| MethodError::invalid_arguments("emailId is required"))?;
+    let (learn, undo, forget) = (flag("learnSender", true)?, flag("undo", false)?, flag("forgetSender", false)?);
+    let store = &ctx.jmap.store;
+    let account_id = ctx.account.id;
+    let record = match ctx.parse_id('e', wanted) {
+        Some(id) => store.emails_by_ids(account_id, vec![id]).await?.pop(),
+        None => None,
+    };
+    let Some(record) = record else {
+        return Err(MethodError::new("notFound", "no such mail"));
+    };
+    let shipments_off = |err: StoreError| match err {
+        StoreError::Rule { code: "shipmentsOff", message } => MethodError::new("forbidden", message),
+        other => other.into(),
+    };
+    if undo {
+        store.undo_shipment_asked(account_id, record.id, forget).await.map_err(shipments_off)?;
+        return Ok(json!({ "accountId": ctx.account_id(), "emailId": wanted, "undone": true }));
+    }
+    let raw = store.blob_prefix(&record.blob, MAX_ASKED_BYTES).await?;
+    // The sender's text, read off the async runtime.
+    let facts = tokio::task::spawn_blocking(move || uwumail_labels::shipment_asked(&uwumail_labels::Mail::parse(&raw)))
+        .await
+        .map_err(|_| MethodError::server_fail("reading the mail failed"))?;
+    let suggestion = json!({
+        "carrier": facts.carrier.as_ref().map(Carrier::id),
+        "merchant": facts.merchant,
+    });
+    let client = client_name(ctx).await;
+    let asked =
+        store.record_shipment_asked(account_id, record.id, facts, learn, client).await.map_err(shipments_off)?;
+    let shipment = match asked.id {
+        Some(number) => {
+            let tz = store.shipment_timezone(account_id).await?;
+            store.shipments(account_id, Some(vec![number])).await?.first().map(|s| Value::Object(to_json(s, tz)))
+        }
+        None => None,
+    };
+    Ok(json!({
+        "accountId": ctx.account_id(),
+        "emailId": wanted,
+        "found": shipment.is_some(),
+        "created": asked.created,
+        "shipment": shipment,
+        "suggestion": if shipment.is_none() { suggestion } else { Value::Null },
+        "learnedSender": asked.learned_sender,
+    }))
 }
 
 fn rescan_json(rescan: ShipmentRescan) -> Value {

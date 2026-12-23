@@ -3,6 +3,21 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+No migration. Update the server before the apps that offer „Als Paket erkennen“.
+
+- Parcels: a carrier's own authenticated mail is read as parcel mail even when it looks like a
+  newsletter. DHL's announcement in its Christmas layout (List-Unsubscribe, an advert for its app,
+  a shop called „… Couponing …“ in the subject) was taken for advertising and made no shipment. The
+  shop in „Ihre <Shop> c/o <Dienstleister> Sendung“ is now the shop alone.
+- „Als Paket erkennen“ (docs/jmap-shipments.md): `Shipment/fromEmail` reads one mail as parcel mail
+  on the person's word, lifts earlier „Kein Paket“ notes for it and notes the parcel as the
+  person's own (`source: "client"`, kept by rescans); without a number it answers a suggestion for
+  the „Sendung hinzufügen“ dialog, whose `create` now takes `emailId`. `learnSender` (default on)
+  teaches the sender (kept until removed), so its later authenticated mail counts as parcel mail; `Shipment/learned`
+  lists and removes taught senders. `undo` takes it back. Capability property `fromEmail: true`.
+
 ## 0.61.1
 
 Webmail only; no migration.

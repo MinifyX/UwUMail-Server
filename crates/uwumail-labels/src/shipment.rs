@@ -306,12 +306,40 @@ pub fn shipment(mail: &Mail) -> Option<ShipmentFacts> {
     let subject = fold(&mail.subject);
     let text = fold(&mail.text);
     let facts = Facts::of_folded(mail, &subject, &text);
-    shipment_of(mail, &subject, &text, &facts)
+    shipment_of(mail, &subject, &text, &facts, false)
 }
 
-pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts) -> Option<ShipmentFacts> {
+/// The shipment in a mail the person says is about a parcel („Als Paket erkennen“, or a sender
+/// they taught so): read as [`shipment`] does, but without asking whether it is shipping mail at
+/// all (newsletter, sender, a number without a second sign). Sure (0.8) once it has a number or
+/// an order; without either, what it found for the person to fill in (the shop at least).
+pub fn shipment_asked(mail: &Mail) -> ShipmentFacts {
+    let subject = fold(&mail.subject);
+    let text = fold(&mail.text);
+    let facts = Facts::of_folded(mail, &subject, &text);
+    shipment_of(mail, &subject, &text, &facts, true).unwrap_or_else(|| ShipmentFacts {
+        carrier: carrier_in(mail, &subject, &text).filter(|name| *name != "Amazon").map(Carrier::from_name),
+        numbers: Vec::new(),
+        tracking_url: None,
+        shop_tracking_url: None,
+        status: None,
+        expected: None,
+        merchant: merchant_of(mail).or_else(|| shop_in_subject(&mail.subject)),
+        order_ref: None,
+        more_orders: Vec::new(),
+        pickup: None,
+        confidence: 0.0,
+    })
+}
+
+pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts, asked: bool) -> Option<ShipmentFacts> {
+    // A carrier's own authenticated mail is about parcels even when it looks like a newsletter: DHL's
+    // seasonal announcements carry List-Unsubscribe and an advert for its app (missed 23.12.2026).
+    let carrier_sends = facts.authenticated && Carrier::of_host(mail.from_domain()).is_some();
+    let carrier_writes =
+        carrier_sends && matches!(Carrier::of_host(mail.from_domain()), Some(c) if c != Carrier::AmazonLogistics);
     // A shop's newsletter about free shipping.
-    if facts.mass_mail() && facts.sales.len() >= 2 {
+    if facts.mass_mail() && facts.sales.len() >= 2 && !carrier_writes && !asked {
         return None;
     }
     // These make no card, but their numbers are still read: delivery asks the carrier about an
@@ -319,7 +347,6 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
     // is not asked either (confidence 0, security review 0.38.1).
     // A carrier's name on mail from somewhere else is an impostor's: carriers write from their own,
     // authenticated domains. Fees for a parcel are the carrier's to ask, and phishing's.
-    let carrier_sends = facts.authenticated && Carrier::of_host(mail.from_domain()).is_some();
     let from_name = fold(&mail.from_name);
     let mut no_card = (!carrier_sends
         && (CARRIER_NAMES.iter().any(|name| has_word(&from_name, name))
@@ -333,6 +360,7 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         status_of(subject).or_else(|| confirmed_order(subject)).or_else(|| status_of(&without_progress_bar(text)));
     // A label for a return the person still has to send is no shipment yet.
     if status != Some(ShipmentStatus::Returned)
+        && !asked
         && (find_any(subject, RETURN_LABEL_WORDS).is_some() || find_any(text, RETURN_LABEL_WORDS).is_some())
     {
         return None;
@@ -382,8 +410,8 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
     }
     // Unvouched, a labelled number of an unauthenticated mail is still worth asking the carrier about.
     if numbers.is_empty()
-        && (vouched || !facts.authenticated)
-        && !facts.mass_mail()
+        && (vouched || !facts.authenticated || asked)
+        && (!facts.mass_mail() || asked)
         && let Some((carrier, number)) = tracking(mail, subject, text)
     {
         add(Carrier::from_name(carrier), number.to_ascii_uppercase(), 0.85, &mut numbers);
@@ -433,7 +461,9 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
             || find_any(text, NO_PARCEL_TEXT_WORDS).is_some();
         // An order confirmation or a shop's shipping notice without a number: by shop and order.
         // Without a status it says nothing a card could show ("Deine Bestellung bei …").
-        if !no_card
+        if asked {
+            order_ref.as_ref()?;
+        } else if !no_card
             && (order_ref.is_none()
                 || status.is_none()
                 || facts.mass_mail()
@@ -447,8 +477,6 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
     } else {
         // A number in a mail about something else: an invoice's small print, a shop's promotion.
         // A carrier writes about nothing else, Amazon about much else.
-        let carrier_writes =
-            carrier_sends && matches!(Carrier::of_host(mail.from_domain()), Some(c) if c != Carrier::AmazonLogistics);
         no_card |= !order_subject && status.is_none() && !carrier_writes;
         confidence = numbers.iter().map(|(_, _, c)| *c).fold(0.0, f32::max);
     }
@@ -457,6 +485,10 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
     }
     if no_card {
         confidence = 0.0;
+    }
+    // The person vouches for it.
+    if asked {
+        confidence = confidence.max(0.8);
     }
 
     let carrier = numbers
@@ -490,7 +522,8 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
         .flatten();
     let shop_tracking_url = if facts.authenticated { shop_link(mail) } else { None };
     Some(ShipmentFacts {
-        merchant: merchant_of(mail).or_else(|| if carrier_sends { shop_in_subject(&mail.subject) } else { None }),
+        merchant: merchant_of(mail)
+            .or_else(|| if carrier_sends || asked { shop_in_subject(&mail.subject) } else { None }),
         carrier,
         numbers,
         tracking_url,
@@ -560,7 +593,8 @@ fn shop_in_subject(subject: &str) -> Option<String> {
         .iter()
         .filter_map(|word| rest.find(word))
         .min()?;
-    let shop = rest[..end].trim();
+    // „Ferrero c/o Couponing House GmbH“: the shop, not who sends for it.
+    let shop = rest[..end].split(" c/o ").next().unwrap_or_default().trim();
     let fits = !shop.is_empty()
         && shop.chars().count() <= MAX_NAME_CHARS
         && !CARRIER_NAMES.iter().any(|name| has_word(&fold(shop), name));

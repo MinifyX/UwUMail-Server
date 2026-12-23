@@ -166,11 +166,24 @@ impl Assist {
             mail.from_trusted = crate::spam::authentic(&auth);
             let authenticated = mail.from_trusted;
             let shipment = uwumail_labels::shipment(&mail).filter(|facts| facts.confidence >= 0.8);
+            let sender = (shipment.is_none() && authenticated).then(|| mail.from.clone());
             let receipt = uwumail_labels::receipt(&mail);
-            (shipment, receipt, mail.subject, authenticated, record, raw)
+            (shipment, receipt, mail, sender, authenticated, record, raw)
         })
         .await;
-        let Ok((shipment, receipt, subject, authenticated, record, raw)) = found else { return false };
+        let Ok((shipment, receipt, mail, sender, authenticated, record, raw)) = found else { return false };
+        // A sender the person taught: its authenticated mail needs no other sign of being shipping mail.
+        let shipment = match sender {
+            Some(sender) if self.store().shipment_sender_learned(account_id, sender.clone()).await.unwrap_or(false) => {
+                let mail = mail.clone();
+                tokio::task::spawn_blocking(move || uwumail_labels::shipment_asked(&mail))
+                    .await
+                    .ok()
+                    .filter(|facts| facts.confidence >= 0.8)
+            }
+            _ => shipment,
+        };
+        let subject = mail.subject;
         // Receipts are not counted: the look back tells how many parcels it found.
         if let Some(facts) = receipt
             && let Err(err) =

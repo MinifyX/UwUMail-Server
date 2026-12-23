@@ -200,11 +200,18 @@ pub(crate) async fn shipment(
         }
         let parsed = parsed.get(message).await?;
         let authenticated = sender.vouches_for(&parsed.0.from);
+        // A sender the person taught („Künftige Mails von diesem Absender auch erkennen“) writes
+        // about parcels: its authenticated mail needs no other sign of being shipping mail.
+        let learned =
+            authenticated && !doubted && ctx.store.shipment_sender_learned(account_id, parsed.0.from.clone()).await?;
         let found = tokio::task::spawn_blocking(move || {
             let (mail, _) = &*parsed;
             let mut mail = mail.clone();
             mail.from_trusted = authenticated;
-            uwumail_labels::shipment(&mail).map(|facts| (facts, mail.subject.clone()))
+            uwumail_labels::shipment(&mail)
+                .filter(|facts| facts.confidence >= 0.8 || !learned)
+                .or_else(|| learned.then(|| uwumail_labels::shipment_asked(&mail)))
+                .map(|facts| (facts, mail.subject.clone()))
         })
         .await
         .map_err(|err| uwumail_store::StoreError::Internal(err.to_string()))?;

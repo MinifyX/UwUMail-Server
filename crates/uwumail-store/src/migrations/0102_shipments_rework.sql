@@ -4,7 +4,8 @@ ALTER TABLE shipments ADD COLUMN merged_into INTEGER REFERENCES shipments (id) O
 CREATE INDEX shipments_by_parent ON shipments (merged_into) WHERE merged_into IS NOT NULL;
 
 -- `kind`: number, order, email (of a card the person deleted; these go after 90 days) or sender
--- (an address whose mail never makes a card, until the person takes it back).
+-- (an address whose mail never makes a card, until the person takes it back). Later also
+-- learned (an address taught as parcel mail, „Als Paket erkennen“); like sender it never expires.
 CREATE TABLE shipment_ignored (
     id         INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
