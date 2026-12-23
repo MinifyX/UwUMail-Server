@@ -306,18 +306,18 @@ pub fn shipment(mail: &Mail) -> Option<ShipmentFacts> {
     let subject = fold(&mail.subject);
     let text = fold(&mail.text);
     let facts = Facts::of_folded(mail, &subject, &text);
-    shipment_of(mail, &subject, &text, &facts, false)
+    shipment_of(mail, &subject, &text, &facts, false, false)
 }
 
-/// The shipment in a mail the person says is about a parcel („Als Paket erkennen“, or a sender
-/// they taught so): read as [`shipment`] does, but without asking whether it is shipping mail at
-/// all (newsletter, sender, a number without a second sign). Sure (0.8) once it has a number or
-/// an order; without either, what it found for the person to fill in (the shop at least).
+/// The shipment in a mail the person says is about a parcel („Als Paket erkennen“): read as
+/// [`shipment`] does, but without asking whether it is shipping mail at all (newsletter, sender, a
+/// number without a second sign). Sure (0.8) once it has a number or an order; without either,
+/// what it found for the person to fill in (the shop at least).
 pub fn shipment_asked(mail: &Mail) -> ShipmentFacts {
     let subject = fold(&mail.subject);
     let text = fold(&mail.text);
     let facts = Facts::of_folded(mail, &subject, &text);
-    shipment_of(mail, &subject, &text, &facts, true).unwrap_or_else(|| ShipmentFacts {
+    shipment_of(mail, &subject, &text, &facts, true, false).unwrap_or_else(|| ShipmentFacts {
         carrier: carrier_in(mail, &subject, &text).filter(|name| *name != "Amazon").map(Carrier::from_name),
         numbers: Vec::new(),
         tracking_url: None,
@@ -332,14 +332,35 @@ pub fn shipment_asked(mail: &Mail) -> ShipmentFacts {
     })
 }
 
-pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts, asked: bool) -> Option<ShipmentFacts> {
+/// The shipment in mail from a sender the person taught („Künftige Mails von diesem Absender auch
+/// erkennen“): no question whether it is shipping mail, as with [`shipment_asked`], but nobody
+/// looked at this mail, so an impostor's or phishing's signs and a return label still make no card
+/// (security review 0.62.0, S-M1).
+pub fn shipment_taught(mail: &Mail) -> Option<ShipmentFacts> {
+    let subject = fold(&mail.subject);
+    let text = fold(&mail.text);
+    let facts = Facts::of_folded(mail, &subject, &text);
+    shipment_of(mail, &subject, &text, &facts, false, true)
+}
+
+/// `asked`: the person clicked this mail and vouches for it. `taught`: its sender was taught, so
+/// whether it is shipping mail is not asked, but no sign against a card is overridden.
+pub(crate) fn shipment_of(
+    mail: &Mail,
+    subject: &str,
+    text: &str,
+    facts: &Facts,
+    asked: bool,
+    taught: bool,
+) -> Option<ShipmentFacts> {
+    let shipping_mail = asked || taught;
     // A carrier's own authenticated mail is about parcels even when it looks like a newsletter: DHL's
     // seasonal announcements carry List-Unsubscribe and an advert for its app (missed 23.12.2026).
     let carrier_sends = facts.authenticated && Carrier::of_host(mail.from_domain()).is_some();
     let carrier_writes =
         carrier_sends && matches!(Carrier::of_host(mail.from_domain()), Some(c) if c != Carrier::AmazonLogistics);
     // A shop's newsletter about free shipping.
-    if facts.mass_mail() && facts.sales.len() >= 2 && !carrier_writes && !asked {
+    if facts.mass_mail() && facts.sales.len() >= 2 && !carrier_writes && !shipping_mail {
         return None;
     }
     // These make no card, but their numbers are still read: delivery asks the carrier about an
@@ -410,12 +431,12 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts,
     }
     // Unvouched, a labelled number of an unauthenticated mail is still worth asking the carrier about.
     if numbers.is_empty()
-        && (vouched || !facts.authenticated || asked)
-        && (!facts.mass_mail() || asked)
+        && (vouched || !facts.authenticated || shipping_mail)
+        && (!facts.mass_mail() || shipping_mail)
         && let Some((carrier, number)) = tracking(mail, subject, text)
     {
         add(Carrier::from_name(carrier), number.to_ascii_uppercase(), 0.85, &mut numbers);
-        guessed = !vouched;
+        guessed = !vouched && !shipping_mail;
     }
     no_card |= guessed;
 
@@ -461,7 +482,7 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts,
             || find_any(text, NO_PARCEL_TEXT_WORDS).is_some();
         // An order confirmation or a shop's shipping notice without a number: by shop and order.
         // Without a status it says nothing a card could show ("Deine Bestellung bei …").
-        if asked {
+        if shipping_mail {
             order_ref.as_ref()?;
         } else if !no_card
             && (order_ref.is_none()
@@ -477,7 +498,7 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts,
     } else {
         // A number in a mail about something else: an invoice's small print, a shop's promotion.
         // A carrier writes about nothing else, Amazon about much else.
-        no_card |= !order_subject && status.is_none() && !carrier_writes;
+        no_card |= !order_subject && status.is_none() && !carrier_writes && !shipping_mail;
         confidence = numbers.iter().map(|(_, _, c)| *c).fold(0.0, f32::max);
     }
     if !facts.authenticated {
@@ -523,7 +544,7 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts,
     let shop_tracking_url = if facts.authenticated { shop_link(mail) } else { None };
     Some(ShipmentFacts {
         merchant: merchant_of(mail)
-            .or_else(|| if carrier_sends || asked { shop_in_subject(&mail.subject) } else { None }),
+            .or_else(|| if carrier_sends || shipping_mail { shop_in_subject(&mail.subject) } else { None }),
         carrier,
         numbers,
         tracking_url,

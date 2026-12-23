@@ -3,10 +3,16 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.62.0
 
-No migration. Update the server before the apps that offer „Als Paket erkennen“.
+No migration. Update the server before the apps that offer „Als Paket erkennen“. The webmail moves
+to 0.57.0.
 
+- Webmail 0.57.0: Space redesigned (Heute overview with cards, a slim capture bar, sections Heute,
+  Aufgaben, Notizen and Journal), the reader's bars like Apple Mail with one complete „…“ menu,
+  „Als Paket erkennen“, on phones the reader only scrolls up and down and HTML mail runs edge to
+  edge, UwUSuite-Design 2.10.0.
+- ammonia 4.2.7 (RUSTSEC-2026-0716).
 - Parcels: a carrier's own authenticated mail is read as parcel mail even when it looks like a
   newsletter. DHL's announcement in its Christmas layout (List-Unsubscribe, an advert for its app,
   a shop called „… Couponing …“ in the subject) was taken for advertising and made no shipment. The
@@ -17,6 +23,10 @@ No migration. Update the server before the apps that offer „Als Paket erkennen
   the „Sendung hinzufügen“ dialog, whose `create` now takes `emailId`. `learnSender` (default on)
   teaches the sender (kept until removed), so its later authenticated mail counts as parcel mail; `Shipment/learned`
   lists and removes taught senders. `undo` takes it back. Capability property `fromEmail: true`.
+- Security review of „Als Paket erkennen“: a taught sender's mail still makes no card with an
+  impostor's or phishing's signs („verify your details“, parcel fees, a carrier's name on foreign
+  mail) or as a return label; `undo` keeps a parcel made by hand for the mail and forgets only a
+  sender it taught itself.
 
 ## 0.61.1
 
