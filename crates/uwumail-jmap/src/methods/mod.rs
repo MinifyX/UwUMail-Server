@@ -425,6 +425,8 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "Shipment/set" => single(shipment::set(ctx, &args).await?),
         "Shipment/rescan" => single(shipment::rescan(ctx, &args).await?),
         "Shipment/ignored" => single(shipment::ignored(ctx, &args).await?),
+        "Shipment/learned" => single(shipment::learned(ctx, &args).await?),
+        "Shipment/fromEmail" => single(shipment::from_email(ctx, &args).await?),
         "Shipment/refresh" => single(shipment::refresh(ctx, &args).await?),
         "Receipt/get" => single(receipt::get(ctx, &args).await?),
         "Receipt/changes" => single(changes(ctx, &args, "Receipt", 'r').await?),

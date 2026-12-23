@@ -470,3 +470,64 @@ async fn a_receipt_is_noted_at_delivery_and_joins_its_order() {
     store.delete_account("mini@a.test").await.unwrap();
     assert!(store.account("mini@a.test").await.unwrap().is_none());
 }
+
+/// DHL's own announcement in its Christmas layout is a parcel (missed on 23.12.2026), and a shop
+/// the person taught („Als Paket erkennen“ with its sender) needs no other sign: its newsletter
+/// naming the parcel counts, while the same newsletter from an untaught shop does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_carriers_newsletter_layout_and_a_taught_sender_make_parcels() {
+    let a = start("a.test", &["mini"], &[]).await;
+    let store = a.smtp.store();
+    let mini = store.account("mini@a.test").await.unwrap().unwrap().id;
+    for domain in ["dhl.example", "shop.example", "other.example"] {
+        a.smtp.dns_cache().pin_txt(domain, "v=spf1 ip4:127.0.0.1 -all").unwrap();
+    }
+    for name in ["_dmarc.dhl.example", "_dmarc.shop.example", "_dmarc.other.example", "relay.local"] {
+        a.smtp.dns_cache().pin_no_txt(name);
+    }
+
+    hand_in_from(&a, "paketankuendigung@dhl.example", &fixture("dhl-christmas-announcement")).await;
+    a.wait_for_mail("mini@a.test", 1).await;
+    let shipments = store.shipments(mini, None).await.unwrap();
+    assert_eq!(shipments.len(), 1, "{shipments:?}");
+    assert_eq!(shipments[0].number.as_deref(), Some("00340434161234567890"));
+    assert_eq!(shipments[0].merchant.as_deref(), Some("Beispiel Confiserie"));
+
+    let newsletter = |shop: &str, number: &str| {
+        format!(
+            "From: Shop <news@{shop}>\r\nTo: mini@a.test\r\nSubject: Frohe Weihnachten\r\n\
+             Message-ID: <{number}@{shop}>\r\nList-Unsubscribe: <https://{shop}/abmelden>\r\n\r\n\
+             20 % Rabatt mit dem Gutschein XMAS!\r\nIhr Paket {number} ist bei DHL.\r\n"
+        )
+    };
+    hand_in_from(&a, "news@other.example", &newsletter("other.example", "00340434161234567803")).await;
+    a.wait_for_mail("mini@a.test", 2).await;
+    assert_eq!(store.shipments(mini, None).await.unwrap().len(), 1, "an untaught newsletter is no parcel");
+
+    // The person called one such mail a parcel and taught its sender.
+    hand_in_from(&a, "news@shop.example", &newsletter("shop.example", "00340434161234567810")).await;
+    let mails = a.wait_for_mail("mini@a.test", 3).await;
+    let taught = mails.iter().map(|m| m.id).max().unwrap();
+    let facts = uwumail_labels::ShipmentFacts {
+        carrier: None,
+        numbers: Vec::new(),
+        tracking_url: None,
+        shop_tracking_url: None,
+        status: None,
+        expected: None,
+        merchant: None,
+        order_ref: None,
+        more_orders: Vec::new(),
+        pickup: None,
+        confidence: 0.0,
+    };
+    let asked = store.record_shipment_asked(mini, taught, facts, true, None).await.unwrap();
+    assert_eq!(asked.learned_sender.as_deref(), Some("news@shop.example"));
+    hand_in_from(&a, "news@shop.example", &newsletter("shop.example", "00340434161234567827")).await;
+    a.wait_for_mail("mini@a.test", 4).await;
+    let shipments = store.shipments(mini, None).await.unwrap();
+    assert!(
+        shipments.iter().any(|s| s.number.as_deref() == Some("00340434161234567827")),
+        "a taught sender's mail is a parcel: {shipments:?}"
+    );
+}
