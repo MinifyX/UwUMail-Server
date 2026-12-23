@@ -15,7 +15,7 @@ No migration. Update the server before the apps that offer „Als Paket erkennen
   on the person's word, lifts earlier „Kein Paket“ notes for it and notes the parcel as the
   person's own (`source: "client"`, kept by rescans); without a number it answers a suggestion for
   the „Sendung hinzufügen“ dialog, whose `create` now takes `emailId`. `learnSender` (default on)
-  teaches the sender, so its later authenticated mail counts as parcel mail; `Shipment/learned`
+  teaches the sender (kept until removed), so its later authenticated mail counts as parcel mail; `Shipment/learned`
   lists and removes taught senders. `undo` takes it back. Capability property `fromEmail: true`.
 
 ## 0.61.1

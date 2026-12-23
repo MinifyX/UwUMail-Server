@@ -331,7 +331,8 @@ Errors: `invalidArguments` (no `emailId`, a flag that is not a boolean),
 ### Shipment/learned
 
 `{ "accountId" }` answers `{ "accountId", "list": [{ "id", "sender" }] }`: the
-senders taught with `learnSender`, oldest first. With `"remove": ["3", …]` (at
+senders taught with `learnSender`, oldest first. They stay until removed here
+(no expiry). With `"remove": ["3", …]` (at
 most 500 ids from the list) they are taken off first. Only the owner of the
 account may call it. Putting a sender on the `Shipment/ignored` list
 (`onDestroyIgnoreSenders`) takes it off this one, and `Shipment/fromEmail`

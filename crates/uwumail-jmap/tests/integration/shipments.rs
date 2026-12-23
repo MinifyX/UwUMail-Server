@@ -557,6 +557,37 @@ async fn a_mail_the_person_calls_a_parcel_becomes_one_and_can_be_taken_back() {
     assert_eq!(gone["notFound"], json!([id]), "{gone}");
     assert_eq!(call(&server, "Shipment/learned", json!({ "accountId": account })).await["list"], json!([]));
 
+    // A second mail about the same parcel joins the card; undoing it brings that mail back to
+    // the Inbox while the card lives on with the first.
+    let only = |mail: &str| json!({ "accountId": account, "emailId": mail, "learnSender": false });
+    let first = call(&server, "Shipment/fromEmail", only(&email)).await;
+    let id = first["shipment"]["id"].as_str().unwrap_or_else(|| panic!("{first}")).to_owned();
+    // Another status, so the two events differ even when both mails come in the same second.
+    let later = NEWSLETTER.replace("xmas-1@", "xmas-3@").replace("ist bei DHL", "wurde zugestellt");
+    let second = server.deliver(MINI, &later).await;
+    let joined = call(&server, "Shipment/fromEmail", only(&second)).await;
+    assert_eq!((joined["created"].clone(), joined["shipment"]["id"].clone()), (json!(false), json!(id)), "{joined}");
+    let inbox = server.store.mailboxes(server.id(MINI).await).await.unwrap();
+    let inbox = format!("m{}", inbox.iter().find(|m| m.role == Some(MailboxRole::Inbox)).unwrap().id);
+    let in_inbox = |mail: String| {
+        let (server, inbox, account) = (&server, &inbox, &account);
+        async move {
+            let using = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"];
+            let get =
+                json!([["Email/get", { "accountId": account, "ids": [mail], "properties": ["mailboxIds"] }, "0"]]);
+            let got = server.api_using(MINI, &using, get).await;
+            args(&got, 0, "Email/get")["list"][0]["mailboxIds"].get(inbox).is_some()
+        }
+    };
+    assert!(!in_inbox(second.clone()).await, "tracking mail leaves the Inbox");
+    let undo = json!({ "accountId": account, "emailId": second, "undo": true });
+    assert_eq!(call(&server, "Shipment/fromEmail", undo).await["undone"], true);
+    assert!(in_inbox(second.clone()).await, "the undone mail is back in the Inbox");
+    let kept = call(&server, "Shipment/get", json!({ "accountId": account, "ids": [id] })).await;
+    assert_eq!(kept["list"][0]["emailIds"], json!([email]), "{kept}");
+    let undo = json!({ "accountId": account, "emailId": email, "undo": true });
+    assert_eq!(call(&server, "Shipment/fromEmail", undo).await["undone"], true);
+
     // Nothing to follow: a suggestion for the app's dialog, whose create ties the mail.
     let other = server.deliver(MINI, NO_NUMBER).await;
     let arguments = json!({ "accountId": account, "emailId": other, "learnSender": false });

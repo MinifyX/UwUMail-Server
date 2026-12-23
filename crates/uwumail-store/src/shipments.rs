@@ -1677,7 +1677,8 @@ impl Store {
                         learned = Some(sender.to_owned());
                     }
                 }
-                let before: Vec<i64> = mail_shipments(tx, account_id, email_id)?;
+                // New rows get ids above the highest one, so a card at or below it was there before.
+                let newest: i64 = tx.query_row("SELECT coalesce(max(id), 0) FROM shipments", [], |row| row.get(0))?;
                 let mut modseq = None;
                 if !facts.numbers.is_empty() || facts.order_ref.is_some() {
                     // The person vouches for the mail, so it may also end a parcel.
@@ -1690,7 +1691,7 @@ impl Store {
                 }
                 let after = mail_shipments(tx, account_id, email_id)?;
                 let id = after.first().map(|id| parent_of(tx, *id).map(|parent| parent.unwrap_or(*id))).transpose()?;
-                let created = id.is_some_and(|id| !before.contains(&id));
+                let created = id.is_some_and(|id| id > newest);
                 Ok((AskedShipment { id, created, learned_sender: learned }, modseq))
             })
             .await?;
@@ -1709,7 +1710,7 @@ impl Store {
         let modseqs = self
             .write(move |tx| {
                 let mut modseqs = Vec::new();
-                let inbox = role_mailbox(tx, account_id, MailboxRole::Inbox)?;
+                let mut undone = false;
                 for id in mail_shipments(tx, account_id, email_id)? {
                     let removed = tx.execute(
                         "DELETE FROM shipment_events WHERE shipment_id = ?1 AND email_id = ?2 AND source = 'client'",
@@ -1718,19 +1719,23 @@ impl Store {
                     if removed == 0 {
                         continue;
                     }
+                    undone = true;
                     let left: i64 =
                         tx.query_row("SELECT count(*) FROM shipment_events WHERE shipment_id = ?1", [id], |row| {
                             row.get(0)
                         })?;
                     if left == 0 {
-                        // Its mail is still in the tracking mailbox: the events said which it was.
-                        let moved = move_mail_back(tx, account_id, email_id, inbox)?;
-                        modseqs.extend(moved);
                         modseqs.push(destroy(tx, account_id, id)?);
                     } else {
                         replay(tx, id)?;
                         modseqs.push(changed(tx, account_id, id, "updated")?);
                     }
+                }
+                // A mail no shipment names any more leaves the tracking mailbox, also when the
+                // shipment it joined lives on with other mail.
+                if undone && mail_shipments(tx, account_id, email_id)?.is_empty() {
+                    let inbox = role_mailbox(tx, account_id, MailboxRole::Inbox)?;
+                    modseqs.extend(move_mail_back(tx, account_id, email_id, inbox)?);
                 }
                 if forget_sender {
                     tx.execute(
@@ -1791,7 +1796,7 @@ impl Store {
                     rows.collect::<rusqlite::Result<_>>()?
                 };
                 tx.execute(
-                    "DELETE FROM shipment_ignored WHERE kind != 'sender' AND created_at < ?1",
+                    "DELETE FROM shipment_ignored WHERE kind NOT IN ('sender', 'learned') AND created_at < ?1",
                     [now - IGNORED_SECS],
                 )?;
                 let mut gone = Vec::with_capacity(stale.len());
@@ -2728,5 +2733,20 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         assert_eq!(left[0].number.as_deref(), Some("00340434000000000012"));
         assert_eq!(left[0].status, ShipmentStatus::Shipped);
         assert_eq!(left[0].email_ids(), vec![real]);
+    }
+
+    #[tokio::test]
+    async fn a_taught_sender_outlives_the_daily_sweep() {
+        let (store, _dir, account) = setup().await;
+        let one = mail_from(&store, account, "news@shop.example").await;
+        let asked = store.record_shipment_asked(account, one, facts(&[], None, None), true, None).await.unwrap();
+        assert_eq!(asked.learned_sender.as_deref(), Some("news@shop.example"));
+        // As if taught 91 days ago.
+        store
+            .write(|tx| Ok(tx.execute("UPDATE shipment_ignored SET created_at = created_at - 91 * 86400", [])?))
+            .await
+            .unwrap();
+        store.prune_shipments().await.unwrap();
+        assert!(store.shipment_sender_learned(account, "news@shop.example".into()).await.unwrap());
     }
 }
