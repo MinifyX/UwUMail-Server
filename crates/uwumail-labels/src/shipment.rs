@@ -310,8 +310,13 @@ pub fn shipment(mail: &Mail) -> Option<ShipmentFacts> {
 }
 
 pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts) -> Option<ShipmentFacts> {
+    // A carrier's own authenticated mail is about parcels even when it looks like a newsletter: DHL's
+    // seasonal announcements carry List-Unsubscribe and an advert for its app (missed 23.12.2026).
+    let carrier_sends = facts.authenticated && Carrier::of_host(mail.from_domain()).is_some();
+    let carrier_writes =
+        carrier_sends && matches!(Carrier::of_host(mail.from_domain()), Some(c) if c != Carrier::AmazonLogistics);
     // A shop's newsletter about free shipping.
-    if facts.mass_mail() && facts.sales.len() >= 2 {
+    if facts.mass_mail() && facts.sales.len() >= 2 && !carrier_writes {
         return None;
     }
     // These make no card, but their numbers are still read: delivery asks the carrier about an
@@ -319,7 +324,6 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
     // is not asked either (confidence 0, security review 0.38.1).
     // A carrier's name on mail from somewhere else is an impostor's: carriers write from their own,
     // authenticated domains. Fees for a parcel are the carrier's to ask, and phishing's.
-    let carrier_sends = facts.authenticated && Carrier::of_host(mail.from_domain()).is_some();
     let from_name = fold(&mail.from_name);
     let mut no_card = (!carrier_sends
         && (CARRIER_NAMES.iter().any(|name| has_word(&from_name, name))
@@ -447,8 +451,6 @@ pub(crate) fn shipment_of(mail: &Mail, subject: &str, text: &str, facts: &Facts)
     } else {
         // A number in a mail about something else: an invoice's small print, a shop's promotion.
         // A carrier writes about nothing else, Amazon about much else.
-        let carrier_writes =
-            carrier_sends && matches!(Carrier::of_host(mail.from_domain()), Some(c) if c != Carrier::AmazonLogistics);
         no_card |= !order_subject && status.is_none() && !carrier_writes;
         confidence = numbers.iter().map(|(_, _, c)| *c).fold(0.0, f32::max);
     }
@@ -560,7 +562,8 @@ fn shop_in_subject(subject: &str) -> Option<String> {
         .iter()
         .filter_map(|word| rest.find(word))
         .min()?;
-    let shop = rest[..end].trim();
+    // „Ferrero c/o Couponing House GmbH“: the shop, not who sends for it.
+    let shop = rest[..end].split(" c/o ").next().unwrap_or_default().trim();
     let fits = !shop.is_empty()
         && shop.chars().count() <= MAX_NAME_CHARS
         && !CARRIER_NAMES.iter().any(|name| has_word(&fold(shop), name));

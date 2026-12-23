@@ -708,3 +708,22 @@ fn platform_tracking_pages() {
     );
     assert!(shipment(&pallet).is_none_or(|facts| facts.carrier != Some(Carrier::Dhl)));
 }
+
+/// DHL's own announcement in its Christmas layout: List-Unsubscribe and an advert for the app
+/// below the parcel made it look like a newsletter, and the shop's name in the subject
+/// („… Coupon Service GmbH …“) added a sales word (missed on 23.12.2026).
+#[test]
+fn a_carriers_announcement_with_an_advert_is_a_parcel() {
+    let mail = shop_fixture("dhl-christmas-announcement");
+    let facts = found(&mail);
+    assert_eq!(facts.carrier, Some(Carrier::Dhl));
+    assert_eq!(facts.numbers, ["00340434161234567890"]);
+    assert_eq!(facts.status, Some(ShipmentStatus::Shipped));
+    assert_eq!(facts.merchant.as_deref(), Some("Beispiel Confiserie"));
+    assert!(facts.confidence >= 0.8, "{}", facts.confidence);
+
+    // The same mail from anywhere else is still a newsletter's.
+    let mut fake = mail.clone();
+    fake.from_trusted = false;
+    assert!(shipment(&fake).is_none_or(|facts| facts.confidence < 0.8));
+}

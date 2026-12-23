@@ -1,0 +1,39 @@
+MIME-Version: 1.0
+Subject: Ihre Beispiel Confiserie c/o Coupon Service GmbH Betriebsstätte Musterdorf Sendung ist unterwegs
+From: =?utf-8?q?=F0=9F=93=A6_DHL_Paketank=C3=BCndigung?= <paketankuendigung@dhl.example>
+Reply-To: noreply@dhl.example
+Date: Wed, 23 Dec 2026 03:34:00 +0100
+Message-ID: <20261223033400.1234@dhl.example>
+To: erika@example.com
+List-Unsubscribe: <https://www.dhl.example/abmelden?id=1234>
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><title>Ihre Sendung ist unterwegs</title></head>
+<body style="margin:0;background:#c00">
+<!-- Redacted and altered copy of a real DHL announcement in the Christmas layout (23.12.2026):
+     names, addresses and numbers are made up, hosts are under .example. -->
+<table role="presentation" width="100%"><tr><td align="center">
+  <img src="https://www.dhl.example/img/weihnachten-header.png" alt="Frohe Weihnachten von DHL" width="600">
+  <h1>Ihre Sendung ist unterwegs</h1>
+  <p>Hallo Erika Mustermann,</p>
+  <p>Ihre Sendung von Beispiel Confiserie c/o Coupon Service GmbH ist auf dem Weg zu Ihnen.</p>
+  <p>Voraussichtliche Zustellung: Mittwoch, 24.12.2026</p>
+  <p>Sendungsnummer: 00340434161234567890</p>
+  <p><a href="https://www.dhl.example/de/privatkunden/pakete-empfangen/verfolgen.html?piececode=00340434161234567890&amp;cid=weihnachten">Sendung verfolgen</a></p>
+  <p><a href="https://www.dhl.example/de/privatkunden/pakete-empfangen/zustellung-aendern.html">Zustellung ändern</a></p>
+</td></tr>
+<tr><td align="center" style="background:#fc0">
+  <h2>Frohe Weihnachten!</h2>
+  <p>Last-Minute-Geschenke? Mit der Post &amp; DHL App sparen Sie Zeit: Paketmarken bequem
+  vom Sofa kaufen und Vorteile entdecken.</p>
+  <p><a href="https://www.dhl.example/app">Jetzt entdecken</a></p>
+  <p>Unsere Angebote zum Fest: Päckchen ab 4,19 € – nur noch bis Silvester.</p>
+</td></tr>
+<tr><td style="font-size:11px">
+  <p>Diese E-Mail wurde automatisch erstellt. Bitte antworten Sie nicht darauf.</p>
+  <p><a href="https://www.dhl.example/abmelden?id=1234">Paketankündigung abbestellen</a> · Impressum · Datenschutz</p>
+</td></tr></table>
+</body></html>
