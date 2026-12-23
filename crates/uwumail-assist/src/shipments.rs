@@ -176,9 +176,10 @@ impl Assist {
         let shipment = match sender {
             Some(sender) if self.store().shipment_sender_learned(account_id, sender.clone()).await.unwrap_or(false) => {
                 let mail = mail.clone();
-                tokio::task::spawn_blocking(move || uwumail_labels::shipment_asked(&mail))
+                tokio::task::spawn_blocking(move || uwumail_labels::shipment_taught(&mail))
                     .await
                     .ok()
+                    .flatten()
                     .filter(|facts| facts.confidence >= 0.8)
             }
             _ => shipment,

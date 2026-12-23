@@ -409,12 +409,12 @@ pub(crate) fn ignored(conn: &Connection, account_id: i64, kind: &str, value: &st
         .exists(params![account_id, kind, value])?)
 }
 
-pub(crate) fn ignore(conn: &Connection, account_id: i64, kind: &str, value: &str) -> Result<()> {
-    conn.execute(
+/// Whether it was not noted before.
+pub(crate) fn ignore(conn: &Connection, account_id: i64, kind: &str, value: &str) -> Result<bool> {
+    Ok(conn.execute(
         "INSERT OR IGNORE INTO shipment_ignored (account_id, kind, value, created_at) VALUES (?1, ?2, ?3, ?4)",
         params![account_id, kind, value, now()],
-    )?;
-    Ok(())
+    )? == 1)
 }
 
 /// What a card shows that a mail may change, to tell whether reading the mail changed it.
@@ -1672,8 +1672,9 @@ impl Store {
                 let mut learned = None;
                 if let Some(sender) = sender.as_deref().filter(|sender| sender.contains('@')) {
                     lift("sender", sender)?;
-                    if learn_sender {
-                        ignore(tx, account_id, "learned", sender)?;
+                    // Only a sender learned now: „Rückgängig“ with forgetSender must not forget one
+                    // taught before (security review 0.62.0, S-L1).
+                    if learn_sender && ignore(tx, account_id, "learned", sender)? {
                         learned = Some(sender.to_owned());
                     }
                 }
@@ -1703,9 +1704,11 @@ impl Store {
     }
 
     /// Takes back what [`Store::record_shipment_asked`] did with a mail (the app's „Rückgängig“):
-    /// the person's events from it go, a shipment left without events goes as if never found (no
-    /// „Kein Paket“ is noted) and its mail returns to the Inbox; with `forget_sender` the sender is
-    /// no longer taught.
+    /// the events it noted from the mail go, a shipment left without events goes as if never found
+    /// (no „Kein Paket“ is noted) and its mail returns to the Inbox; with `forget_sender` the sender
+    /// is no longer taught. A parcel the person made by hand for the mail stays (S-L2).
+    // shortcut: the „Kein Paket“ entries the recognising lifted are not noted again (nothing records
+    // which were lifted); store them with the event if undo should restore them.
     pub async fn undo_shipment_asked(&self, account_id: i64, email_id: i64, forget_sender: bool) -> Result<()> {
         let modseqs = self
             .write(move |tx| {
@@ -1713,7 +1716,10 @@ impl Store {
                 let mut undone = false;
                 for id in mail_shipments(tx, account_id, email_id)? {
                     let removed = tx.execute(
-                        "DELETE FROM shipment_events WHERE shipment_id = ?1 AND email_id = ?2 AND source = 'client'",
+                        // Recognising notes the event at the mail's arrival (`record_mail`), a parcel
+                        // made by hand for the mail (`Shipment/set`) at the moment it was made.
+                        "DELETE FROM shipment_events WHERE shipment_id = ?1 AND email_id = ?2 AND source = 'client'
+                           AND at = (SELECT received_at FROM emails WHERE id = ?2)",
                         params![id, email_id],
                     )?;
                     if removed == 0 {
@@ -2733,6 +2739,32 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         assert_eq!(left[0].number.as_deref(), Some("00340434000000000012"));
         assert_eq!(left[0].status, ShipmentStatus::Shipped);
         assert_eq!(left[0].email_ids(), vec![real]);
+    }
+
+    #[tokio::test]
+    async fn undo_takes_back_only_what_recognising_did() {
+        let (store, _dir, account) = setup().await;
+        let one = mail_from(&store, account, "news@shop.example").await;
+        let two = mail_from(&store, account, "news@shop.example").await;
+        // The mails arrived before the person looks at them.
+        store.write(|tx| Ok(tx.execute("UPDATE emails SET received_at = received_at - 3600", [])?)).await.unwrap();
+        let taught = store.record_shipment_asked(account, one, facts(&[], None, None), true, None).await.unwrap();
+        assert_eq!(taught.learned_sender.as_deref(), Some("news@shop.example"));
+        // S-L1: the sender was taught before, so this recognising learned none to forget.
+        let by_hand = store
+            .create_shipment(account, Carrier::Dhl, "00340434000000000029".into(), None, None, Some(two))
+            .await
+            .unwrap();
+        let asked = store
+            .record_shipment_asked(account, two, facts(&["00340434000000000036"], None, None), true, None)
+            .await
+            .unwrap();
+        assert_eq!(asked.learned_sender, None);
+        // S-L2: undo takes the recognised parcel back, not the one made by hand for the mail.
+        store.undo_shipment_asked(account, two, asked.learned_sender.is_some()).await.unwrap();
+        let left = store.shipments(account, None).await.unwrap();
+        assert_eq!(left.iter().map(|shipment| shipment.id).collect::<Vec<_>>(), vec![by_hand]);
+        assert!(store.shipment_sender_learned(account, "news@shop.example".into()).await.unwrap());
     }
 
     #[tokio::test]

@@ -23,6 +23,10 @@ to 0.57.0.
   the „Sendung hinzufügen“ dialog, whose `create` now takes `emailId`. `learnSender` (default on)
   teaches the sender (kept until removed), so its later authenticated mail counts as parcel mail; `Shipment/learned`
   lists and removes taught senders. `undo` takes it back. Capability property `fromEmail: true`.
+- Security review of „Als Paket erkennen“: a taught sender's mail still makes no card with an
+  impostor's or phishing's signs („verify your details“, parcel fees, a carrier's name on foreign
+  mail) or as a return label; `undo` keeps a parcel made by hand for the mail and forgets only a
+  sender it taught itself.
 
 ## 0.61.1
 

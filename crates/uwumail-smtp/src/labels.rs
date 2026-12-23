@@ -210,7 +210,7 @@ pub(crate) async fn shipment(
             mail.from_trusted = authenticated;
             uwumail_labels::shipment(&mail)
                 .filter(|facts| facts.confidence >= 0.8 || !learned)
-                .or_else(|| learned.then(|| uwumail_labels::shipment_asked(&mail)))
+                .or_else(|| learned.then(|| uwumail_labels::shipment_taught(&mail)).flatten())
                 .map(|facts| (facts, mail.subject.clone()))
         })
         .await
