@@ -19,6 +19,21 @@ DROP TABLE receipt_merchants;
 DELETE FROM shipment_ignored WHERE kind = 'receiptEmail';
 ALTER TABLE uwudocs_links DROP COLUMN auto_receipts;
 
+-- Paperless-ngx and Papra take filed mail too (docs/jmap-uwudocs.md): what the connection leads to,
+-- and where each part went. The keys are empty for these two, `organization_id` is Papra's.
+ALTER TABLE uwudocs_links ADD COLUMN kind TEXT NOT NULL DEFAULT 'uwudocs';
+ALTER TABLE uwudocs_links ADD COLUMN organization_id TEXT;
+CREATE TABLE uwudocs_sent_new (
+    email_id INTEGER NOT NULL REFERENCES emails (id) ON DELETE CASCADE,
+    kind     TEXT NOT NULL,
+    part     TEXT NOT NULL,
+    sent_at  INTEGER NOT NULL,
+    PRIMARY KEY (email_id, kind, part)
+);
+INSERT INTO uwudocs_sent_new (email_id, kind, part, sent_at) SELECT email_id, 'uwudocs', part, sent_at FROM uwudocs_sent;
+DROP TABLE uwudocs_sent;
+ALTER TABLE uwudocs_sent_new RENAME TO uwudocs_sent;
+
 -- ---------------------------------------------------------------------------------------------
 -- The events the PRM wrote, in its own calendars or in one the person chose, and its calendars
 -- unless someone put events of their own into them. Apps hear of it as of any other deletion.

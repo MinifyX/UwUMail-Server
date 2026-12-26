@@ -362,7 +362,8 @@ mod tests {
              INSERT INTO space_links VALUES (1, 'sj1', 'contact', 'k6', 0);
              INSERT INTO user_settings VALUES (1, 'prm.enabled', 'true'), (1, 'space.ai', 'true'), (1, 'theme', '"dark"');
              INSERT INTO uwudocs_links (account_id, url, server_key, intake_key, token_sealed, auto_receipts)
-                 VALUES (1, 'https://docs.example.org', 'k', 'i', 't', 1);"#,
+                 VALUES (1, 'https://docs.example.org', 'k', 'i', 't', 1);
+             INSERT INTO uwudocs_sent VALUES (1, 'mail', 7);"#,
         )
         .unwrap();
         migrate(&mut conn).unwrap();
@@ -395,7 +396,13 @@ mod tests {
         assert_eq!(count("SELECT modseq FROM accounts WHERE id = 2"), 6);
         assert_eq!(count("SELECT resource_id FROM calendar_alerts"), 1);
         assert_eq!(ids("SELECT group_concat(key) FROM user_settings"), "theme");
-        assert_eq!(ids("SELECT url FROM uwudocs_links"), "https://docs.example.org");
+        assert_eq!(
+            ids(
+                "SELECT concat_ws('|', url, server_key, intake_key, token_sealed, kind, organization_id) FROM uwudocs_links"
+            ),
+            "https://docs.example.org|k|i|t|uwudocs"
+        );
+        assert_eq!(ids("SELECT concat_ws('|', email_id, kind, part, sent_at) FROM uwudocs_sent"), "1|uwudocs|mail|7");
         assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_check"), 0);
     }
 

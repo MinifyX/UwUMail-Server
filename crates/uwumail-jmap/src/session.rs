@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Json, Response};
 use serde_json::{Value, json};
-use uwumail_store::Account;
+use uwumail_store::{Account, FilingKind};
 
 use crate::auth::ClientInfo;
 use crate::{
@@ -203,7 +203,7 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             UNSUBSCRIBE: {},
             VERIFICATION: {},
             SHIPMENTS: {},
-            UWUDOCS: { "maxSizeFile": uwudocs_link::MAX_FILE },
+            UWUDOCS: { "maxSizeFile": uwudocs_link::MAX_FILE, "kinds": FilingKind::ALL.map(FilingKind::as_str) },
             REMOTE: {
                 "imageUrl": format!("{base}/jmap/image/{{accountId}}?url={{url}}"),
                 "imageSizesUrl": format!("{base}/jmap/image/{{accountId}}/sizes"),

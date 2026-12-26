@@ -85,11 +85,10 @@ pub fn encode_code(url: &str, server_key: &[u8], token: &str, intake_key: &[u8])
     format!("{CODE_PREFIX}{}", data_encoding::BASE64URL_NOPAD.encode(json.to_string().as_bytes()))
 }
 
-/// UwUDocs' address, as `http://` or `https://` with a host and no credentials, query or
+/// The address of a document service, as `http://` or `https://` with a host and no credentials, query or
 /// fragment, without a trailing slash.
 pub fn check_url(url: &str) -> Result<String, &'static str> {
-    const BAD: &str =
-        "Die Adresse von UwUDocs muss mit https:// oder http:// beginnen, z. B. https://docs.example.com.";
+    const BAD: &str = "Die Adresse muss mit https:// oder http:// beginnen, z. B. https://docs.example.com.";
     let url = url.trim().trim_end_matches('/');
     let parsed = url::Url::parse(url).map_err(|_| BAD)?;
     if !matches!(parsed.scheme(), "http" | "https")

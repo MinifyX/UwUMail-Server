@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 use url::{Host, Url};
-use uwumail_smtp::egress::{Reach, is_local_network};
+use uwumail_smtp::egress::{AssistClient, Reach, is_local_network};
 use uwumail_store::{
     ASSIST_FOREIGN_MAIL, ASSIST_MAX_ACCESS_ENTRIES, ASSIST_MAX_LABELS, ASSIST_MAX_PERSONAL_PROVIDERS, Account,
     AssistFeatures, AssistPolicy, AssistProviderRecord, AssistProviderWrite, CalibrationSample, SecretChange, Store,
@@ -709,6 +709,19 @@ impl Assist {
         } else {
             Reach::Public
         }
+    }
+
+    /// A client for services people set up themselves other than AI providers (docs/jmap-uwudocs.md): it
+    /// reaches what their own providers may.
+    pub async fn personal_client(&self) -> Result<AssistClient> {
+        let reach = if self.inner.reach_anything {
+            Reach::Any
+        } else if self.store().assist_policy().await?.allow_personal_private {
+            Reach::Lan
+        } else {
+            Reach::Public
+        };
+        Ok(self.inner.egress.assist_client(reach))
     }
 
     pub async fn capability(&self, account: &Account) -> Result<Capability> {
