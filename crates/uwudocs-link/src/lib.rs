@@ -125,17 +125,6 @@ pub enum SendError {
     Protocol(&'static str),
 }
 
-impl SendError {
-    /// Whether trying again later may help.
-    pub fn is_temporary(&self) -> bool {
-        match self {
-            SendError::Network(_) => true,
-            SendError::Refused { status, sealed, .. } => !sealed || *status >= 500 || *status == 429,
-            SendError::TooLarge | SendError::Protocol(_) => false,
-        }
-    }
-}
-
 impl std::fmt::Display for SendError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -301,11 +290,10 @@ mod tests {
         send(&link, head.clone(), b"%PDF-1.4\n").await.unwrap();
         assert_eq!(docs.received(), vec![(head.clone(), b"%PDF-1.4\n".to_vec())]);
 
-        // A revoked token: UwUDocs answers sealed, and that is not worth trying again.
+        // A revoked token: UwUDocs answers sealed.
         let revoked = Link { token: Zeroizing::new("other".into()), ..link.clone() };
         let err = send(&revoked, head.clone(), b"x").await.unwrap_err();
         assert_eq!(err, SendError::Refused { status: 401, message: "unauthorized".into(), sealed: true });
-        assert!(!err.is_temporary());
 
         // Another transport key (a new UwUDocs, or someone in between) is never trusted.
         let wrong = Link { server_key: [9; 32], ..link.clone() };

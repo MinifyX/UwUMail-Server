@@ -69,14 +69,6 @@ pub fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
     })
 }
 
-/// The whole word of `text` around the byte offset `at`.
-pub fn word_at(text: &str, at: usize) -> &str {
-    let start =
-        text[..at].char_indices().rev().find(|(_, c)| !c.is_alphanumeric()).map_or(0, |(i, c)| i + c.len_utf8());
-    let end = text[at..].char_indices().find(|(_, c)| !c.is_alphanumeric()).map_or(text.len(), |(i, _)| at + i);
-    &text[start..end]
-}
-
 /// The first of `stems` that occurs in `folded` (a substring), and where.
 pub fn find_any<'a>(folded: &str, stems: &[&'a str]) -> Option<(&'a str, usize)> {
     stems.iter().filter_map(|stem| folded.find(stem).map(|at| (*stem, at))).min_by_key(|(_, at)| *at)
@@ -101,7 +93,6 @@ mod tests {
         assert!(has_word("ship with gls today", "gls"));
         assert!(!has_word("goglsx", "gls"));
         assert_eq!(words("a-b, Größe!").map(|(_, w)| w).collect::<Vec<_>>(), ["a", "b", "Größe"]);
-        assert_eq!(word_at("ihre mobilfunkrechnung ist da", 14), "mobilfunkrechnung");
         assert_eq!(
             original_word("Ihre Mobilfunkrechnung  September", &["rechnung"]).as_deref(),
             Some("Mobilfunkrechnung")
