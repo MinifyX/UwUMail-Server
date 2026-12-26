@@ -63,7 +63,7 @@ async fn call(
     .map_err(|_| failed("Die Adresse oder der Token ist ungültig."))?;
     let work = async {
         let response = http.send(request).await.map_err(|err| match err {
-            // Plain http to the internet and an address the policy forbids look alike or worse from here.
+            // An http address on the internet is refused as unreachable, so both cases name the policy.
             EgressError::NotAllowed(_) => forbidden_address(name),
             _ if link.url.starts_with("http://") => forbidden_address(name),
             _ => failed(format!("{name} ist nicht erreichbar. Stimmt die Adresse, und ist das Zertifikat gültig?")),
