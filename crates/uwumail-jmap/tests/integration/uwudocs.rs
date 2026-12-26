@@ -263,12 +263,13 @@ async fn file_into_paperless() {
     let again = json!({ "accountId": account, "emailId": email, "blobId": blob, "again": true });
     // Without mail parsing Paperless-ngx refuses the .eml type.
     paperless.answer(UPLOAD, 400, json!({ "document": ["secret detail"] }));
-    let (kind, description) = error(&server, "UwUDocs/send", mail).await;
+    let (kind, description) = error(&server, "UwUDocs/send", mail.clone()).await;
     assert_eq!(kind, "serverFail");
     assert!(description.contains("Tika") && !description.contains("secret"), "{description}");
     let (_, state) = call(&server, "UwUDocs/get", json!({ "accountId": account })).await;
     assert!(state["lastError"].as_str().unwrap().contains("Tika"), "{state}");
-    paperless.take();
+    let body = &paperless.take()[0].2;
+    assert!(body.contains("Content-Type: message/rfc822\r\n\r\nReturn-Path: <>\r\n"), "{body}");
 
     // Version 10 of the API answers tasks in pages, older ones as a list.
     paperless.answer(UPLOAD, 200, json!("5f0c1a4e-0000-4000-8000-000000000001"));
@@ -289,6 +290,9 @@ async fn file_into_paperless() {
     paperless.answer(TASKS, 200, json!({ "results": [{ "status": "failure", "result_data": { "reason": "x" } }] }));
     let (kind, description) = error(&server, "UwUDocs/send", again.clone()).await;
     assert!(kind == "serverFail" && description.contains("Dateiaufgaben"), "{description}");
+    // Version 3 takes a mail without Tika and Gotenberg, and fails only then.
+    let (kind, description) = error(&server, "UwUDocs/send", mail).await;
+    assert!(kind == "serverFail" && description.contains("Tika"), "{description}");
     for duplicate in [
         json!([{ "status": "FAILURE", "result": "a.pdf: Not consuming a.pdf: It is a duplicate of a (#4)." }]),
         json!({ "results": [{ "status": "failure", "result_data": { "duplicate_of": 4 } }] }),

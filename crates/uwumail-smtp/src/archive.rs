@@ -149,15 +149,23 @@ pub async fn send(http: &AssistClient, link: &UwuDocsLink, head: &IntakeHead, by
         (format!("/api/organizations/{organization}/documents"), "file")
     };
     let created = chrono::DateTime::from_timestamp(head.created_at, 0).filter(|_| paperless).map(|at| at.to_rfc3339());
-    let form = multipart(field, head, created.as_deref(), bytes)?;
+    // Paperless-ngx takes a file for a mail by its first line, and knows neither DKIM-Signature nor
+    // Authentication-Results there: it would file the raw source as plain text.
+    let mail = paperless && head.content_type == "message/rfc822";
+    let bytes = if mail && !bytes.starts_with(b"Received:") {
+        [b"Return-Path: <>\r\n", bytes].concat()
+    } else {
+        bytes.to_vec()
+    };
+    let form = multipart(field, head, created.as_deref(), &bytes)?;
     match call(http, link, &path, Some(form), SEND_TIMEOUT).await? {
         (200..=299, answer) if paperless => match answer.as_str() {
-            Some(task) => watch(http, link, task).await,
+            Some(task) => watch(http, link, task, mail).await,
             None => Err(failed(format!("Unter der Adresse antwortet nicht {name}. Stimmt sie?"))),
         },
         (200..=299, answer) if answer["document"].is_object() => Ok(()),
         (200..=299, _) => Err(failed(format!("Unter der Adresse antwortet nicht {name}. Stimmt sie?"))),
-        (400, _) if paperless && head.content_type == "message/rfc822" => Err(failed(
+        (400, _) if mail => Err(failed(
             "Paperless-ngx nimmt ganze Mails nur an, wenn dort die Verarbeitung von E-Mails eingeschaltet ist (Tika und Gotenberg). Anhänge wie PDFs kannst du trotzdem einzeln ablegen.",
         )),
         (400, _) => Err(failed(format!("{name} lehnt die Datei ab. Vermutlich kennt es diesen Dateityp nicht."))),
@@ -172,7 +180,7 @@ pub async fn send(http: &AssistClient, link: &UwuDocsLink, head: &IntakeHead, by
 /// Paperless-ngx reads a file only after it took it, and refuses a duplicate only then.
 // shortcut: watches a few seconds only, a failure after that shows just in Paperless-ngx; note the task
 // and ask again later if people miss it.
-async fn watch(http: &AssistClient, link: &UwuDocsLink, task: &str) -> Result<(), FileError> {
+async fn watch(http: &AssistClient, link: &UwuDocsLink, task: &str, mail: bool) -> Result<(), FileError> {
     if check_organization(task).is_none() {
         return Ok(());
     }
@@ -190,6 +198,10 @@ async fn watch(http: &AssistClient, link: &UwuDocsLink, task: &str) -> Result<()
                     || found["result"].as_str().is_some_and(|text| text.contains("It is a duplicate of"));
                 return Err(if duplicate {
                     FileError::AlreadyThere
+                } else if mail {
+                    failed(
+                        "Paperless-ngx hat die Mail angenommen, konnte sie aber nicht verarbeiten. Ganze Mails brauchen dort Tika und Gotenberg; den Grund zeigt es unter „Dateiaufgaben“. Anhänge wie PDFs kannst du einzeln ablegen.",
+                    )
                 } else {
                     failed(
                         "Paperless-ngx hat die Datei angenommen, konnte sie aber nicht verarbeiten. Den Grund zeigt es unter „Dateiaufgaben“.",

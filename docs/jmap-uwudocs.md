@@ -50,7 +50,8 @@ Both take an address and a token, sealed like UwUDocs' and used against their of
   providers in the local network. Redirects are not followed, answers are read up to 1 MiB, and what
   a service answered never appears in an error.
 - **Whole mails** go to Paperless-ngx only when its mail parsing (Tika and Gotenberg) is on. Without it
-  the refusal says so; attachments work either way.
+  the refusal says so; attachments work either way. A mail that does not start with `Received:` gets an
+  empty `Return-Path:` line in front, or Paperless-ngx would take it for plain text.
 - **Duplicates** count as filed and answer `alreadyFiled`. Papra says so at once. Paperless-ngx reads a
   file only after taking it, so the server watches `GET /api/tasks/` for a few seconds; a failure after
   that, or when the token may not see tasks, shows only in Paperless-ngx.
