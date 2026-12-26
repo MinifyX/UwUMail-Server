@@ -4543,7 +4543,7 @@
       "allowPersonal": "Leute dürfen eigene Anbieter hinzufügen",
       "allowPersonalHint": "Mit eigenem API-Schlüssel oder ChatGPT-Anmeldung. Nur sie selbst nutzen ihn, und deine Tageslimits gelten dafür nicht.",
       "allowPrivate": "Eigene Anbieter dürfen im lokalen Netz sein",
-      "allowPrivateHint": "Für ein Ollama im Heimnetz. Aus: Eigene Anbieter müssen im Internet sein und https nutzen.",
+      "allowPrivateHint": "Für ein Ollama im Heimnetz, auch für Paperless-ngx und Papra beim Ablegen von Dokumenten. Aus: Sie müssen im Internet sein und https nutzen.",
       "ssrfTitle": "Der Server greift dann in dein Netz",
       "ssrfWarning": "Alle mit einem Konto können den Server dann Anfragen an Adressen in seinem lokalen Netz schicken lassen. Schalte das nur ein, wenn du allen mit einem Konto auf diesem Server vertraust.",
       "providersTitle": "Anbieter des Servers",

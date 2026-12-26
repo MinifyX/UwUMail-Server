@@ -58,8 +58,9 @@ only the model's part of auto-labels and "Label again" need one.
      everyone, including own providers);
    - whether people may add **providers of their own** with their own keys
      (off by default), and
-   - whether those may point **into the local network** (an Ollama at home;
-     off by default, see [Addresses](#addresses-and-ssrf));
+   - whether those, and people's Paperless-ngx or Papra
+     ([jmap-uwudocs.md](jmap-uwudocs.md)), may be **in the local network** (an
+     Ollama at home; off by default, see [Addresses](#addresses-and-ssrf));
    - **AI for mail from other accounts** (off by default, see
      [below](#mail-of-other-accounts)).
 

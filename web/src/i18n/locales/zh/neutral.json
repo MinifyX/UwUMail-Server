@@ -4447,7 +4447,7 @@
       "allowPersonal": "用户可以添加自己的服务商",
       "allowPersonalHint": "使用他们自己的 API 密钥或 ChatGPT 登录。只有他们自己使用，你设置的每日上限不适用。",
       "allowPrivate": "个人服务商可以位于本地网络",
-      "allowPrivateHint": "适用于家庭网络中的 Ollama 等。关闭时，个人服务商必须在互联网上并使用 https。",
+      "allowPrivateHint": "适用于家庭网络中的 Ollama，以及存放文档的 Paperless-ngx 和 Papra。关闭时，它们必须在互联网上并使用 https。",
       "ssrfTitle": "服务器将访问你的内部网络",
       "ssrfWarning": "之后每个有账户的人都可以让服务器向其本地网络中的地址发送请求。只有在你信任此服务器上所有账户的情况下才开启。",
       "providersTitle": "服务器的服务商",

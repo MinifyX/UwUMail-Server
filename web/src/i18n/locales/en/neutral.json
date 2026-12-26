@@ -4543,7 +4543,7 @@
       "allowPersonal": "People may add their own providers",
       "allowPersonalHint": "With their own API key or ChatGPT login. Only they use it, and your daily limits do not apply to it.",
       "allowPrivate": "Own providers may be in the local network",
-      "allowPrivateHint": "For an Ollama on someone's home network. Off: own providers must be on the internet and use https.",
+      "allowPrivateHint": "For an Ollama on someone's home network, and for Paperless-ngx and Papra when filing documents. Off: they must be on the internet and use https.",
       "ssrfTitle": "The server will reach into your network",
       "ssrfWarning": "Everyone with an account can then make the server send requests to addresses in its local network. Only switch this on if you trust everyone with an account on this server.",
       "providersTitle": "Server providers",

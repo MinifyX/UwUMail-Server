@@ -4623,7 +4623,7 @@
       "allowPersonal": "Les personnes peuvent ajouter leurs propres fournisseurs",
       "allowPersonalHint": "Avec leur propre clé API ou connexion ChatGPT. Elles seules l'utilisent, et vos limites quotidiennes ne s'y appliquent pas.",
       "allowPrivate": "Les fournisseurs personnels peuvent être sur le réseau local",
-      "allowPrivateHint": "Pour un Ollama sur un réseau domestique. Désactivé : les fournisseurs personnels doivent être sur Internet et utiliser https.",
+      "allowPrivateHint": "Pour un Ollama sur un réseau domestique, et pour Paperless-ngx et Papra au classement des documents. Désactivé : ils doivent être sur Internet et utiliser https.",
       "ssrfTitle": "Le serveur accédera à votre réseau",
       "ssrfWarning": "Toute personne ayant un compte peut alors faire envoyer par le serveur des requêtes vers des adresses de son réseau local. N'activez cela que si vous faites confiance à tous les comptes de ce serveur.",
       "providersTitle": "Fournisseurs du serveur",

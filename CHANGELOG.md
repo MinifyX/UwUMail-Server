@@ -21,6 +21,9 @@ backup made before the update. Update the webmail and the apps too: older ones l
   deletion, and the link to parcels. The label for invoices stays.
 - UwUDocs: filing a mail or an attachment by hand works as before; `autoReceipts` and `serverKey` are
   gone from `UwUDocs/get` and `UwUDocs/set`, and nothing is filed by itself any more.
+- New: mails and attachments can go to Paperless-ngx or Papra instead of UwUDocs, one of them per
+  account (docs/jmap-uwudocs.md). Connections to UwUDocs stay. For a Paperless-ngx or Papra in the local
+  network, allow own AI providers in the local network: the same switch covers both.
 - The setting presets (`presets`, `UserSettings/applyPreset`) are gone, they only served PRM and Space.
 
 ## 0.62.0

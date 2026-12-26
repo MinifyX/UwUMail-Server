@@ -1,10 +1,10 @@
-# JMAP extension: UwUDocs
+# JMAP extension: filing documents (UwUDocs, Paperless-ngx, Papra)
 
-UwUDocs is the suite's document server (invoices, letters). This extension connects a
-person's account to their UwUDocs and files the mails and attachments they pick
-there.
+This extension connects a person's account to one place for documents (invoices, letters) and
+files the mails and attachments they pick there: UwUDocs, the suite's document server,
+Paperless-ngx or Papra. The names say UwUDocs because it came first; they stay for released apps.
 
-## How files get there
+## UwUDocs
 
 UwUDocs shows a pairing code once ("Mit UwUMail verbinden"):
 
@@ -35,23 +35,51 @@ The crate `uwudocs-link` holds a copy of UwUDocs' crypto and wire format
 (`uwudocs-crypto/src/{lib,transport}.rs`, `uwudocs-core/src/wire.rs` in UwUDocs); a change there has to be
 made here as well.
 
+## Paperless-ngx and Papra
+
+Both take an address and a token, sealed like UwUDocs' and used against their official APIs:
+
+| | Paperless-ngx | Papra |
+| --- | --- | --- |
+| Token | the person's API token (`Authorization: Token …`) | an API key with `documents:create` (`Bearer …`) and the organization's id |
+| Check on connecting, only reads | `GET /api/statistics/` | `GET /api/api-keys/current`, and `GET /api/organizations/{id}` if the key has `organizations:read` |
+| Filing | `POST /api/documents/post_document/` with `document` and `created` | `POST /api/organizations/{id}/documents` with `file` |
+
+- **Addresses** follow the policy for people's own AI providers ([llm.md](llm.md#addresses-and-ssrf)):
+  `https://` on the internet, and private networks or `http://` there only when the admin allows own
+  providers in the local network. Redirects are not followed, answers are read up to 1 MiB, and what
+  a service answered never appears in an error.
+- **Whole mails** go to Paperless-ngx only when its mail parsing (Tika and Gotenberg) is on. Without it
+  the refusal says so; attachments work either way.
+- **Duplicates** count as filed and answer `alreadyFiled`. Papra says so at once. Paperless-ngx reads a
+  file only after taking it, so the server watches `GET /api/tasks/` for a few seconds; a failure after
+  that, or when the token may not see tasks, shows only in Paperless-ngx.
+- Whether a Paperless-ngx token may add documents shows only when the first file goes there.
+
 ## Capability
 
-`urn:uwumail:jmap:uwudocs`: in `capabilities` `{"maxSizeFile": 104857600}`, in the account's
-`accountCapabilities` an empty object. The methods work on the own account only.
+`urn:uwumail:jmap:uwudocs`: in `capabilities` `{"maxSizeFile": 104857600, "kinds": ["uwudocs", "paperless",
+"papra"]}`, in the account's `accountCapabilities` an empty object. A server without `kinds` knows
+only UwUDocs. The methods work on the own account only.
 
 ## UwUDocs/get
 
-Answers `{accountId, connected, url, lastError, lastSentAt}`; `lastSentAt` is a
-UTCDate or null, `lastError` the last failure as a German sentence. The token never comes back.
+Answers `{accountId, connected, kind, url, organizationId, lastError, lastSentAt}`; `kind` is `uwudocs`,
+`paperless`, `papra` or null, `organizationId` Papra's or null, `lastSentAt` a UTCDate or null, `lastError` the last failure as a German sentence. The token never comes back.
 
 ## UwUDocs/set
 
-Arguments, all optional: `code` (a pairing code; connects, or connects again with a new code),
-`url` (another address for the same UwUDocs, e.g. an internal one),
-`disconnect` (true removes the connection). Answers like
-`UwUDocs/get`. A code or address that does not work is an `invalidArguments` whose description
-says why, in German; `url` without a connection, too.
+One connection per account; a new one replaces the old. One of:
+
+- `{code}`: a pairing code, connects UwUDocs, or connects it again with a new code;
+- `{kind: "paperless", url, token}`;
+- `{kind: "papra", url, token, organizationId}`;
+- `{url}`: another address for the same UwUDocs, e.g. an internal one. Not for the others: their
+  stored token never goes to a new address, connecting again needs it;
+- `{disconnect: true}`: removes the connection.
+
+Answers like `UwUDocs/get`. Input or a connection that does not work is an `invalidArguments` whose
+description says why, in German; nothing is changed then.
 
 ## UwUDocs/send
 
@@ -59,16 +87,17 @@ says why, in German; `url` without a connection, too.
 mail) that attachment, otherwise the whole message as `<subject>.eml` (`message/rfc822`). The
 document's date is the mail's `receivedAt`. Answers `{sent: true}`. What went there already
 is refused with `alreadyFiled` unless `again: true`. Not connected is
-`forbidden`; when UwUDocs refuses or cannot be reached, `serverFail` with a German description
+`forbidden`; when the service refuses or cannot be reached, `serverFail` with a German description
 (also kept as `lastError`).
 
 ## UwUDocs/filed
 
-`{emailIds?}`: what went to UwUDocs, of these mails or, without `emailIds`, of the whole account.
+`{emailIds?}`: what went to the connected service, of these mails or, without `emailIds`, of the whole
+account; without a connection what went to any.
 Answers `{accountId, list: [{emailId, blobId, filedAt}]}`; `blobId` is the attachment's (as in
 `Email/get`'s `attachments`) or null for the whole mail, `filedAt` a UTCDate. Unknown ids are
 left out.
 
-What went there is noted per mail part (table `uwudocs_sent`) and goes with the mail, and with the
-account. Disconnecting keeps it: the files are still in UwUDocs, and connecting again must not send
+What went there is noted per service and mail part (table `uwudocs_sent`) and goes with the mail, and with the
+account. Disconnecting keeps it: the files are still there, and connecting again must not send
 them twice.
