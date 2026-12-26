@@ -106,8 +106,6 @@ pub struct Shipment {
     pub events: Vec<ShipmentEvent>,
     /// The shipments a person put into this one (`mergeIds`), oldest first.
     pub merged: Vec<MergedShipment>,
-    /// Its receipts (docs/jmap-receipts.md), oldest first.
-    pub receipts: Vec<crate::receipts::ReceiptSummary>,
 }
 
 /// A shipment shown inside another: what tells it apart, to take it out again.
@@ -308,16 +306,14 @@ fn role_mailbox(conn: &Connection, account_id: i64, role: MailboxRole) -> Result
         .optional()?)
 }
 
-/// The mails of a shipment (and of those merged into it) in the tracking mailbox, without a
-/// receipt: a receipt's mail never leaves with the parcel (docs/receipts.md).
+/// The mails of a shipment (and of those merged into it) in the tracking mailbox.
 fn tracking_mails(conn: &Connection, id: i64) -> Result<Vec<i64>> {
     let mut stmt = conn.prepare_cached(
         "SELECT DISTINCT e.email_id FROM shipment_events e
          JOIN shipments s ON s.id = e.shipment_id
          JOIN email_mailboxes em ON em.email_id = e.email_id
          JOIN mailboxes mb ON mb.id = em.mailbox_id AND mb.role = 'shipments'
-         WHERE (s.id = ?1 OR s.merged_into = ?1)
-           AND NOT EXISTS (SELECT 1 FROM receipt_mails r WHERE r.email_id = e.email_id)",
+         WHERE (s.id = ?1 OR s.merged_into = ?1)",
     )?;
     Ok(stmt.query_map([id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
@@ -362,7 +358,6 @@ fn parent_of(conn: &Connection, id: i64) -> Result<Option<i64>> {
 /// Deletes a shipment with those merged into it; a merged one only leaves the one it is in.
 fn destroy(conn: &Connection, account_id: i64, id: i64) -> Result<i64> {
     let parent = parent_of(conn, id)?;
-    crate::receipts::shipment_gone(conn, account_id, id)?;
     conn.execute("DELETE FROM shipments WHERE id = ?1", [id])?;
     if let Some(parent) = parent {
         return changed(conn, account_id, parent, "updated");
@@ -537,7 +532,6 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Shipment> {
         lookup_error: row.get(19)?,
         events: Vec::new(),
         merged: Vec::new(),
-        receipts: Vec::new(),
     })
 }
 
@@ -1007,7 +1001,6 @@ fn record_mail(
             }
             tx.execute("UPDATE shipments SET merged_into = ?1 WHERE id = ?2", params![into, other])?;
             tx.execute("UPDATE shipments SET merged_into = ?1 WHERE merged_into = ?2", params![into, other])?;
-            crate::receipts::shipment_moved(tx, account_id, other)?;
             let modseq = next_modseq(tx, account_id)?;
             record_change(tx, account_id, modseq, "Shipment", other, "destroyed")?;
             merged = true;
@@ -1015,10 +1008,6 @@ fn record_mail(
         if merged {
             last = Some(changed(tx, account_id, into, "updated")?);
         }
-    }
-    // A shipment that came or moved on may be the one a receipt waits for.
-    if last.is_some() {
-        last = crate::receipts::link_open(tx, account_id)?.or(last);
     }
     Ok(last)
 }
@@ -1110,7 +1099,6 @@ fn load(conn: &Connection, account_id: i64, ids: Option<&[i64]>) -> Result<Vec<S
             });
         }
         shipment.events = rows.into_iter().map(|(_, event)| event).collect();
-        shipment.receipts = crate::receipts::summaries(conn, shipment.id)?;
     }
     Ok(shipments)
 }
@@ -1209,9 +1197,9 @@ impl Store {
     }
 
     /// Takes a mail that made or moved a shipment out of the Inbox into the tracking mailbox, where
-    /// apps show it with its shipment (docs/jmap-shipments.md, "Tracking mail"). A mail with a
-    /// receipt stays, and so does one the person already filed elsewhere or in a shared Inbox
-    /// (whoever shares it would lose the parcel).
+    /// apps show it with its shipment (docs/jmap-shipments.md, "Tracking mail"). A mail the
+    /// person already filed elsewhere stays, and so does one in a shared Inbox (whoever shares it
+    /// would lose the parcel).
     async fn hide_tracking_mail(&self, account_id: i64, email_id: i64) -> Result<bool> {
         let inbox = self
             .read(move |conn| {
@@ -1219,7 +1207,6 @@ impl Store {
                     .query_row(
                         "SELECT em.mailbox_id FROM email_mailboxes em JOIN mailboxes mb ON mb.id = em.mailbox_id
                          WHERE em.email_id = ?1 AND mb.account_id = ?2 AND mb.role = 'inbox'
-                           AND NOT EXISTS (SELECT 1 FROM receipt_mails r WHERE r.email_id = ?1)
                            AND NOT EXISTS (SELECT 1 FROM mailbox_acl a WHERE a.mailbox_id = em.mailbox_id)",
                         params![email_id, account_id],
                         |row| row.get::<_, i64>(0),
@@ -1456,7 +1443,6 @@ impl Store {
                         return Err(StoreError::NotFound(format!("shipment {other}")));
                     }
                     tx.execute("UPDATE shipments SET merged_into = ?1 WHERE merged_into = ?2", params![id, other])?;
-                    crate::receipts::shipment_moved(tx, account_id, other)?;
                     let modseq = next_modseq(tx, account_id)?;
                     record_change(tx, account_id, modseq, "Shipment", other, "destroyed")?;
                 }
@@ -1469,7 +1455,6 @@ impl Store {
                         return Err(StoreError::NotFound(format!("shipment {other}")));
                     }
                     changed(tx, account_id, other, "created")?;
-                    crate::receipts::shipment_moved(tx, account_id, other)?;
                     // Taken apart by the person: a later mail naming both orders does not merge them again.
                     ignore(tx, account_id, "apart", &format!("{id}:{other}"))?;
                 }
@@ -1825,13 +1810,11 @@ impl Store {
                     }
                     gone.push((account_id, destroy(tx, account_id, id)?));
                 }
-                // Receipts whose time in the trash is over go with the same cleanup.
-                let receipts = crate::receipts::purge(tx, now)?;
-                Ok((gone, receipts, moved))
+                Ok((gone, moved))
             })
             .await?;
-        let (gone, receipts, moved) = gone;
-        for (account_id, modseq) in gone.iter().chain(&receipts).chain(&moved) {
+        let (gone, moved) = gone;
+        for (account_id, modseq) in gone.iter().chain(&moved) {
             self.notify_change(*account_id, *modseq);
         }
         Ok(gone.len())
@@ -2562,25 +2545,12 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         let tracking = role(MailboxRole::Shipments).await;
         assert_eq!(tracking.parent_id, Some(inbox), "INBOX/Pakete");
         assert_eq!(store.email(account, kept).await.unwrap().mailbox_ids, vec![tracking.id]);
-        // A mail with a receipt stays in the Inbox.
-        let invoice = mail(&store, account).await;
-        store.write(move |tx| {
-            tx.execute("INSERT INTO receipts (account_id, kind, amount_minor, currency, date, created_at, updated_at) VALUES (?1, 'invoice', 1999, 'EUR', '2026-12-01', 0, 0)", [account])?;
-            tx.execute("INSERT INTO receipt_mails (receipt_id, email_id, blob_hash, received_at) SELECT ?1, id, blob_hash, 0 FROM emails WHERE id = ?2", params![tx.last_insert_rowid(), invoice])?;
-            Ok(())
-        }).await.unwrap();
-        store
-            .record_shipment_mail(account, invoice, old, "Rechnung".into(), delivered("00340434000000000001"), true)
-            .await
-            .unwrap();
-        assert_eq!(store.email(account, invoice).await.unwrap().mailbox_ids, vec![inbox]);
         assert_eq!(store.prune_shipments().await.unwrap(), 1);
         let archive = role(MailboxRole::Archive).await.id;
         let archived = store.mailboxes(account).await.unwrap();
         let archived = archived.iter().find(|m| m.parent_id == Some(archive)).unwrap();
         assert_eq!(archived.name, "Pakete");
         assert_eq!(store.email(account, kept).await.unwrap().mailbox_ids, vec![archived.id], "Archive/Pakete");
-        assert_eq!(store.email(account, invoice).await.unwrap().mailbox_ids, vec![inbox]);
 
         // Archive off: the Trash once the parcel goes.
         let mut off = Map::new();

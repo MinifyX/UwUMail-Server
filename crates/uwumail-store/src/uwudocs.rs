@@ -13,7 +13,6 @@ pub struct UwuDocsLink {
     pub server_key: String,
     pub intake_key: String,
     pub token: String,
-    pub auto_receipts: bool,
     pub last_error: Option<String>,
     pub last_sent_at: Option<i64>,
 }
@@ -21,43 +20,33 @@ pub struct UwuDocsLink {
 // The token stays out of logs.
 impl std::fmt::Debug for UwuDocsLink {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UwuDocsLink").field("url", &self.url).field("auto_receipts", &self.auto_receipts).finish()
+        f.debug_struct("UwuDocsLink").field("url", &self.url).finish()
     }
 }
 
 impl Store {
     pub async fn uwudocs_link(&self, account_id: i64) -> Result<Option<UwuDocsLink>> {
-        type Row = (String, String, String, String, bool, Option<String>, Option<i64>);
+        type Row = (String, String, String, String, Option<String>, Option<i64>);
         let row: Option<Row> = self
             .read(move |conn| {
                 Ok(conn
                     .query_row(
-                        "SELECT url, server_key, intake_key, token_sealed, auto_receipts, last_error, last_sent_at
+                        "SELECT url, server_key, intake_key, token_sealed, last_error, last_sent_at
                          FROM uwudocs_links WHERE account_id = ?1",
                         [account_id],
-                        |row| {
-                            Ok((
-                                row.get(0)?,
-                                row.get(1)?,
-                                row.get(2)?,
-                                row.get(3)?,
-                                row.get(4)?,
-                                row.get(5)?,
-                                row.get(6)?,
-                            ))
-                        },
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
                     )
                     .optional()?)
             })
             .await?;
-        let Some((url, server_key, intake_key, sealed, auto_receipts, last_error, last_sent_at)) = row else {
+        let Some((url, server_key, intake_key, sealed, last_error, last_sent_at)) = row else {
             return Ok(None);
         };
         let token = self.unseal_secret(&sealed).await?;
-        Ok(Some(UwuDocsLink { url, server_key, intake_key, token, auto_receipts, last_error, last_sent_at }))
+        Ok(Some(UwuDocsLink { url, server_key, intake_key, token, last_error, last_sent_at }))
     }
 
-    /// Connects (again) from a pairing code; whether receipts go there by themselves is kept.
+    /// Connects (again) from a pairing code.
     pub async fn connect_uwudocs(
         &self,
         account_id: i64,
@@ -80,19 +69,10 @@ impl Store {
         .await
     }
 
-    /// Changes the address or the switch of a connection; false when there is none.
-    pub async fn update_uwudocs(
-        &self,
-        account_id: i64,
-        url: Option<String>,
-        auto_receipts: Option<bool>,
-    ) -> Result<bool> {
+    /// Changes the address of a connection; false when there is none.
+    pub async fn update_uwudocs(&self, account_id: i64, url: String) -> Result<bool> {
         self.write(move |tx| {
-            Ok(tx.execute(
-                "UPDATE uwudocs_links SET url = coalesce(?2, url), auto_receipts = coalesce(?3, auto_receipts)
-                 WHERE account_id = ?1",
-                params![account_id, url, auto_receipts],
-            )? > 0)
+            Ok(tx.execute("UPDATE uwudocs_links SET url = ?2 WHERE account_id = ?1", params![account_id, url])? > 0)
         })
         .await
     }
@@ -170,17 +150,6 @@ impl Store {
                 }
             }
             Ok(())
-        })
-        .await
-    }
-
-    /// The PDF documents a receipt keeps of a mail: their part and name.
-    pub async fn receipt_documents_of_email(&self, email_id: i64) -> Result<Vec<(i64, Option<String>)>> {
-        self.read(move |conn| {
-            let mut stmt =
-                conn.prepare("SELECT DISTINCT part, name FROM receipt_documents WHERE email_id = ?1 ORDER BY part")?;
-            let rows = stmt.query_map([email_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
         .await
     }

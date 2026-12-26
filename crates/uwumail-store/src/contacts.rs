@@ -152,28 +152,14 @@ impl Store {
     /// Creates or changes a card, possibly moving it into another address book. A UID stays
     /// unique within an address book, as CardDAV wants. Returns the card's id and new ETag.
     pub async fn put_contact_card(&self, account_id: i64, write: ContactCardWrite) -> Result<(i64, String)> {
-        self.put_contact_card_with_prm(account_id, write, serde_json::Map::new()).await
-    }
-
-    /// [`Store::put_contact_card`] that also writes the card's PRM properties (the `uwu*` keys
-    /// of `prm`, docs/plans/prm.md §4) in the same transaction.
-    pub async fn put_contact_card_with_prm(
-        &self,
-        account_id: i64,
-        write: ContactCardWrite,
-        prm: serde_json::Map<String, serde_json::Value>,
-    ) -> Result<(i64, String)> {
         if write.content.len() > DAV_RESOURCE_MAX_BYTES {
             return Err(StoreError::QuotaExceeded);
         }
         let (result, modseq) = self
             .write(move |tx| {
                 let mut log = ChangeLog::new(account_id);
-                let (id, etag) = put_card(tx, &mut log, account_id, &write)?;
-                if !prm.is_empty() {
-                    crate::prm::write_card(tx, &mut log, account_id, id, &prm, crate::now())?;
-                }
-                Ok(((id, etag), log.modseq()))
+                let result = put_card(tx, &mut log, account_id, &write)?;
+                Ok((result, log.modseq()))
             })
             .await?;
         self.notify_log(account_id, modseq);

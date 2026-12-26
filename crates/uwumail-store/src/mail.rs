@@ -307,7 +307,7 @@ impl Store {
         let blob_key = blob.as_str().to_owned();
         let received_at = received_at.unwrap_or_else(now);
 
-        let (email, modseq, logged) = self
+        let (email, modseq) = self
             .write(move |tx| {
                 // Re-check inside the transaction; concurrent deliveries may have used the space.
                 let (quota, used): (i64, i64) = tx
@@ -382,16 +382,12 @@ impl Store {
                 record_change(tx, account_id, modseq, "Email", email_id, "created")?;
                 record_change(tx, account_id, modseq, "Thread", thread_id, if new_thread { "created" } else { "updated" })?;
 
-                let mut log = crate::dav::ChangeLog::new(account_id);
-                crate::prm::mail_stored(tx, &mut log, account_id, email_id, crate::now())?;
-
                 let email = IngestedEmail { id: email_id, thread_id, mailbox_ids, uid, blob: BlobHash::parse(&blob_key)?, size };
-                Ok((email, modseq, log.modseq()))
+                Ok((email, modseq))
             })
             .await?;
 
         self.notify_change(account_id, modseq);
-        self.notify_log(account_id, logged);
         Ok(email)
     }
 

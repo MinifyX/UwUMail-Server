@@ -86,11 +86,11 @@ pub fn set_server_language(code: &str) {
     }
 }
 
-/// The server's language among those the PRM strings exist in (`crate::prm`).
+/// The server's language among all it speaks.
 static SERVER_LANGUAGE_CODE: std::sync::RwLock<&'static str> = std::sync::RwLock::new("de");
 
 /// `de`, `en`, `fr`, `nl`, `ja` or `zh`; English for every other code.
-pub(crate) fn language_code(code: &str) -> &'static str {
+fn language_code(code: &str) -> &'static str {
     let base = code.trim().split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
     ["de", "en", "fr", "nl", "ja", "zh"].into_iter().find(|known| *known == base).unwrap_or("en")
 }
@@ -730,7 +730,7 @@ fn derived_events(card_id: i64, dates: &CardDates, language: BirthdayLanguage) -
 }
 
 /// The object with a DTSTAMP, as it is stored.
-pub(crate) fn stamped(body: &Component, at: i64) -> String {
+fn stamped(body: &Component, at: i64) -> String {
     let mut calendar = body.clone();
     if let Some(event) = calendar.components.iter_mut().find(|c| c.name == "VEVENT") {
         let stamp = chrono::DateTime::from_timestamp(at, 0).unwrap_or_default().format("%Y%m%dT%H%M%SZ").to_string();
@@ -740,7 +740,7 @@ pub(crate) fn stamped(body: &Component, at: i64) -> String {
 }
 
 /// A stored object without its DTSTAMP, to compare with what it should be.
-pub(crate) fn unstamped(content: &str) -> Option<Component> {
+fn unstamped(content: &str) -> Option<Component> {
     let mut calendar = Component::parse(content)?;
     for event in calendar.components.iter_mut().filter(|c| c.name == "VEVENT") {
         event.remove("DTSTAMP");

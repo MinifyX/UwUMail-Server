@@ -66,13 +66,11 @@ mod objects;
 mod own;
 mod parse;
 mod password;
-mod prm;
 mod profile_pictures;
 mod public_ip;
 mod push;
 mod query;
 mod queue;
-mod receipts;
 mod reports;
 mod rules;
 mod sasl;
@@ -84,7 +82,6 @@ mod sharing;
 mod shipments;
 mod sieve;
 mod signatures;
-pub mod space;
 mod spam;
 mod spam_log;
 mod stats;
@@ -224,24 +221,6 @@ pub use objects::{CHANGES_RETENTION_SECS, Changes, EmailRecord};
 pub use own::{MailboxUsage, OwnAddress, OwnAddresses, RELEASED_ADDRESS_SECS, ReleasedAddress};
 /// Checks a password hash from another server (bcrypt or Argon2) and returns how it would be stored.
 pub use password::import_hash as normalize_imported_password_hash;
-pub use prm::{
-    ENTRY_KINDS, ENTRY_TYPE as PRM_ENTRY_TYPE, MAX_CONTACTS_PER_ACTIVITY, MAX_ENTRIES, MAX_ENTRIES_PER_CARD,
-    MAX_ENTRY_QUERY_LIMIT, is_card_property,
-};
-/// PRM 2: channels, handles, messages, signals and the settings presets (docs/jmap-prm-channels.md).
-pub mod prm2 {
-    pub use crate::prm::presets;
-    pub use crate::prm::{
-        BridgeChannel, CHANNEL_ICONS, CHANNEL_TYPE, HANDLE_TYPE, HandleFilter, IngestResult, MAX_CALLS_PER_UPLOAD,
-        MAX_CHECK_IN_CONTACTS, MAX_CUSTOM_CHANNELS, MAX_HANDLES_PER_CHANNEL, MAX_IMPORT_LINES, MAX_MESSAGE_CHARS,
-        MAX_MESSAGES_PER_CALL, MAX_MESSAGES_PER_DAY, MESSAGE_TYPE, MessageFilter, MessageIn, ParsedLine,
-        import_messages, import_names, normalize_handle, parse_lines_v1, parse_message, parse_prefixed,
-    };
-    pub use crate::prm::{
-        ChatLine, MAX_OPEN_SUGGESTIONS, MAX_PHOTO_SOURCES, Meeting, PHOTO_KINDS, PHOTO_PERSON_TYPE, PHOTO_SOURCE_TYPE,
-        PaymentIn, PersonFilter, PhotoSourceDue, SUGGESTION_KINDS, SUGGESTION_TYPE, SuggestionFilter, rhythm_of,
-    };
-}
 pub use profile_pictures::{
     AddressPicture, GroupPicture, MAX_RECEIVED_FACES, NewPicture, PUBLIC_PICTURES_SETTING, PictureMeta, PictureOwner,
     PictureVisibility, ProfileSettings, ProfileUpdate, StoredPicture,
@@ -255,10 +234,6 @@ pub use push::{
 pub use query::{EmailFilter, EmailSort, EmailSortProperty};
 pub use queue::{
     NewQueueRecipient, QueueEntry, QueueRecipient, QueueRecipientStatus, QueuedMessage, RefusedDelivery, RefusedResend,
-};
-pub use receipts::{
-    RECEIPT_GRACE_DAYS, RECEIPT_RETENTION_YEARS, Receipt, ReceiptDocument, ReceiptFilter, ReceiptMail, ReceiptSummary,
-    ReceiptUpdate,
 };
 pub use reports::{
     CachedStsPolicy, DMARC_REPORT_ADDRESS, DmarcRow, DmarcSource, DmarcSummary, MtaStsMode, MtaStsSettings,

@@ -129,6 +129,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0120_space_task_alerts.sql"),
     include_str!("migrations/0121_space_journal_links.sql"),
     include_str!("migrations/0122_space_year_reviews.sql"),
+    include_str!("migrations/0123_drop_prm_space_receipts.sql"),
 ];
 const MAX_IDLE_READERS: usize = 8;
 
@@ -318,41 +319,84 @@ mod tests {
     }
 
     #[test]
-    fn the_journal_rebuild_keeps_entries_photos_links_and_ids() {
-        const BEFORE_YEAR_REVIEWS: usize = 121;
+    fn dropping_prm_space_and_receipts_keeps_everything_else() {
+        const BEFORE: usize = 122;
         let mut conn = connection();
-        for (index, sql) in MIGRATIONS[..BEFORE_YEAR_REVIEWS].iter().enumerate() {
+        for (index, sql) in MIGRATIONS[..BEFORE].iter().enumerate() {
             conn.execute_batch(sql).unwrap();
             conn.pragma_update(None, "user_version", (index + 1) as i64).unwrap();
         }
+        // Calendar 1 is the person's, 2 the PRM's, 3 the PRM's with an own event in it, 4 the Space list.
         conn.execute_batch(
-            "INSERT INTO accounts (id, login, created_at) VALUES (1, 'mini@example.org', 0);
-             INSERT INTO space_journal (id, account_id, day, sealed, created_at, updated_at)
-                 VALUES (3, 1, '2026-12-20', x'00', 0, 0), (9, 1, '2026-12-21', x'00', 0, 0);
-             DELETE FROM space_journal WHERE id = 9;
-             INSERT INTO space_photos (id, account_id, journal_id, media_type, size, sealed, created_at)
-                 VALUES (5, 1, 3, 'image/png', 1, x'00', 0);
-             INSERT INTO space_links VALUES (1, 'sj3', 'contact', 'k1', 0);",
+            r#"INSERT INTO accounts (id, login, created_at, used_bytes, modseq) VALUES (1, 'mini@example.org', 0, 150, 10),
+                 (2, 'mia@example.org', 0, 0, 5);
+             INSERT INTO blobs (hash, size, refs, created_at) VALUES ('kept', 100, 1, 0), ('gone', 50, 0, 0);
+             INSERT INTO threads (id, account_id) VALUES (1, 1);
+             INSERT INTO emails (id, account_id, thread_id, blob_hash, size, received_at, created_modseq, updated_modseq)
+                 VALUES (1, 1, 1, 'kept', 100, 0, 1, 1);
+             INSERT INTO dav_collections (id, account_id, kind, slug, is_default, created_at) VALUES
+                 (1, 1, 'calendar', 'own', 0, 0), (2, 1, 'calendar', 'activities', 1, 0),
+                 (3, 1, 'calendar', 'reminders', 0, 0), (4, 1, 'calendar', 'space', 0, 0),
+                 (5, 1, 'addressbook', 'contacts', 1, 0);
+             INSERT INTO dav_shares (collection_id, account_id, rights, created_at) VALUES (2, 2, 'read', 0);
+             INSERT INTO dav_resources (id, collection_id, name, uid, etag, content, component, size, modified_at, change) VALUES
+                 (1, 1, 'dentist.ics', 'dentist', 'e', 'BEGIN:VCALENDAR', 'VEVENT', 1, 0, 1),
+                 (2, 1, 'prm-activity-y1.ics', 'prm-activity-y1', 'e', 'X-UWUMAIL-PRM:activity;y1', 'VEVENT', 1, 0, 2),
+                 (3, 2, 'prm-activity-y2.ics', 'prm-activity-y2', 'e', 'X-UWUMAIL-PRM:activity;y2', 'VEVENT', 1, 0, 1),
+                 (4, 3, 'party.ics', 'party', 'e', 'BEGIN:VCALENDAR', 'VEVENT', 1, 0, 1),
+                 (5, 4, 'milk.ics', 'milk', 'e', 'BEGIN:VCALENDAR', 'VTODO', 1, 0, 1),
+                 (6, 5, 'mia.vcf', 'mia', 'e', 'BEGIN:VCARD', 'VCARD', 1, 0, 1);
+             INSERT INTO contact_emails (resource_id, collection_id, account_id, email) VALUES (6, 5, 1, 'mia@example.net');
+             INSERT INTO calendar_alerts (account_id, resource_id, alert_id, fire_at, action)
+                 VALUES (1, 1, 'a', 9, 'display'), (1, 5, 'a', 9, 'display');
+             INSERT INTO prm_cards (account_id, resource_id, favorite) VALUES (1, 6, 1);
+             INSERT INTO prm_calendars VALUES (1, 'activities', 2, 'de'), (1, 'reminders', 3, 'de');
+             INSERT INTO shipments (id, account_id, carrier, title, status, status_at, created_at, updated_at)
+                 VALUES (1, 1, 'dhl', 'Paket', 'inTransit', 0, 0, 0);
+             INSERT INTO receipts (id, account_id, kind, amount_minor, currency, date, shipment_id, business, created_at, updated_at)
+                 VALUES (1, 1, 'invoice', 1999, 'EUR', '2026-12-01', 1, 1, 0, 0);
+             INSERT INTO receipt_mails (receipt_id, email_id, blob_hash, received_at, kept_size)
+                 VALUES (1, 1, 'kept', 0, 0), (1, NULL, 'gone', 0, 50);
+             INSERT INTO space_lists (account_id, collection_id) VALUES (1, 4);
+             INSERT INTO space_journal (account_id, day, sealed, created_at, updated_at) VALUES (1, '2026-12-20', x'00', 0, 0);
+             INSERT INTO space_links VALUES (1, 'sj1', 'contact', 'k6', 0);
+             INSERT INTO user_settings VALUES (1, 'prm.enabled', 'true'), (1, 'space.ai', 'true'), (1, 'theme', '"dark"');
+             INSERT INTO uwudocs_links (account_id, url, server_key, intake_key, token_sealed, auto_receipts)
+                 VALUES (1, 'https://docs.example.org', 'k', 'i', 't', 1);"#,
         )
         .unwrap();
         migrate(&mut conn).unwrap();
         let count = |sql: &str| conn.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
-        assert_eq!(count("SELECT count(*) FROM space_photos WHERE journal_id = 3"), 1);
-        assert_eq!(count("SELECT count(*) FROM space_links"), 1);
-        assert_eq!(count("SELECT seq FROM sqlite_sequence WHERE name = 'space_journal'"), 9, "ids are not reused");
-        // A review shares its day with the day's entry; a second plain entry does not.
-        conn.execute(
-            "INSERT INTO space_journal (account_id, day, sealed, created_at, updated_at, review)
-             VALUES (1, '2026-12-20', x'00', 0, 0, 1)",
-            [],
-        )
-        .unwrap();
-        let second = "INSERT INTO space_journal (account_id, day, sealed, created_at, updated_at) VALUES (1, '2026-12-20', x'00', 0, 0)";
-        assert!(conn.execute(second, []).is_err());
-        assert_eq!(count("SELECT max(id) FROM space_journal"), 10);
-        // The cascade and the trigger still work on the new table.
-        conn.execute("DELETE FROM space_journal WHERE id = 3", []).unwrap();
-        assert_eq!(count("SELECT count(*) FROM space_photos") + count("SELECT count(*) FROM space_links"), 0);
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM sqlite_master WHERE name LIKE 'prm%' OR name LIKE 'space%' OR name LIKE 'receipt%'
+                     OR sql LIKE '%receipt_mails%' OR sql LIKE '%space_links%' OR instr(sql, 'prm_')"
+            ),
+            0
+        );
+        // The mail, the contact, the events, the parcel and the task list are still there.
+        assert_eq!(count("SELECT refs FROM blobs WHERE hash = 'kept'"), 2, "the test's 1 and the mail's");
+        assert_eq!(count("SELECT refs FROM blobs WHERE hash = 'gone'"), 0);
+        assert_eq!(count("SELECT used_bytes FROM accounts WHERE id = 1"), 100);
+        assert_eq!(count("SELECT count(*) FROM emails"), 1);
+        assert_eq!(count("SELECT count(*) FROM shipments"), 1);
+        assert_eq!(count("SELECT count(*) FROM contact_emails"), 1);
+        let ids = |sql: &str| conn.query_row(sql, [], |row| row.get::<_, String>(0)).unwrap();
+        assert_eq!(ids("SELECT group_concat(id) FROM (SELECT id FROM dav_resources ORDER BY id)"), "1,4,5,6");
+        assert_eq!(ids("SELECT group_concat(id) FROM (SELECT id FROM dav_collections ORDER BY id)"), "1,3,4,5");
+        assert_eq!(count("SELECT id FROM dav_collections WHERE kind = 'calendar' AND is_default"), 1);
+        assert_eq!(ids("SELECT name FROM dav_tombstones"), "prm-activity-y1.ics");
+        // Whoever saw the deleted calendar hears of it.
+        assert_eq!(
+            count("SELECT count(*) FROM changes WHERE kind = 'Calendar' AND object_id = 2 AND change = 'destroyed'"),
+            2
+        );
+        assert_eq!(count("SELECT count(*) FROM changes WHERE kind = 'CalendarEvent' AND change = 'destroyed'"), 3);
+        assert_eq!(count("SELECT modseq FROM accounts WHERE id = 2"), 6);
+        assert_eq!(count("SELECT resource_id FROM calendar_alerts"), 1);
+        assert_eq!(ids("SELECT group_concat(key) FROM user_settings"), "theme");
+        assert_eq!(ids("SELECT url FROM uwudocs_links"), "https://docs.example.org");
+        assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_check"), 0);
     }
 
     #[test]
