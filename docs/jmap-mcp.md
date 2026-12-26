@@ -25,7 +25,7 @@ An action an assistant asked for that waits for the person's yes. Id prefix `q`.
 | `id` | `Id` | |
 | `connectionId` | `String` | The connection (`p12`) |
 | `connectionName` | `String` | The connection's name, e.g. "Claude" (the person chose it or the client said so) |
-| `kind` | `String` | `send`, `delete`, `emptyTrash`, `vacation`, `vacationOff`, `invite`, `respond`, `cancel`, `prmDelete` |
+| `kind` | `String` | `send`, `delete`, `emptyTrash`, `vacation`, `vacationOff`, `invite`, `respond`, `cancel` |
 | `status` | `String` | `pending`, `approved`, `declined`, `expired`, `changed`, `failed` |
 | `summary` | `String` | One sentence in the person's language: "Claude wants to send a mail to sam@example.net: Re: Invoice 1234" |
 | `details` | `Object` | Exactly what will happen, see below |
@@ -47,7 +47,6 @@ An action an assistant asked for that waits for the person's yes. Id prefix `q`.
   For a change of an event (`update_event`) `title`, `start` and `duration` are the values the
   event will have, and `"changes": [{ "property", "old", "new" }]` lists every JSCalendar
   property that changes with its old and new value (the whole new description, for example).
-- `prmDelete`: `{ "entries": [{id, kind, contactName, title, text}] }`.
 
 Text written by others in `details` (subjects, bodies) is shown as plain text, never as HTML.
 
@@ -64,8 +63,7 @@ Text written by others in `details` (subjects, bodies) is shown as plain text, n
   it was asked for (see below), the status becomes `changed` (outcome `approval_changed`) and
   nothing happens; when the connection no longer has the scope the kind needs (`send`:
   `mcp:mail.send`; `delete`, `emptyTrash`: `mcp:mail.delete`; `vacation`, `vacationOff`:
-  `mcp:rules.vacation`; `invite`, `respond`, `cancel`: `mcp:calendar.invite`; `prmDelete`:
-  `mcp:prm.write`), or the account's protocol switch for it is off, it becomes `failed` (outcome
+  `mcp:rules.vacation`; `invite`, `respond`, `cancel`: `mcp:calendar.invite`), or the account's protocol switch for it is off, it becomes `failed` (outcome
   `scope_removed`) and nothing happens. The `updated` answer carries the new `status`.
 
 Each approval is bound to the state it was asked in; the server keeps the bindings with the

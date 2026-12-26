@@ -1,9 +1,8 @@
 # JMAP extension: UwUDocs
 
 UwUDocs is the suite's document server (invoices, letters). This extension connects a
-person's account to their UwUDocs and files mails and attachments there: by hand, and the
-receipts the server recognises ([jmap-receipts.md](jmap-receipts.md)) by themselves when that
-is switched on.
+person's account to their UwUDocs and files the mails and attachments they pick
+there.
 
 ## How files get there
 
@@ -43,25 +42,23 @@ made here as well.
 
 ## UwUDocs/get
 
-Answers `{accountId, connected, url, serverKey, autoReceipts, lastError, lastSentAt}`;
-`serverKey` is UwUDocs' pinned transport public key (hex, 32 bytes; public, null when not
-connected), so a client can reach UwUDocs at `url` itself and pin that key. `lastSentAt` is a
+Answers `{accountId, connected, url, lastError, lastSentAt}`; `lastSentAt` is a
 UTCDate or null, `lastError` the last failure as a German sentence. The token never comes back.
 
 ## UwUDocs/set
 
-Arguments, all optional: `code` (a pairing code; connects, or connects again with a new code,
-keeping `autoReceipts`), `url` (another address for the same UwUDocs, e.g. an internal one),
-`autoReceipts` (boolean), `disconnect` (true removes the connection). Answers like
+Arguments, all optional: `code` (a pairing code; connects, or connects again with a new code),
+`url` (another address for the same UwUDocs, e.g. an internal one),
+`disconnect` (true removes the connection). Answers like
 `UwUDocs/get`. A code or address that does not work is an `invalidArguments` whose description
-says why, in German; `url` or `autoReceipts` without a connection, too.
+says why, in German; `url` without a connection, too.
 
 ## UwUDocs/send
 
 `{emailId, blobId?, again?}`: with `blobId` (an attachment's, as `/jmap/download` takes it, and of this
 mail) that attachment, otherwise the whole message as `<subject>.eml` (`message/rfc822`). The
 document's date is the mail's `receivedAt`. Answers `{sent: true}`. What went there already
-(by hand or by itself) is refused with `alreadyFiled` unless `again: true`. Not connected is
+is refused with `alreadyFiled` unless `again: true`. Not connected is
 `forbidden`; when UwUDocs refuses or cannot be reached, `serverFail` with a German description
 (also kept as `lastError`).
 
@@ -70,16 +67,8 @@ document's date is the mail's `receivedAt`. Answers `{sent: true}`. What went th
 `{emailIds?}`: what went to UwUDocs, of these mails or, without `emailIds`, of the whole account.
 Answers `{accountId, list: [{emailId, blobId, filedAt}]}`; `blobId` is the attachment's (as in
 `Email/get`'s `attachments`) or null for the whole mail, `filedAt` a UTCDate. Unknown ids are
-left out. One call gives a client the marks for its receipts list.
+left out.
 
 What went there is noted per mail part (table `uwudocs_sent`) and goes with the mail, and with the
 account. Disconnecting keeps it: the files are still in UwUDocs, and connecting again must not send
 them twice.
-
-## Receipts by themselves
-
-With `autoReceipts` on, a receipt recognised at delivery is filed in the background: its PDF
-attachments, or the whole mail when it has none. Each part of a mail goes only once (table
-`uwudocs_sent`, also for what was sent by hand). Network errors and busy answers are tried
-again after a minute and after ten; what fails in the end shows as `lastError`. Receipts found by
-the look back over older mail are not filed.

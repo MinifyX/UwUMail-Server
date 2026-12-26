@@ -136,7 +136,7 @@ permanent delete waiting for their yes ([mcp.md](mcp.md), 0.42.0).
 - [ ] OAuth sign-in with resource indicators and client-ID metadata
 - [x] Visibility: folders per connection, Junk/Trash hidden, *Not for AI* label, shared mailboxes
 - [x] Mail text as fenced data with trust facts, write lock after mail from strangers
-- [x] Tools for mail, calendar, contacts, labels, rules and people's notes; resources and prompts
+- [x] Tools for mail, calendar, contacts, labels and rules; resources and prompts
 - [x] Approvals in the client, the app, the webmail and by push
 - [x] *AI access* page: connections, activity, undo
 

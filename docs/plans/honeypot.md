@@ -1,6 +1,6 @@
 # Plan: Honeypot (Spamfallen und Fake-Postfach)
 
-Dritter Teil des Releases mit PRM und SpamNet-Entfernung (siehe `docs/plans/prm.md`).
+Dritter Teil des Releases mit PRM und SpamNet-Entfernung.
 Branch `feat/honeypot`, Migrationen ab **0107** (0103 = SpamNet-Entfernung, 0104–0106 = PRM).
 Die Entscheidungen hat Lorin am 06.12.2026 getroffen. Offenes steht unter [Offene Punkte](#offene-punkte).
 
