@@ -5383,7 +5383,6 @@
       "calendar": "Kalender",
       "contacts": "Kontakte",
       "rules": "Labels, Regeln und Abwesenheitsnotiz",
-      "prm": "Notizen zu Personen",
       "news": "News"
     },
     "scopes": {
@@ -5399,8 +5398,6 @@
       "rules_read": "Labels und Regeln lesen",
       "rules_write": "Labels und Regeln ändern",
       "rules_vacation": "Abwesenheitsnotiz anfragen",
-      "prm_read": "Notizen zu Personen lesen",
-      "prm_write": "Notizen zu Personen ändern",
       "news_read": "News lesen",
       "news_write": "News ändern"
     },
@@ -5417,8 +5414,6 @@
       "rules_read": "Labels, Mailregeln, Abwesenheitsnotiz und maskierte Adressen.",
       "rules_write": "Labels, Mailregeln ohne Weiterleitung, maskierte Adressen.",
       "rules_vacation": "Die Abwesenheitsnotiz setzen oder ändern. Braucht immer dein Ja.",
-      "prm_read": "Was du dir zu Leuten notiert hast, die du kennst.",
-      "prm_write": "Solche Notizen anlegen und ändern. Löschen braucht dein Ja.",
       "news_read": "Quellen, Artikel, Sammlungen und Suche.",
       "news_write": "Gelesen und gemerkt markieren, Quellen hinzufügen und entfernen, Sammlungen."
     },
@@ -5495,8 +5490,7 @@
         "vacation": "{{name}} möchte die Abwesenheitsnotiz setzen",
         "invite": "{{name}} möchte eine Einladung senden",
         "respond": "{{name}} möchte auf eine Einladung antworten",
-        "cancel": "{{name}} möchte einen Termin absagen",
-        "prmDelete": "{{name}} möchte Notizen zu Personen löschen"
+        "cancel": "{{name}} möchte einen Termin absagen"
       }
     },
     "approval": {
@@ -5543,7 +5537,6 @@
         "tentative": "Vielleicht"
       },
       "note": "Notiz",
-      "entries": "Zu löschende Notizen",
       "result": {
         "approved": "Erledigt",
         "declined": "Abgelehnt",

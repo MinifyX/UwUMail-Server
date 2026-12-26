@@ -5272,7 +5272,6 @@
       "calendar": "日历",
       "contacts": "联系人",
       "rules": "标签、规则和自动回复",
-      "prm": "关于他人的笔记",
       "news": "新闻"
     },
     "scopes": {
@@ -5288,8 +5287,6 @@
       "rules_read": "阅读标签和规则",
       "rules_write": "更改标签和规则",
       "rules_vacation": "请求设置自动回复",
-      "prm_read": "阅读关于他人的笔记",
-      "prm_write": "更改关于他人的笔记",
       "news_read": "阅读新闻",
       "news_write": "更改新闻"
     },
@@ -5306,8 +5303,6 @@
       "rules_read": "标签、邮件规则、自动回复和隐藏地址。",
       "rules_write": "标签、不含转发的邮件规则、隐藏地址。",
       "rules_vacation": "设置或更改自动回复。总是需要你的同意。",
-      "prm_read": "你为认识的人记下的内容。",
-      "prm_write": "添加和更改这类笔记。删除需要你的同意。",
       "news_read": "订阅源、文章、合集和搜索。",
       "news_write": "标记已读和收藏、添加和移除订阅源、合集。"
     },
@@ -5382,8 +5377,7 @@
         "vacation": "{{name}} 想设置自动回复",
         "invite": "{{name}} 想发送邀请",
         "respond": "{{name}} 想回复邀请",
-        "cancel": "{{name}} 想取消日程",
-        "prmDelete": "{{name}} 想删除关于他人的笔记"
+        "cancel": "{{name}} 想取消日程"
       }
     },
     "approval": {
@@ -5430,7 +5424,6 @@
         "tentative": "待定"
       },
       "note": "备注",
-      "entries": "将被删除的笔记",
       "result": {
         "approved": "已完成",
         "declined": "已拒绝",

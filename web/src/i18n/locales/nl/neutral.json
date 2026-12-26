@@ -5383,7 +5383,6 @@
       "calendar": "Agenda's",
       "contacts": "Contacten",
       "rules": "Labels, regels en afwezigheidsbericht",
-      "prm": "Notities over mensen",
       "news": "Nieuws"
     },
     "scopes": {
@@ -5399,8 +5398,6 @@
       "rules_read": "Labels en regels lezen",
       "rules_write": "Labels en regels wijzigen",
       "rules_vacation": "Afwezigheidsbericht vragen",
-      "prm_read": "Notities over mensen lezen",
-      "prm_write": "Notities over mensen wijzigen",
       "news_read": "Nieuws lezen",
       "news_write": "Nieuws wijzigen"
     },
@@ -5417,8 +5414,6 @@
       "rules_read": "Labels, mailregels, het afwezigheidsbericht en gemaskeerde adressen.",
       "rules_write": "Labels, mailregels zonder doorsturen, gemaskeerde adressen.",
       "rules_vacation": "Het afwezigheidsbericht instellen of wijzigen. Vraagt altijd jouw ja.",
-      "prm_read": "Wat je hebt genoteerd over mensen die je kent.",
-      "prm_write": "Zulke notities toevoegen en wijzigen. Verwijderen vraagt jouw ja.",
       "news_read": "Feeds, artikelen, collecties en zoeken.",
       "news_write": "Gelezen en bewaard markeren, feeds toevoegen en verwijderen, collecties."
     },
@@ -5495,8 +5490,7 @@
         "vacation": "{{name}} wil het afwezigheidsbericht instellen",
         "invite": "{{name}} wil een uitnodiging versturen",
         "respond": "{{name}} wil op een uitnodiging antwoorden",
-        "cancel": "{{name}} wil een afspraak afzeggen",
-        "prmDelete": "{{name}} wil notities over mensen verwijderen"
+        "cancel": "{{name}} wil een afspraak afzeggen"
       }
     },
     "approval": {
@@ -5543,7 +5537,6 @@
         "tentative": "Misschien"
       },
       "note": "Notitie",
-      "entries": "Te verwijderen notities",
       "result": {
         "approved": "Gedaan",
         "declined": "Afgewezen",

@@ -5478,7 +5478,6 @@
       "calendar": "Agendas",
       "contacts": "Contacts",
       "rules": "Étiquettes, règles et réponse d'absence",
-      "prm": "Notes sur des personnes",
       "news": "Actualités"
     },
     "scopes": {
@@ -5494,8 +5493,6 @@
       "rules_read": "Lire étiquettes et règles",
       "rules_write": "Modifier étiquettes et règles",
       "rules_vacation": "Demander la réponse d'absence",
-      "prm_read": "Lire les notes sur des personnes",
-      "prm_write": "Modifier les notes sur des personnes",
       "news_read": "Lire les actualités",
       "news_write": "Modifier les actualités"
     },
@@ -5512,8 +5509,6 @@
       "rules_read": "Étiquettes, règles, réponse d'absence et adresses masquées.",
       "rules_write": "Étiquettes, règles sans transfert, adresses masquées.",
       "rules_vacation": "Définir ou modifier la réponse d'absence. Demande toujours votre accord.",
-      "prm_read": "Ce que vous avez noté sur les personnes que vous connaissez.",
-      "prm_write": "Ajouter et modifier ces notes. La suppression demande votre accord.",
       "news_read": "Flux, articles, collections et recherche.",
       "news_write": "Marquer comme lu et favori, ajouter et retirer des flux, collections."
     },
@@ -5590,8 +5585,7 @@
         "vacation": "{{name}} veut définir la réponse d'absence",
         "invite": "{{name}} veut envoyer une invitation",
         "respond": "{{name}} veut répondre à une invitation",
-        "cancel": "{{name}} veut annuler un événement",
-        "prmDelete": "{{name}} veut supprimer des notes sur des personnes"
+        "cancel": "{{name}} veut annuler un événement"
       }
     },
     "approval": {
@@ -5638,7 +5632,6 @@
         "tentative": "Peut-être"
       },
       "note": "Note",
-      "entries": "Notes à supprimer",
       "result": {
         "approved": "Fait",
         "declined": "Refusé",

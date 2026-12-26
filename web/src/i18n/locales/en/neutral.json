@@ -5383,7 +5383,6 @@
       "calendar": "Calendars",
       "contacts": "Contacts",
       "rules": "Labels, rules and vacation reply",
-      "prm": "Notes about people",
       "news": "News"
     },
     "scopes": {
@@ -5399,8 +5398,6 @@
       "rules_read": "Read labels and rules",
       "rules_write": "Change labels and rules",
       "rules_vacation": "Ask to set the vacation reply",
-      "prm_read": "Read notes about people",
-      "prm_write": "Change notes about people",
       "news_read": "Read news",
       "news_write": "Change news"
     },
@@ -5417,8 +5414,6 @@
       "rules_read": "Labels, mail rules, the vacation reply and masked addresses.",
       "rules_write": "Labels, mail rules without forwarding, masked addresses.",
       "rules_vacation": "Setting or changing the vacation reply. Always needs your yes.",
-      "prm_read": "What you noted about the people you know.",
-      "prm_write": "Adding and changing such notes. Deleting needs your yes.",
       "news_read": "Feeds, items, collections and search.",
       "news_write": "Marking read and starred, adding and removing feeds, collections."
     },
@@ -5495,8 +5490,7 @@
         "vacation": "{{name}} wants to set the vacation reply",
         "invite": "{{name}} wants to send an invitation",
         "respond": "{{name}} wants to answer an invitation",
-        "cancel": "{{name}} wants to cancel an event",
-        "prmDelete": "{{name}} wants to delete notes about people"
+        "cancel": "{{name}} wants to cancel an event"
       }
     },
     "approval": {
@@ -5543,7 +5537,6 @@
         "tentative": "Maybe"
       },
       "note": "Note",
-      "entries": "Notes to be deleted",
       "result": {
         "approved": "Done",
         "declined": "Rejected",
