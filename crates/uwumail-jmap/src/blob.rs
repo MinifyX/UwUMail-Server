@@ -90,35 +90,6 @@ pub async fn download(
         Ok(login) => login,
         Err(err) => return err.into_response(),
     };
-    // A contact's vCard (`V` + card id, docs/jmap-prm.md): own account, a card it sees, and a
-    // credential allowed address books.
-    if let Some(card) = blob_id.strip_prefix('V') {
-        let card = ids::parse('k', card).filter(|_| {
-            account == ids::account(login.account.id) && login.may_use_dav() && login.account.protocols.carddav
-        });
-        let found = match card {
-            Some(card) => jmap.inner.store.contact_cards(login.account.id, Some(vec![card])).await.unwrap_or_default(),
-            None => Vec::new(),
-        };
-        return match found.into_iter().next() {
-            Some(record) => blob_response(record.content.into_bytes(), "text/vcard; charset=utf-8".to_owned(), &name),
-            None => problem(StatusCode::NOT_FOUND, "Unknown blob."),
-        };
-    }
-    // A Space journal photo (`J` + id, docs/jmap-space.md): own account, with Space's CalDAV rule.
-    if let Some(photo) = blob_id.strip_prefix('J') {
-        let photo = photo.parse::<i64>().ok().filter(|_| {
-            account == ids::account(login.account.id) && login.may_use_dav() && login.account.protocols.caldav
-        });
-        let found = match photo {
-            Some(photo) => jmap.inner.store.space_photo(login.account.id, photo).await.ok().flatten(),
-            None => None,
-        };
-        return match found {
-            Some((bytes, media_type)) => blob_response(bytes, media_type, &name),
-            None => problem(StatusCode::NOT_FOUND, "Unknown blob."),
-        };
-    }
     let owner = login.account;
     let Some(reference) = ids::parse_blob(&blob_id) else {
         return problem(StatusCode::NOT_FOUND, "Unknown blob.");
@@ -129,11 +100,7 @@ pub async fn download(
         let Some(readable) = shared_owner(&jmap, owner.id, &account).await else {
             return problem(StatusCode::NOT_FOUND, "Unknown account.");
         };
-        // Or the kept message (and PDFs) of a receipt they see (docs/jmap-receipts.md).
-        let owner_id = ids::parse('a', &account).unwrap_or_default();
-        if !store.blob_in_mailboxes(reference.hash(), readable.clone()).await.unwrap_or(false)
-            && !store.receipt_blob_visible(owner_id, reference.hash(), readable).await.unwrap_or(false)
-        {
+        if !store.blob_in_mailboxes(reference.hash(), readable).await.unwrap_or(false) {
             return problem(StatusCode::NOT_FOUND, "Unknown blob.");
         }
         let Ok(bytes) = store.blob(reference.hash()).await else {

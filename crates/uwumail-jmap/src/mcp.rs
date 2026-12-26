@@ -129,7 +129,6 @@ fn needed_scope(kind: &str) -> Option<&'static str> {
         "delete" | "emptyTrash" => "mcp:mail.delete",
         "vacation" | "vacationOff" => "mcp:rules.vacation",
         "invite" | "respond" | "cancel" => "mcp:calendar.invite",
-        "prmDelete" => "mcp:prm.write",
         _ => return None,
     })
 }
@@ -144,7 +143,6 @@ async fn still_allowed(inner: &Inner, account: &Account, approval: &McpApproval)
     let area_on = match scope.split(['.', ':']).nth(1) {
         Some("mail" | "rules") => protocols.jmap,
         Some("calendar") => protocols.jmap && protocols.caldav,
-        Some("prm") => protocols.jmap && protocols.carddav,
         _ => false,
     };
     // Another account's mail (a shared mailbox) only while the connection may still change it.

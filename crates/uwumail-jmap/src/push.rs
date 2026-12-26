@@ -92,21 +92,10 @@ const TYPES: &[&str] = &[
     "ProfilePicture",
     "AssistLabel",
     "Shipment",
-    "Receipt",
-    "ContactEntry",
-    "PrmChannel",
-    "PrmHandle",
-    "PrmMessage",
-    "PrmSuggestion",
-    "PrmPhotoSource",
-    "PrmPhotoPerson",
     "McpApproval",
     "NewsSource",
     "NewsCollection",
     "NewsItem",
-    "SpaceNote",
-    "Journal",
-    "SpaceTask",
 ];
 
 #[derive(Deserialize)]
@@ -184,17 +173,8 @@ pub(crate) fn all_types() -> Vec<String> {
         .iter()
         .map(|t| t.to_string())
         .chain(
-            [
-                "EmailDelivery",
-                "CalendarAlert",
-                "SpaceReminder",
-                "SpaceReview",
-                "SpaceYearReview",
-                "VerificationCode",
-                "McpApprovalRequest",
-                "NewsNotification",
-            ]
-            .map(str::to_owned),
+            ["EmailDelivery", "CalendarAlert", "VerificationCode", "McpApprovalRequest", "NewsNotification"]
+                .map(str::to_owned),
         )
         .collect()
 }
@@ -237,8 +217,7 @@ impl Watcher {
 
     /// Whether a type that changed is pushed: asked for, and allowed to the login.
     fn wants(&self, kind: &str) -> bool {
-        let dav = ["CalendarAlert", "SpaceReminder", "SpaceReview", "SpaceYearReview"].contains(&kind)
-            || crate::methods::DAV_TYPES.contains(&kind);
+        let dav = kind == "CalendarAlert" || crate::methods::DAV_TYPES.contains(&kind);
         (!self.masked_only || kind == "MaskedEmail")
             && (self.may_use_dav || !dav)
             && self.types.iter().any(|t| t == kind)
@@ -248,15 +227,14 @@ impl Watcher {
     /// calendar alert of this account. Safe to cancel: nothing is lost when it is. `None` when
     /// the server shuts down.
     pub async fn wait(&mut self) -> Option<Pushed> {
-        let wants_alerts =
-            ["CalendarAlert", "SpaceReminder", "SpaceReview", "SpaceYearReview"].iter().any(|kind| self.wants(kind));
+        let wants_alerts = self.wants("CalendarAlert");
         loop {
             tokio::select! {
                 change = next_change(&self.store, self.account_id, &mut self.changes, &mut self.pending, &mut self.owners, self.last_modseq) => {
                     return change.map(Pushed::State);
                 }
                 alert = self.alerts.recv(), if wants_alerts => match alert {
-                    Ok(alert) if alert.account_id == self.account_id && self.wants(alert.push_type()) => {
+                    Ok(alert) if alert.account_id == self.account_id => {
                         return Some(Pushed::Alert(alert));
                     }
                     // Someone else's, or some went by unseen: alerts are not sent again.
@@ -370,7 +348,7 @@ pub(crate) async fn type_states(
         if (shared && !SHARED_TYPES.contains(&kind.as_str())) || !wanted(kind) {
             continue;
         }
-        if (kind == "Shipment" || kind == "Receipt") && !store.shipments_enabled(account_id).await.unwrap_or(false) {
+        if kind == "Shipment" && !store.shipments_enabled(account_id).await.unwrap_or(false) {
             continue;
         }
         if kind.starts_with("News") && !store.news_allowed() {
@@ -439,13 +417,7 @@ async fn next_event(mut listener: Listener) -> Option<(Result<Event, Infallible>
             Pushed::Alert(alert) => {
                 listener.jmap.inner.auth.still_valid(&listener.login).await?;
                 let data = crate::calendar_alerts::alert_json(&alert);
-                let name = match alert.push_type() {
-                    "SpaceReview" => "spaceReview",
-                    "SpaceYearReview" => "spaceYearReview",
-                    "SpaceReminder" => "spaceReminder",
-                    _ => "calendarAlert",
-                };
-                return Some((Ok(Event::default().event(name).data(data.to_string())), listener));
+                return Some((Ok(Event::default().event("calendarAlert").data(data.to_string())), listener));
             }
         };
         let Some((account_id, changed)) = listener.watcher.changed_by(&change).await else {

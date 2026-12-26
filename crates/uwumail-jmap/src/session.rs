@@ -41,9 +41,6 @@ pub const IMAGETEXT: &str = "urn:uwumail:jmap:imagetext";
 /// OMXP draft capability `urn:omxp:params:jmap:verification` under our own name until that is final.
 pub const VERIFICATION: &str = "urn:uwumail:jmap:verification";
 pub const SHIPMENTS: &str = "urn:uwumail:jmap:shipments";
-/// Our own extension: payments and invoices read from mail, switched with shipments
-/// (docs/jmap-receipts.md).
-pub const RECEIPTS: &str = "urn:uwumail:jmap:receipts";
 /// Our own extension: feeds the server fetches, with what one read and starred (docs/news.md).
 pub const NEWS: &str = "urn:uwumail:jmap:news";
 /// JMAP Calendars (draft-ietf-jmap-calendars) on the CalDAV calendars; see docs/jmap-calendars.md.
@@ -70,10 +67,6 @@ pub const BIRTHDAYS: &str = "urn:uwumail:jmap:birthdays";
 pub const ASSIST: &str = "urn:uwumail:jmap:assist";
 /// Our own extension: a person's own mail in the server's backups (docs/jmap-backups.md).
 pub const BACKUPS: &str = "urn:uwumail:jmap:backups";
-/// Our own extension: private notes about people (docs/jmap-prm.md).
-pub const PRM: &str = "urn:uwumail:jmap:prm";
-/// PRM 2: channels, handles, chat messages and signals (docs/jmap-prm-channels.md).
-pub const PRMCHANNELS: &str = "urn:uwumail:jmap:prmchannels";
 /// Approvals of AI assistants and their drafts (docs/jmap-mcp.md).
 pub const MCP: &str = "urn:uwumail:jmap:mcp";
 /// Our own extension, for server admins only: the server's and the domains' spam rules, the rule
@@ -84,8 +77,6 @@ pub const SPAMADMIN: &str = "urn:uwumail:jmap:spamadmin";
 pub const SIGNATURES: &str = "urn:uwumail:jmap:signatures";
 /// Our own extension: filing mail and attachments into the person's UwUDocs (docs/jmap-uwudocs.md).
 pub const UWUDOCS: &str = "urn:uwumail:jmap:uwudocs";
-/// Our own extension: notes, journal and tasks (docs/jmap-space.md).
-pub const SPACE: &str = "urn:uwumail:jmap:space";
 /// The server's VAPID key for Web Push subscriptions (RFC 9749); see docs/jmap-push.md.
 pub const WEBPUSH_VAPID: &str = "urn:ietf:params:jmap:webpush-vapid";
 
@@ -212,7 +203,6 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             UNSUBSCRIBE: {},
             VERIFICATION: {},
             SHIPMENTS: {},
-            RECEIPTS: {},
             UWUDOCS: { "maxSizeFile": uwudocs_link::MAX_FILE },
             REMOTE: {
                 "imageUrl": format!("{base}/jmap/image/{{accountId}}?url={{url}}"),
@@ -257,11 +247,6 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
                         "maxRescanDays": uwumail_store::SHIPMENT_RESCAN_MAX_DAYS,
                         "fromEmail": true
                     },
-                    RECEIPTS: {
-                        "graceDays": uwumail_store::RECEIPT_GRACE_DAYS,
-                        "retentionYears": uwumail_store::RECEIPT_RETENTION_YEARS,
-                        "exportFormats": ["csv", "zip"]
-                    },
                     UWUDOCS: {},
                     SENDERS: { "maxEntries": uwumail_store::SENDER_LIST_PERSONAL_LIMIT },
                     SUGGEST: { "maxLimit": crate::methods::MAX_SUGGESTIONS },
@@ -297,7 +282,6 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             IMAGETEXT: account_id.clone(),
             VERIFICATION: account_id.clone(),
             SHIPMENTS: account_id.clone(),
-            RECEIPTS: account_id.clone(),
             UWUDOCS: account_id.clone()
         },
         "username": account.login,
@@ -323,20 +307,6 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
         document["accounts"][&account_id]["accountCapabilities"][AVAILABILITY] =
             json!({ "maxAvailabilityDuration": crate::availability::MAX_DURATION });
         document["primaryAccounts"][AVAILABILITY] = json!(account_id);
-        document["capabilities"][SPACE] = json!({});
-        document["accounts"][&account_id]["accountCapabilities"][SPACE] = json!({
-            "maxTextChars": uwumail_store::space::MAX_TEXT_CHARS,
-            "maxTitleChars": uwumail_store::space::MAX_TITLE_CHARS,
-            "maxTags": uwumail_store::space::MAX_TAGS,
-            "maxTagChars": uwumail_store::space::MAX_TAG_CHARS,
-            "maxNotes": uwumail_store::space::MAX_NOTES,
-            "maxPhotos": uwumail_store::space::MAX_PHOTOS,
-            "maxPhotoBytes": uwumail_store::space::MAX_PHOTO_BYTES,
-            "maxLinks": uwumail_store::space::MAX_LINKS,
-            "linkTypes": uwumail_store::space::LINK_TYPES,
-            "buckets": uwumail_store::space::BUCKETS
-        });
-        document["primaryAccounts"][SPACE] = json!(account_id);
         document["capabilities"][CALENDARS_PARSE] = json!({});
         document["accounts"][&account_id]["accountCapabilities"][CALENDARS_PARSE] = json!({});
         document["primaryAccounts"][CALENDARS_PARSE] = json!(account_id);
@@ -349,29 +319,6 @@ pub fn document(account: &Account, base: &str, may_use_dav: bool) -> Value {
             "mayCreateAddressBook": true
         });
         document["primaryAccounts"][CONTACTS] = json!(account_id);
-        document["capabilities"][PRM] = json!({});
-        document["accounts"][&account_id]["accountCapabilities"][PRM] = json!({
-            "maxEntries": uwumail_store::MAX_ENTRIES,
-            "maxEntriesPerCard": uwumail_store::MAX_ENTRIES_PER_CARD,
-            "maxContactsPerActivity": uwumail_store::MAX_CONTACTS_PER_ACTIVITY,
-            "calendars": account.protocols.caldav
-        });
-        document["primaryAccounts"][PRM] = json!(account_id);
-        document["capabilities"][PRMCHANNELS] = json!({});
-        document["accounts"][&account_id]["accountCapabilities"][PRMCHANNELS] = json!({
-            "maxCustomChannels": uwumail_store::prm2::MAX_CUSTOM_CHANNELS,
-            "maxHandlesPerChannel": uwumail_store::prm2::MAX_HANDLES_PER_CHANNEL,
-            "maxMessagesPerCall": uwumail_store::prm2::MAX_MESSAGES_PER_CALL,
-            "maxMessageChars": uwumail_store::prm2::MAX_MESSAGE_CHARS,
-            "maxCallsPerUpload": uwumail_store::prm2::MAX_CALLS_PER_UPLOAD,
-            "icons": uwumail_store::prm2::CHANNEL_ICONS,
-            "importFormats": ["lines-v1"],
-            "photoKinds": uwumail_store::prm2::PHOTO_KINDS,
-            "maxPhotoSources": uwumail_store::prm2::MAX_PHOTO_SOURCES,
-            "suggestionKinds": uwumail_store::prm2::SUGGESTION_KINDS,
-            "maxOpenSuggestions": uwumail_store::prm2::MAX_OPEN_SUGGESTIONS
-        });
-        document["primaryAccounts"][PRMCHANNELS] = json!(account_id);
     }
     // Birthdays go from calendars into address books: both are needed.
     if account.protocols.caldav && account.protocols.carddav && may_use_dav {
@@ -439,13 +386,6 @@ pub async fn handle(State(jmap): State<Jmap>, client: Option<Extension<ClientInf
             }
             document["accounts"][ids::account(account.id)]["accountCapabilities"][MASKED] =
                 masked_capability(&jmap.inner.store, account.id).await;
-            // PRM is an add-on, off until switched on (docs/plans/prm-channels.md §11.1).
-            let own = &mut document["accounts"][ids::account(account.id)]["accountCapabilities"];
-            if own.get(PRM).is_some() {
-                let enabled = jmap.inner.store.prm_enabled(account.id).await.unwrap_or(false);
-                own[PRM]["enabled"] = json!(enabled);
-                own[PRMCHANNELS]["enabled"] = json!(enabled);
-            }
             // The spam filter, for server admins with a full login (docs/jmap-spam-admin.md).
             if account.role == uwumail_store::Role::Admin && full_login {
                 document["capabilities"][SPAMADMIN] = json!({});
@@ -606,7 +546,6 @@ fn keep_shipments(
         None => {
             if let Some(capabilities) = document["capabilities"].as_object_mut() {
                 capabilities.remove(SHIPMENTS);
-                capabilities.remove(RECEIPTS);
             }
             all.to_vec()
         }
@@ -623,14 +562,12 @@ fn keep_shipments(
     for id in &off {
         if let Some(capabilities) = document["accounts"][ids::account(*id)]["accountCapabilities"].as_object_mut() {
             capabilities.remove(SHIPMENTS);
-            capabilities.remove(RECEIPTS);
         }
     }
     if off.contains(&me)
         && let Some(primary) = document["primaryAccounts"].as_object_mut()
     {
         primary.remove(SHIPMENTS);
-        primary.remove(RECEIPTS);
     }
 }
 

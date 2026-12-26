@@ -443,9 +443,9 @@ X-UWUMAIL-REMINDER:1 09:00\r\nX-UWUMAIL-REMINDER:0 9:00\r\nX-UWUMAIL-REMINDER:ka
         }
     }
 
-    /// docs/plans/prm.md section 2: the PRM vCard fields survive a JMAP write and read.
+    /// The less common vCard fields survive a JMAP write and read.
     #[test]
-    fn prm_fields_go_back_as_they_came() {
+    fn less_common_fields_go_back_as_they_came() {
         let card = object(json!({
             "@type": "Card", "version": "1.0", "uid": "urn:uuid:2",
             "name": { "components": [{ "kind": "given", "value": "Lena" }] },

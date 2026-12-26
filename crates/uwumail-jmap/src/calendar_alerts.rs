@@ -430,54 +430,6 @@ impl crate::Jmap {
     /// One turn of the alert worker at time `now`.
     pub async fn calendar_alerts_tick(&self, now: i64) {
         let store = &self.inner.store;
-        // Space's evening reviews ride along (docs/jmap-space.md#evening-review).
-        match store.space_reviews_due(now).await {
-            Ok(reviews) => {
-                for review in reviews {
-                    let Ok(Some(account)) = store.account_by_id(review.account_id).await else { continue };
-                    if account.protocols.caldav && account.deleted_at.is_none() {
-                        store.announce_calendar_alert(uwumail_store::CalendarAlertFired {
-                            account_id: review.account_id,
-                            event_id: 0,
-                            uid: String::new(),
-                            recurrence_id: None,
-                            alert_id: String::new(),
-                            task_title: None,
-                            review: Some(review),
-                            year_offer: None,
-                        });
-                    }
-                }
-            }
-            Err(err) => tracing::warn!(%err, "reading due Space reviews failed"),
-        }
-        // … and the December offer of a year review (docs/jmap-space.md#year-review): no AI call,
-        // and only where the person could then ask for one.
-        if let Some(assist) = &self.inner.assist {
-            match store.space_year_offers_due(now).await {
-                Ok(offers) => {
-                    for (account_id, year) in offers {
-                        let Ok(Some(account)) = store.account_by_id(account_id).await else { continue };
-                        if account.protocols.caldav
-                            && account.deleted_at.is_none()
-                            && assist.space_available(&account).await.is_ok()
-                        {
-                            store.announce_calendar_alert(uwumail_store::CalendarAlertFired {
-                                account_id,
-                                event_id: 0,
-                                uid: String::new(),
-                                recurrence_id: None,
-                                alert_id: String::new(),
-                                task_title: None,
-                                review: None,
-                                year_offer: Some(year),
-                            });
-                        }
-                    }
-                }
-                Err(err) => tracing::warn!(%err, "reading due Space year review offers failed"),
-            }
-        }
         match store.calendar_alerts_to_plan(BATCH).await {
             Ok(pairs) => {
                 for (account_id, event_id) in pairs {
@@ -513,9 +465,6 @@ impl crate::Jmap {
         if !account.protocols.caldav || account.deleted_at.is_some() {
             return Vec::new();
         }
-        if let Ok(Some(reminders)) = self.inner.store.space_task_alerts(account_id, event_id, now).await {
-            return reminders;
-        }
         let ctx = crate::methods::Ctx::new(&self.inner, account, Vec::new(), Default::default());
         let Ok(Some((record, event, floating))) = crate::methods::event_for_alerts(&ctx, event_id).await else {
             return Vec::new();
@@ -534,20 +483,6 @@ impl crate::Jmap {
         let Ok(Some(record)) =
             store.calendar_events(due.account_id, Some(vec![due.event_id])).await.map(|mut r| r.pop())
         else {
-            // A Space task: its reminder (docs/jmap-space.md#reminders).
-            if let Ok(Some((uid, title))) = store.space_task_reminder(due.account_id, due.event_id).await {
-                store.announce_calendar_alert(uwumail_store::CalendarAlertFired {
-                    account_id: due.account_id,
-                    event_id: due.event_id,
-                    uid,
-                    recurrence_id: None,
-                    alert_id: due.alert.alert_id.clone(),
-                    // Short and plain enough for a notification and a 4 KB push.
-                    task_title: Some(title.chars().filter(|c| !c.is_control()).take(120).collect()),
-                    review: None,
-                    year_offer: None,
-                });
-            }
             return;
         };
         if due.alert.action == "email" {
@@ -593,39 +528,12 @@ impl crate::Jmap {
             uid: record.uid,
             recurrence_id: due.alert.recurrence_id.clone(),
             alert_id: due.alert.alert_id.clone(),
-            task_title: None,
-            review: None,
-            year_offer: None,
         });
     }
 }
 
-/// The CalendarAlert object a push carries, the SpaceReminder of a task, a SpaceReview or a
-/// SpaceYearReview.
+/// The CalendarAlert object a push carries.
 pub fn alert_json(alert: &uwumail_store::CalendarAlertFired) -> Value {
-    if let Some(year) = alert.year_offer {
-        return json!({ "@type": "SpaceYearReview", "accountId": crate::ids::account(alert.account_id), "year": year });
-    }
-    if let Some(review) = &alert.review {
-        return json!({
-            "@type": "SpaceReview",
-            "accountId": crate::ids::account(alert.account_id),
-            "date": review.date,
-            "done": review.done,
-            "doneCount": review.done_count,
-            "left": review.left,
-        });
-    }
-    if let Some(title) = &alert.task_title {
-        return json!({
-            "@type": "SpaceReminder",
-            "accountId": crate::ids::account(alert.account_id),
-            "spaceTaskId": format!("st{}", alert.event_id),
-            "uid": alert.uid,
-            "alertId": alert.alert_id,
-            "title": title,
-        });
-    }
     json!({
         "@type": "CalendarAlert",
         "accountId": crate::ids::account(alert.account_id),

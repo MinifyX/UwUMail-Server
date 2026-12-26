@@ -1,16 +1,14 @@
-//! UwUDocs/get, /set and /send against an in-process UwUDocs, and receipts filed by themselves
-//! (docs/jmap-uwudocs.md). Names, addresses and keys are made up.
+//! UwUDocs/get, /set and /send against an in-process UwUDocs (docs/jmap-uwudocs.md). Names,
+//! addresses and keys are made up.
 
 use serde_json::{Value, json};
+use uwudocs_link::encode_code;
 use uwudocs_link::fake::Fake;
-use uwudocs_link::{IntakeHead, encode_code};
 
 use crate::common::{Server, args, server};
 
 const MINI: &str = "mini@example.org";
 const USING: [&str; 3] = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:uwumail:jmap:uwudocs"];
-/// 2026-12-12 12:00 UTC.
-const NOON: i64 = 1_797_076_800;
 
 const INVOICE: &str = "From: Beispielhandel-Nord <rechnung@shop.example>
 To: mini@example.org
@@ -73,16 +71,15 @@ async fn connect_and_file_a_mail_and_an_attachment() {
         assert_eq!(kind, "invalidArguments");
         assert!(description.contains(says), "{description}");
     }
-    let (kind, _) = error(&server, "UwUDocs/set", json!({ "accountId": account, "autoReceipts": true })).await;
-    assert_eq!(kind, "invalidArguments", "nothing to switch without a connection");
+    let (kind, _) =
+        error(&server, "UwUDocs/set", json!({ "accountId": account, "url": "https://docs.example.com" })).await;
+    assert_eq!(kind, "invalidArguments", "no address to change without a connection");
 
     let docs = Fake::start("intake-token").await;
     let (_, state) = call(&server, "UwUDocs/set", json!({ "accountId": account, "code": docs.code })).await;
     assert_eq!(state["connected"], true);
     assert_eq!(state["url"], json!(docs.url));
     assert!(!state.to_string().contains("intake-token"), "the token never comes back");
-    let pairing = uwudocs_link::parse_code(&docs.code).unwrap();
-    assert_eq!(state["serverKey"], json!(hex::encode(pairing.server_key)));
 
     let (_, sent) = call(&server, "UwUDocs/send", json!({ "accountId": account, "emailId": email })).await;
     assert_eq!(sent["sent"], true);
@@ -145,44 +142,7 @@ async fn connect_and_file_a_mail_and_an_attachment() {
 
     let (_, state) = call(&server, "UwUDocs/set", json!({ "accountId": account, "disconnect": true })).await;
     assert_eq!(state["connected"], false);
-    assert!(state["serverKey"].is_null());
     // What went there stays known after disconnecting.
     let (_, filed) = call(&server, "UwUDocs/filed", json!({ "accountId": account })).await;
     assert_eq!(filed["list"].as_array().unwrap().len(), 2);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn receipts_file_their_pdfs_once_when_switched_on() {
-    let server = server().await;
-    let account = server.account_id(MINI).await;
-    let id = server.id(MINI).await;
-    let docs = Fake::start("intake-token").await;
-    call(&server, "UwUDocs/set", json!({ "accountId": account, "code": docs.code, "autoReceipts": true })).await;
-
-    let email = server.deliver(MINI, INVOICE).await;
-    let raw = INVOICE.replace('\n', "\r\n");
-    let mut mail = uwumail_labels::Mail::parse(raw.as_bytes());
-    mail.from_trusted = true;
-    let facts = uwumail_labels::receipt(&mail).expect("a receipt");
-    let email_id: i64 = email[1..].parse().unwrap();
-    assert!(server.store.record_receipt_mail(id, email_id, NOON, facts, raw.as_bytes()).await.unwrap());
-
-    for _ in 0..2 {
-        uwumail_smtp::uwudocs::file_receipt_now(&server.store, id, email_id, NOON, "x", raw.clone().into_bytes())
-            .await
-            .unwrap();
-    }
-    let attachments = server
-        .api(MINI, json!([["Email/get", { "accountId": account, "ids": [email], "properties": ["attachments"] }, "0"]]))
-        .await;
-    let blob = args(&attachments, 0, "Email/get")["list"][0]["attachments"][0]["blobId"].as_str().unwrap().to_owned();
-    let head = IntakeHead {
-        filename: "Rechnung_RE-2026-0412.pdf".into(),
-        content_type: "application/pdf".into(),
-        created_at: NOON,
-        source: Some(format!("uwumail:{email}/{blob}")),
-    };
-    assert_eq!(docs.received(), vec![(head, b"%PDF-1.4\n".to_vec())]);
-    let (_, filed) = call(&server, "UwUDocs/filed", json!({ "accountId": account })).await;
-    assert_eq!(filed["list"][0]["blobId"], json!(blob), "{filed}");
 }

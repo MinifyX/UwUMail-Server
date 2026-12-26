@@ -17,9 +17,6 @@ async fn state(ctx: &Ctx<'_>) -> MethodResult<Value> {
         "accountId": ctx.account_id(),
         "connected": link.is_some(),
         "url": link.as_ref().map(|l| l.url.clone()),
-        // UwUDocs' public transport key, for clients that talk to UwUDocs themselves.
-        "serverKey": link.as_ref().map(|l| l.server_key.clone()),
-        "autoReceipts": link.as_ref().is_some_and(|l| l.auto_receipts),
         "lastError": link.as_ref().and_then(|l| l.last_error.clone()),
         "lastSentAt": link.as_ref().and_then(|l| l.last_sent_at).map(dates::format),
     }))
@@ -29,9 +26,9 @@ pub async fn get(ctx: &Ctx<'_>, _args: &Value) -> MethodResult<Value> {
     state(ctx).await
 }
 
-/// `{code?, url?, autoReceipts?, disconnect?}`; answers like UwUDocs/get.
+/// `{code?, url?, disconnect?}`; answers like UwUDocs/get.
 pub async fn set(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
-    const KNOWN: &[&str] = &["accountId", "code", "url", "autoReceipts", "disconnect"];
+    const KNOWN: &[&str] = &["accountId", "code", "url", "disconnect"];
     if let Some(unknown) = args.as_object().and_then(|a| a.keys().find(|k| !KNOWN.contains(&k.as_str()))) {
         return Err(MethodError::invalid_arguments(format!("{unknown} is not an argument of UwUDocs/set")));
     }
@@ -59,8 +56,9 @@ pub async fn set(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
             .connect_uwudocs(account, url, hex::encode(link.server_key), hex::encode(link.intake_key), &link.token)
             .await?;
     }
-    let auto = flag("autoReceipts")?;
-    if (url.is_some() || auto.is_some()) && !store.update_uwudocs(account, url, auto).await? {
+    if let Some(url) = url
+        && !store.update_uwudocs(account, url).await?
+    {
         return Err(MethodError::invalid_arguments(NOT_CONNECTED));
     }
     state(ctx).await

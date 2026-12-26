@@ -8,7 +8,6 @@ mod calendar;
 mod calendar_event;
 mod calendar_notification;
 mod contact_card;
-mod contact_entry;
 mod copy;
 mod email;
 mod identity;
@@ -18,18 +17,15 @@ mod masked;
 pub(crate) mod mcp_approval;
 pub(crate) mod news;
 mod principal;
-mod prm_channels;
 pub mod profile;
 mod push_subscription;
 mod query_changes;
-mod receipt;
 mod senders;
 mod settings;
 mod shipment;
 mod sieve;
 pub mod signatures;
 mod snippet;
-mod space;
 pub(crate) mod spam_admin;
 mod submission;
 mod suggest;
@@ -48,8 +44,8 @@ use crate::api::requires;
 use crate::error::{MethodError, MethodResult};
 use crate::session::{
     ASSIST, AVAILABILITY, BACKUPS, BIRTHDAYS, CALENDARS, CALENDARS_PARSE, CONTACTS, CORE, IMAGETEXT, MAIL, MASKED, MCP,
-    NEWS, PRM, PRMCHANNELS, PROFILE, RECEIPTS, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SPACE, SPAMADMIN,
-    SUBMISSION, SUGGEST, UNSUBSCRIBE, UWUDOCS, VACATION, VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
+    NEWS, PROFILE, SENDERS, SETTINGS, SHIPMENTS, SIEVE, SIGNATURES, SPAMADMIN, SUBMISSION, SUGGEST, UNSUBSCRIBE,
+    UWUDOCS, VACATION, VERIFICATION, WEBMAIL, WEBPUSH_VAPID, WEBSOCKET,
 };
 use crate::sharing::{self, PRINCIPALS, SharedView};
 use crate::{Inner, MAX_OBJECTS_IN_GET, MAX_OBJECTS_IN_SET, ids};
@@ -82,17 +78,12 @@ pub const KNOWN_CAPABILITIES: &[&str] = &[
     SIGNATURES,
     VERIFICATION,
     SHIPMENTS,
-    RECEIPTS,
-    PRM,
-    PRMCHANNELS,
     MCP,
     NEWS,
     UWUDOCS,
-    SPACE,
 ];
 
 pub(crate) use calendar_event::event_for_alerts;
-pub(crate) use receipt::visible as visible_receipts;
 pub(crate) use shipment::allowed as allowed_shipments;
 
 /// The data types of calendars and address books: only for credentials with the `dav` scope.
@@ -104,19 +95,6 @@ pub(crate) const DAV_TYPES: &[&str] = &[
     "AddressBook",
     "ContactCard",
     "Birthdays",
-    "ContactEntry",
-    "PrmChannel",
-    "PrmHandle",
-    "PrmMessage",
-    "PrmSignal",
-    "PrmSuggestion",
-    "PrmPhotoSource",
-    "PrmPhotoPerson",
-    "Prm",
-    "SpaceNote",
-    "Journal",
-    "SpaceTask",
-    "Space",
 ];
 
 /// The most suggestions one `AddressSuggestion/query` returns.
@@ -290,17 +268,12 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         "SignatureSettings" => SIGNATURES,
         "VerificationCode" => VERIFICATION,
         "Shipment" => SHIPMENTS,
-        "Receipt" => RECEIPTS,
         "NewsSource" | "NewsCollection" | "NewsItem" | "NewsOpml" => NEWS,
-        "ContactEntry" => PRM,
-        "PrmChannel" | "PrmHandle" | "PrmMessage" | "PrmSignal" | "PrmSuggestion" | "PrmPhotoSource"
-        | "PrmPhotoPerson" | "Prm" => PRMCHANNELS,
         "McpApproval" => MCP,
         "Birthdays" => BIRTHDAYS,
         "Assist" | "AssistProvider" | "AssistSettings" | "AssistLabel" => ASSIST,
         "BackupEmail" => BACKUPS,
         "UwUDocs" => UWUDOCS,
-        "SpaceNote" | "Journal" | "SpaceTask" | "Space" => SPACE,
         _ => return Err(MethodError::kind("unknownMethod")),
     };
     if !requires(capability, &ctx.using) {
@@ -311,20 +284,11 @@ pub async fn dispatch(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResul
         ctx.check_account(&args)?;
     }
     // Parcels switched off, by the admin or for the account: as if the account had none.
-    // Receipts go with them (docs/jmap-receipts.md).
-    if (capability == SHIPMENTS || capability == RECEIPTS) && !ctx.jmap.store.shipments_enabled(ctx.account.id).await? {
+    if capability == SHIPMENTS && !ctx.jmap.store.shipments_enabled(ctx.account.id).await? {
         return Err(MethodError::new("accountNotSupportedByMethod", "shipments are switched off for this account"));
     }
     if capability == SPAMADMIN {
         spam_admin::check_admin(ctx)?;
-    }
-    // Private notes on contacts live in the address books: off with CardDAV, like ContactCard.
-    if capability == PRM || capability == PRMCHANNELS {
-        address_book::check_enabled(ctx)?;
-    }
-    // Tasks live in a calendar: Space goes with CalDAV (docs/jmap-space.md).
-    if capability == SPACE {
-        calendar::check_enabled(ctx)?;
     }
     // News switched off by the admin: as if the server had none (docs/news.md).
     if capability == NEWS && !crate::session::news_on(&ctx.jmap.store, &ctx.account) {
@@ -376,43 +340,6 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "Email/unsubscribe" => single(unsubscribe::unsubscribe(ctx, &args).await?),
         "Email/imageText" => single(image_text::image_text(ctx, &args).await?),
         "VerificationCode/query" => single(verification::query(ctx, &args).await?),
-        "ContactEntry/get" => single(contact_entry::get(ctx, &args).await?),
-        "ContactEntry/changes" => single(contact_entry::changes(ctx, &args).await?),
-        "ContactEntry/query" => single(contact_entry::query(ctx, &args).await?),
-        "ContactEntry/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
-        "ContactEntry/set" => single(contact_entry::set(ctx, &args).await?),
-        "PrmChannel/get" => single(prm_channels::channel_get(ctx, &args).await?),
-        "PrmChannel/changes" => single(changes(ctx, &args, uwumail_store::prm2::CHANNEL_TYPE, "pc").await?),
-        "PrmChannel/set" => single(prm_channels::channel_set(ctx, &args).await?),
-        "PrmHandle/get" => single(prm_channels::handle_get(ctx, &args).await?),
-        "PrmHandle/changes" => single(changes(ctx, &args, uwumail_store::prm2::HANDLE_TYPE, "ph").await?),
-        "PrmHandle/query" => single(prm_channels::handle_query(ctx, &args).await?),
-        "PrmHandle/queryChanges"
-        | "PrmMessage/queryChanges"
-        | "PrmSuggestion/queryChanges"
-        | "PrmPhotoPerson/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
-        "PrmHandle/set" => single(prm_channels::handle_set(ctx, &args).await?),
-        "PrmMessage/get" => single(prm_channels::message_get(ctx, &args).await?),
-        "PrmMessage/changes" => single(changes(ctx, &args, uwumail_store::prm2::MESSAGE_TYPE, "pm").await?),
-        "PrmMessage/query" => single(prm_channels::message_query(ctx, &args).await?),
-        "PrmSignal/query" => single(prm_channels::signal_query(ctx, &args).await?),
-        "Prm/checkIn" => single(prm_channels::check_in(ctx, &args).await?),
-        "Prm/importChat" => single(prm_channels::import_chat(ctx, &args).await?),
-        "Prm/callLog" => single(prm_channels::call_log(ctx, &args).await?),
-        "PrmSuggestion/get" => single(prm_channels::suggestion_get(ctx, &args).await?),
-        "PrmSuggestion/changes" => single(changes(ctx, &args, uwumail_store::prm2::SUGGESTION_TYPE, "ps").await?),
-        "PrmSuggestion/query" => single(prm_channels::suggestion_query(ctx, &args).await?),
-        "PrmSuggestion/set" => single(prm_channels::suggestion_set(ctx, &args).await?),
-        "PrmPhotoSource/get" => single(prm_channels::photo_source_get(ctx, &args).await?),
-        "PrmPhotoSource/changes" => single(changes(ctx, &args, uwumail_store::prm2::PHOTO_SOURCE_TYPE, "pp").await?),
-        "PrmPhotoSource/set" => single(prm_channels::photo_source_set(ctx, &args).await?),
-        "PrmPhotoSource/test" => single(prm_channels::photo_source_test(ctx, &args).await?),
-        "PrmPhotoPerson/get" => single(prm_channels::photo_person_get(ctx, &args).await?),
-        "PrmPhotoPerson/changes" => single(changes(ctx, &args, uwumail_store::prm2::PHOTO_PERSON_TYPE, "pf").await?),
-        "PrmPhotoPerson/query" => single(prm_channels::photo_person_query(ctx, &args).await?),
-        "PrmPhotoPerson/set" => single(prm_channels::photo_person_set(ctx, &args).await?),
-        "Prm/capture" => single(prm_channels::capture(ctx, &args).await?),
-        "Prm/summarize" => single(prm_channels::summarize(ctx, &args).await?),
         "McpApproval/get" => single(mcp_approval::get(ctx, &args).await?),
         "McpApproval/changes" => single(changes(ctx, &args, "McpApproval", 'q').await?),
         "McpApproval/query" => single(mcp_approval::query(ctx, &args).await?),
@@ -428,12 +355,6 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "Shipment/learned" => single(shipment::learned(ctx, &args).await?),
         "Shipment/fromEmail" => single(shipment::from_email(ctx, &args).await?),
         "Shipment/refresh" => single(shipment::refresh(ctx, &args).await?),
-        "Receipt/get" => single(receipt::get(ctx, &args).await?),
-        "Receipt/changes" => single(changes(ctx, &args, "Receipt", 'r').await?),
-        "Receipt/query" => single(receipt::query(ctx, &args).await?),
-        "Receipt/queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
-        "Receipt/set" => single(receipt::set(ctx, &args).await?),
-        "Receipt/export" => single(receipt::export(ctx, &args).await?),
         "UwUDocs/get" => single(uwudocs::get(ctx, &args).await?),
         "UwUDocs/set" => single(uwudocs::set(ctx, &args).await?),
         "UwUDocs/send" => single(uwudocs::send(ctx, &args).await?),
@@ -477,7 +398,6 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "SpamSettings/set" => single(spam_admin::settings_set(ctx, &args).await?),
         "UserSettings/get" => single(settings::get(ctx, &args).await?),
         "UserSettings/set" => single(settings::set(ctx, &args).await?),
-        "UserSettings/applyPreset" => single(settings::apply_preset(ctx, &args).await?),
         "Birthdays/scan" => single(birthdays::scan(ctx, &args).await?),
         "Birthdays/import" => single(birthdays::import(ctx, &args).await?),
         "Calendar/get" => single(calendar::get(ctx, &args).await?),
@@ -559,34 +479,11 @@ async fn call(ctx: &mut Ctx<'_>, name: &str, args: Value) -> MethodResult<Output
         "AssistLabel/apply" => single(assist::label_apply(ctx, &args).await?),
         "AssistLabel/suggest" => single(assist::label_suggest(ctx, &args).await?),
         "AssistLabel/checkOverlap" => single(assist::label_check_overlap(ctx, &args).await?),
-        "Space/capture" => single(space::capture(ctx, &args).await?),
-        "SpaceNote/process" => single(space::process(ctx, &args).await?),
-        "SpaceNote/undo" => single(space::undo(ctx, &args).await?),
-        "Space/prompt" => single(space::prompt(ctx, &args).await?),
-        "Space/review" => single(space::review(ctx, &args).await?),
-        "Space/linksFor" => single(space::links_for(ctx, &args).await?),
-        "SpaceTask/moveToTomorrow" => single(space::move_to_tomorrow(ctx, &args).await?),
-        _ if capability_of_space(name).is_some() => {
-            let (type_name, method) = name.split_once('/').unwrap_or_default();
-            let kind = capability_of_space(name).unwrap_or(uwumail_store::space::Kind::Note);
-            match method {
-                "get" => single(space::get(ctx, &args, kind).await?),
-                "changes" => single(changes(ctx, &args, type_name, kind.prefix()).await?),
-                "query" => single(space::query(ctx, &args, kind).await?),
-                "queryChanges" => Err(MethodError::kind("cannotCalculateChanges")),
-                "set" => single(space::set(ctx, &args, kind).await?),
-                _ => Err(MethodError::kind("unknownMethod")),
-            }
-        }
         "BackupEmail/query" => single(backup_email::query(ctx, &args).await?),
         "BackupEmail/get" => single(backup_email::get(ctx, &args).await?),
         "BackupEmail/restore" => single(backup_email::restore(ctx, &args).await?),
         _ => Err(MethodError::kind("unknownMethod")),
     }
-}
-
-fn capability_of_space(name: &str) -> Option<uwumail_store::space::Kind> {
-    space::kind_of(name.split('/').next().unwrap_or_default())
 }
 
 /// `ids` of a /get call: `None` means all, which the caller may refuse for large types.
