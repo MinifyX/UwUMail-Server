@@ -131,7 +131,7 @@ async fn switches_and_policy() {
         (&json!(false), &json!(false), &json!(false), &json!(true))
     );
     assert_eq!(view["endpoint"], "https://mail.example.org/mcp");
-    assert!(view["scopes"].as_array().unwrap().iter().any(|s| s == "mcp:prm.write"));
+    assert!(view["scopes"].as_array().unwrap().iter().any(|s| s == "mcp:contacts.write"));
     // Junk and Trash are hidden from a new connection at first.
     let hidden: Vec<&str> = view["folders"]
         .as_array()
@@ -208,7 +208,7 @@ async fn tokens_and_connections() {
         &app,
         "POST",
         "/api/account/ai/connections",
-        Some(json!({ "name": "Open WebUI", "scopes": ["mcp:mail.write", "mcp:prm.read", "mcp:admin"] })),
+        Some(json!({ "name": "Open WebUI", "scopes": ["mcp:mail.write", "mcp:contacts.read", "mcp:prm.read"] })),
         &leni,
     )
     .await;
@@ -218,7 +218,7 @@ async fn tokens_and_connections() {
     let connection = &body["connection"];
     let id = connection["id"].as_i64().unwrap();
     // The read scope comes with the write scope; unknown names are dropped.
-    assert_eq!(connection["scopes"], json!(["mcp:mail.read", "mcp:mail.write", "mcp:prm.read"]));
+    assert_eq!(connection["scopes"], json!(["mcp:mail.read", "mcp:mail.write", "mcp:contacts.read"]));
     assert_eq!(connection["kind"], "token");
     assert_eq!(connection["folders"]["hidden"].as_array().unwrap().len(), 2);
     assert!(connection["endsAt"].as_i64().unwrap() > connection["createdAt"].as_i64().unwrap());

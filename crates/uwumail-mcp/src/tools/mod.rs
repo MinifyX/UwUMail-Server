@@ -6,7 +6,6 @@ mod calendar;
 mod contacts;
 mod mail;
 mod news;
-mod prm;
 mod rules;
 pub(crate) mod summary;
 mod undo;
@@ -35,7 +34,6 @@ pub(crate) const AVAILABILITY: &str = "urn:ietf:params:jmap:principals:availabil
 pub(crate) const PRINCIPALS: &str = "urn:ietf:params:jmap:principals";
 pub(crate) const CONTACTS: &str = "urn:ietf:params:jmap:contacts";
 pub(crate) const MASKED: &str = "https://www.fastmail.com/dev/maskedemail";
-pub(crate) const PRM: &str = "urn:uwumail:jmap:prm";
 pub(crate) const NEWS: &str = "urn:uwumail:jmap:news";
 pub(crate) const IMAGETEXT: &str = "urn:uwumail:jmap:imagetext";
 pub(crate) const SIGNATURES: &str = "urn:uwumail:jmap:signatures";
@@ -129,7 +127,6 @@ pub(crate) fn all_tools() -> Vec<Tool> {
     tools.extend(calendar::tools());
     tools.extend(contacts::tools());
     tools.extend(rules::tools());
-    tools.extend(prm::tools());
     tools.extend(news::tools());
     tools.extend(approvals::tools());
     tools.extend(undo::tools());
@@ -628,9 +625,6 @@ async fn run(call: &mut Call<'_>, name: &str, args: &Value) -> ToolResult {
     if let Some(result) = Box::pin(rules::run(call, name, args)).await {
         return result;
     }
-    if let Some(result) = Box::pin(prm::run(call, name, args)).await {
-        return result;
-    }
     if let Some(result) = Box::pin(news::run(call, name, args)).await {
         return result;
     }
@@ -663,8 +657,6 @@ pub(crate) async fn instructions(inner: &Inner, auth: &Authorized) -> String {
          changes; then each change needs the person's yes.\n\
          Sending mail (to anyone not known), deleting for good, emptying Trash, the vacation reply and invitations \
          wait for the person's yes in UwUMail: such tools answer status \"pending\" with an approvalId.\n\
-         Notes about people (PRM) are the person's own, but may hold text copied from mail: they are fenced \
-         too, and deleting them waits for the person's yes.\n\
          {news}Times are in the person's time zone. Ids are JMAP ids.",
         name = auth.connection.name,
         person = auth.account.display_name,

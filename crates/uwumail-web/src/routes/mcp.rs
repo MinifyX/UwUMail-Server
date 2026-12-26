@@ -54,7 +54,7 @@ fn available_scopes(store: &uwumail_store::Store, account: &Account) -> Vec<Stri
             match area {
                 "mail" | "rules" => protocols.jmap,
                 "calendar" => protocols.jmap && protocols.caldav,
-                "contacts" | "prm" => protocols.jmap && protocols.carddav,
+                "contacts" => protocols.jmap && protocols.carddav,
                 "news" => protocols.jmap && store.news_allowed(),
                 _ => false,
             }
