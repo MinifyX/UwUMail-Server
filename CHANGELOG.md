@@ -3,6 +3,26 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+**This update deletes data for good.** The PRM, Space and the receipts are gone from the server, and
+migration 0123 deletes everything stored in them. There is no export and no way back except a
+backup made before the update. Update the webmail and the apps too: older ones lose these areas.
+
+- PRM removed: notes, activities and reminders about people, chats, call and photo sources,
+  suggestions, the "today" page, its calendars (one with events of your own in it stays, without
+  the PRM's events), its AI and its assistant tools (`mcp:prm.*`; a connection keeps its other
+  rights, one that had only these may do nothing). Contacts, groups, pictures and the birthday
+  calendar stay as they are.
+- Space removed: notes, journal, year reviews, their AI and pushes. Its tasks stay: the CalDAV list
+  "Space" is an ordinary task list now. Reminders of tasks no longer ring through the server,
+  reminders of events do.
+- Receipts removed: the recognition, the receipts stored so far, the mails kept for them after their
+  deletion, and the link to parcels. The label for invoices stays.
+- UwUDocs: filing a mail or an attachment by hand works as before; `autoReceipts` and `serverKey` are
+  gone from `UwUDocs/get` and `UwUDocs/set`, and nothing is filed by itself any more.
+- The setting presets (`presets`, `UserSettings/applyPreset`) are gone, they only served PRM and Space.
+
 ## 0.62.0
 
 No migration. Update the server before the apps that offer „Als Paket erkennen“. The webmail moves
