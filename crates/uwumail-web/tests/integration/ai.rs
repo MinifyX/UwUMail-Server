@@ -218,7 +218,7 @@ async fn tokens_and_connections() {
     let connection = &body["connection"];
     let id = connection["id"].as_i64().unwrap();
     // The read scope comes with the write scope; unknown names are dropped.
-    assert_eq!(connection["scopes"], json!(["mcp:mail.read", "mcp:mail.write", "mcp:contacts.read"]));
+    assert_eq!(connection["scopes"], json!(["mcp:contacts.read", "mcp:mail.read", "mcp:mail.write"]));
     assert_eq!(connection["kind"], "token");
     assert_eq!(connection["folders"]["hidden"].as_array().unwrap().len(), 2);
     assert!(connection["endsAt"].as_i64().unwrap() > connection["createdAt"].as_i64().unwrap());
