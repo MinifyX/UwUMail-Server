@@ -57,7 +57,8 @@ Both take an address and a token, sealed like UwUDocs' and used against their of
 - **Whole mails** go to Paperless-ngx only when its mail parsing (Tika and Gotenberg) is on. Without it
   the refusal says so; attachments work either way. A mail that does not start with `Received:` gets an
   empty `Return-Path:` line in front, or Paperless-ngx would take it for plain text.
-- **Duplicates** count as filed and answer `alreadyFiled`. Papra says so at once. Paperless-ngx reads a
+- **Duplicates** count as filed and answer `alreadyFiled`. Papra says so at once. Paperless-ngx 3
+  refuses them only with `PAPERLESS_CONSUMER_DELETE_DUPLICATES` on and otherwise keeps both. It reads a
   file only after taking it, so the server watches `GET /api/tasks/` for a few seconds; a failure after
   that, or when the token may not see tasks, shows only in Paperless-ngx.
 - Whether a Paperless-ngx token may add documents shows only when the first file goes there.
