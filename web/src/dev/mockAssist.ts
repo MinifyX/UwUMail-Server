@@ -847,7 +847,7 @@ export const assistMockRoutes: [string, RegExp, Handler][] = [
       policy = {
         features: { ...policy.features, ...next.features },
         allowPersonal: Boolean(next.allowPersonal),
-        allowPersonalPrivate: Boolean(next.allowPersonalPrivate),
+        allowPersonalPrivate: Boolean(next.allowPersonal && next.allowPersonalPrivate),
         foreignMail: Boolean(next.foreignMail),
       };
       return [200, policy];

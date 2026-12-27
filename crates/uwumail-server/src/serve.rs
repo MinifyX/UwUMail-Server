@@ -67,6 +67,7 @@ pub async fn run(
     };
     // The admin panel switches it over while the server runs (settings.rs).
     store.set_shipments_allowed(config.shipments.enabled);
+    store.set_filing_private_allowed(config.filing.allow_private);
     store.set_news_config(config.news.clone());
 
     let certs = Arc::new(CertStore::default());

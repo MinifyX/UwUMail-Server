@@ -2023,6 +2023,12 @@
     },
     "mailIntro": "Comment le courrier quitte le serveur et ce qu'il accepte. Les modifications s'appliquent immédiatement, sans redémarrage.",
     "appsIntro": "Ce qui vaut pour les applis de messagerie et la boîte mail dans le navigateur. Les modifications s'appliquent immédiatement, sans redémarrage.",
+    "filing": {
+      "title": "Classement de documents",
+      "intro": "Les e-mails et pièces jointes que les gens classent dans Paperless-ngx ou Papra.",
+      "allowPrivate": "Les services de documents peuvent être sur le réseau local",
+      "allowPrivateHint": "Pour un Paperless-ngx ou Papra sur le réseau domestique. Désactivé : ils doivent être sur Internet et utiliser https. UwUDocs n’a pas besoin de ce réglage."
+    },
     "parcelLookup": {
       "title": "Suivi auprès des transporteurs",
       "intro": "Demande directement aux transporteurs où en est un envoi, au lieu d’attendre le prochain e-mail.",
@@ -2035,7 +2041,7 @@
       "fedexClientId": "ID client FedEx",
       "fedexClientSecret": "Secret client FedEx"
     },
-    "extrasIntro": "Les services que le serveur propose en plus : repérer et suivre les colis à partir des mails, et les actualités issues de flux. Les changements s’appliquent tout de suite, sans redémarrage."
+    "extrasIntro": "Les services que le serveur propose en plus : repérer et suivre les colis à partir des mails, les actualités issues de flux et le classement de documents. Les changements s’appliquent tout de suite, sans redémarrage."
   },
   "health": {
     "loading": "Chargement de l'état du serveur …",
@@ -4620,8 +4626,8 @@
       "policyIntro": "Une fonction désactivée ici l'est pour tout le monde, quel que soit le fournisseur.",
       "allowPersonal": "Les personnes peuvent ajouter leurs propres fournisseurs",
       "allowPersonalHint": "Avec leur propre clé API ou connexion ChatGPT. Elles seules l'utilisent, et vos limites quotidiennes ne s'y appliquent pas.",
-      "allowPrivate": "Les fournisseurs personnels et services de documents peuvent être sur le réseau local",
-      "allowPrivateHint": "Pour un Ollama sur un réseau domestique, et pour Paperless-ngx et Papra au classement des documents, même si les fournisseurs d'IA personnels ne sont pas autorisés. Désactivé : ils doivent être sur Internet et utiliser https. UwUDocs n'a pas besoin de ce réglage.",
+      "allowPrivate": "Les fournisseurs personnels peuvent être sur le réseau local",
+      "allowPrivateHint": "Pour un Ollama sur un réseau domestique. Désactivé : ils doivent être sur Internet et utiliser https.",
       "ssrfTitle": "Le serveur accédera à votre réseau",
       "ssrfWarning": "Toute personne ayant un compte peut alors faire envoyer par le serveur des requêtes vers des adresses de son réseau local. N'activez cela que si vous faites confiance à tous les comptes de ce serveur.",
       "providersTitle": "Fournisseurs du serveur",

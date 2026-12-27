@@ -62,6 +62,16 @@ impl std::fmt::Debug for UwuDocsLink {
 }
 
 impl Store {
+    /// Whether people's Paperless-ngx or Papra may be in the local network. Off by default.
+    pub fn filing_private_allowed(&self) -> bool {
+        self.inner.filing_private_allowed.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The admin's switch for it (`filing.allow_private`).
+    pub fn set_filing_private_allowed(&self, allowed: bool) {
+        self.inner.filing_private_allowed.store(allowed, std::sync::atomic::Ordering::Relaxed);
+    }
+
     pub async fn uwudocs_link(&self, account_id: i64) -> Result<Option<UwuDocsLink>> {
         let row = self
             .read(move |conn| {

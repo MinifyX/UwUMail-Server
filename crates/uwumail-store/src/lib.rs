@@ -368,6 +368,9 @@ struct Inner {
     sharing_generation: std::sync::atomic::AtomicU64,
     /// The admin's switch for parcels on the whole server (`shipments.enabled`, docs/jmap-shipments.md).
     shipments_allowed: std::sync::atomic::AtomicBool,
+    /// The admin's switch for Paperless-ngx and Papra in the local network (`filing.allow_private`,
+    /// docs/jmap-uwudocs.md).
+    filing_private_allowed: std::sync::atomic::AtomicBool,
     /// The admin's settings for News (`[news]`, docs/news.md).
     news: std::sync::RwLock<news::NewsConfig>,
     /// New items announced, for push (news.rs).
@@ -416,6 +419,7 @@ impl Store {
                 hashing: password::Gate::new(),
                 sharing_generation: Default::default(),
                 shipments_allowed: std::sync::atomic::AtomicBool::new(true),
+                filing_private_allowed: Default::default(),
                 news: Default::default(),
                 news_notifications,
                 honeypot,

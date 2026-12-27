@@ -1947,6 +1947,12 @@
     },
     "mailIntro": "邮件如何离开服务器，以及服务器接收哪些邮件。更改会立即生效，无需重启。",
     "appsIntro": "适用于邮件应用和浏览器中邮箱的设置。更改会立即生效，无需重启。",
+    "filing": {
+      "title": "存放文档",
+      "intro": "用户存放到 Paperless-ngx 或 Papra 的邮件和附件。",
+      "allowPrivate": "文档服务可以位于本地网络",
+      "allowPrivateHint": "适用于家庭网络中的 Paperless-ngx 或 Papra。关闭时，它们必须在互联网上并使用 https。UwUDocs 不需要此开关。"
+    },
     "parcelLookup": {
       "title": "包裹查询",
       "intro": "直接向承运商查询货件状态，而不只是等待下一封邮件。",
@@ -1959,7 +1965,7 @@
       "fedexClientId": "FedEx 客户端 ID",
       "fedexClientSecret": "FedEx 客户端密钥"
     },
-    "extrasIntro": "服务器额外提供的服务：从邮件中识别并跟踪包裹，以及来自订阅源的新闻。更改立即生效，无需重启。"
+    "extrasIntro": "服务器额外提供的服务：从邮件中识别并跟踪包裹、来自订阅源的新闻，以及存放文档。更改立即生效，无需重启。"
   },
   "health": {
     "loading": "正在加载服务器健康状况…",
@@ -4444,8 +4450,8 @@
       "policyIntro": "在这里关闭的功能对所有人关闭，无论使用哪个服务商。",
       "allowPersonal": "用户可以添加自己的服务商",
       "allowPersonalHint": "使用他们自己的 API 密钥或 ChatGPT 登录。只有他们自己使用，你设置的每日上限不适用。",
-      "allowPrivate": "个人服务商和文档服务可以位于本地网络",
-      "allowPrivateHint": "适用于家庭网络中的 Ollama，以及存放文档的 Paperless-ngx 和 Papra，即使不允许个人 AI 服务商也有效。关闭时，它们必须在互联网上并使用 https。UwUDocs 不需要此开关。",
+      "allowPrivate": "个人服务商可以位于本地网络",
+      "allowPrivateHint": "适用于家庭网络中的 Ollama。关闭时，它们必须在互联网上并使用 https。",
       "ssrfTitle": "服务器将访问你的内部网络",
       "ssrfWarning": "之后每个有账户的人都可以让服务器向其本地网络中的地址发送请求。只有在你信任此服务器上所有账户的情况下才开启。",
       "providersTitle": "服务器的服务商",

@@ -1279,6 +1279,7 @@ const settings: Record<string, { value: unknown; source: "default" | "database" 
   "shipments.lookup.ups_client_secret": { value: null, source: "default", set: false },
   "shipments.lookup.fedex_client_id": { value: null, source: "default" },
   "shipments.lookup.fedex_client_secret": { value: null, source: "default", set: false },
+  "filing.allow_private": { value: false, source: "default" },
   "news.enabled": { value: false, source: "default" },
   "news.min_interval_minutes": { value: 15, source: "default" },
   "news.max_sources": { value: 500, source: "default" },

@@ -85,7 +85,7 @@ has room for, with links to the guides.
   go out from the fetched address ([fetch.md](fetch.md)).
 - **Filing documents.** Mails and attachments go to UwUDocs, Paperless-ngx or
   Papra with a click. Paperless-ngx and Papra in the local network need the
-  admin's switch for it ([jmap-uwudocs.md](jmap-uwudocs.md)).
+  admin's switch under *Settings → Extra services* ([jmap-uwudocs.md](jmap-uwudocs.md)).
 - **Coming from mailcow?** [migrating-from-mailcow.md](migrating-from-mailcow.md).
 
 ## Spam, viruses and privacy

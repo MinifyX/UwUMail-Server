@@ -131,6 +131,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0122_space_year_reviews.sql"),
     include_str!("migrations/0123_drop_prm_space_receipts.sql"),
     include_str!("migrations/0124_calendar_alert_marks.sql"),
+    include_str!("migrations/0125_filing_private.sql"),
 ];
 const MAX_IDLE_READERS: usize = 8;
 
@@ -701,6 +702,40 @@ mod tests {
             })
             .unwrap();
         assert_eq!(row, (3, 0, 0));
+    }
+    #[test]
+    fn filing_in_the_local_network_takes_over_the_switch_of_own_ai_providers() {
+        let position = MIGRATIONS.iter().position(|sql| sql.contains("filing.allow_private")).unwrap();
+        let after = |policy: Option<&str>, overlay: Option<&str>| -> Option<serde_json::Value> {
+            let mut conn = connection();
+            for (index, sql) in MIGRATIONS[..position].iter().enumerate() {
+                conn.execute_batch(sql).unwrap();
+                conn.pragma_update(None, "user_version", (index + 1) as i64).unwrap();
+            }
+            for (key, value) in [("assist.policy", policy), ("config.overlay", overlay)] {
+                if let Some(value) = value {
+                    conn.execute("INSERT INTO settings (key, value) VALUES (?1, ?2)", [key, value]).unwrap();
+                }
+            }
+            migrate(&mut conn).unwrap();
+            conn.query_row("SELECT value FROM settings WHERE key = 'config.overlay'", [], |row| row.get::<_, String>(0))
+                .optional()
+                .unwrap()
+                .map(|value| serde_json::from_str(&value).unwrap())
+        };
+        let on = r#"{"allowPersonal":true,"allowPersonalPrivate":true}"#;
+        let off = r#"{"allowPersonal":true,"allowPersonalPrivate":false}"#;
+        let allowed = serde_json::json!({ "filing": { "allow_private": true } });
+        assert_eq!(after(Some(on), None), Some(allowed));
+        assert_eq!(
+            after(Some(on), Some(r#"{"news":{"enabled":true}}"#)),
+            Some(serde_json::json!({ "news": { "enabled": true }, "filing": { "allow_private": true } }))
+        );
+        let chosen = r#"{"filing":{"allow_private":false}}"#;
+        assert_eq!(after(Some(on), Some(chosen)), Some(serde_json::from_str(chosen).unwrap()));
+        assert_eq!(after(Some(off), None), None);
+        assert_eq!(after(None, None), None);
+        assert_eq!(after(Some("not json"), None), None);
     }
     #[test]
     fn identity_signatures_shared_by_a_whole_domain_become_the_domains() {

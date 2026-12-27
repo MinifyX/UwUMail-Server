@@ -47,10 +47,12 @@ Both take an address and a token, sealed like UwUDocs' and used against their of
 | Check on connecting, only reads | `GET /api/statistics/` | `GET /api/api-keys/current`, and `GET /api/organizations/{id}` if the key has `organizations:read` |
 | Filing | `POST /api/documents/post_document/` with `document` and `created` | `POST /api/organizations/{id}/documents` with `file` |
 
-- **Addresses** follow the policy for people's own AI providers ([llm.md](llm.md#addresses-and-ssrf)):
-  `https://` on the internet, and private networks or `http://` there only when the admin allows own
-  providers and document services in the local network (own AI providers need not be allowed for it).
-  UwUDocs itself may always be in the local network. Redirects are not followed, answers are read up to 1 MiB, and what
+- **Addresses**: `https://` on the internet, and private networks or `http://` there only with the admin's
+  switch *Document services may be in the local network* (*Settings → Extra services*,
+  `filing.allow_private`, off by default). It has nothing to do with the switch for people's own AI
+  providers; an installation that had that one on when this one came starts with this one on too. On, everyone with an
+  account can make the server send requests to addresses in its local network, never to the server itself or
+  link-local addresses. UwUDocs does not need it. Redirects are not followed, answers are read up to 1 MiB, and what
   a service answered never appears in an error.
 - **Whole mails** go to Paperless-ngx only when its mail parsing (Tika and Gotenberg) is on. Without it
   the refusal says so; attachments work either way. A mail that does not start with `Received:` gets an

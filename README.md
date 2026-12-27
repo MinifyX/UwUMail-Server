@@ -163,8 +163,8 @@ happens without a click except the labels people switch on for themselves.
 
 **Local models:** an Ollama or LM Studio on your network is a server provider
 like any other (`http://192.0.2.10:11434`; from the container, not
-`localhost`). People's own providers, and the Paperless-ngx or Papra they file
-documents to, reach the local network only when you allow it. The UwUMail app also finds an Ollama or LM Studio on the person's own
+`localhost`). People's own providers reach the local network only when you
+allow it. The UwUMail app also finds an Ollama or LM Studio on the person's own
 computer by itself, for mailboxes that aren't on a UwUMail server.
 
 **Before a click**, every AI button shows the estimate: "≈ 1,200 tokens ·

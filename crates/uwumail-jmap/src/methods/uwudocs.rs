@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use uwumail_smtp::archive;
 use uwumail_smtp::egress::{AssistClient, Reach};
 use uwumail_smtp::uwudocs::{self, FileError, IntakeHead};
-use uwumail_store::{FilingKind, UwuDocsLink};
+use uwumail_store::{FilingKind, Store, UwuDocsLink};
 
 use super::Ctx;
 use crate::error::{MethodError, MethodResult};
@@ -18,14 +18,18 @@ fn already_there(kind: FilingKind) -> MethodError {
     MethodError::new("alreadyFiled", format!("Das liegt schon in {}.", kind.name()))
 }
 
-/// The way to a service. Paperless-ngx and Papra: where the admin lets people's own AI providers be.
-/// UwUDocs: the local network too, whatever the admin set.
-async fn client(ctx: &Ctx<'_>, kind: FilingKind) -> MethodResult<AssistClient> {
-    match &ctx.jmap.assist {
-        Some(assist) if kind == FilingKind::UwuDocs => Ok(assist.uwudocs_client()),
-        None if kind == FilingKind::UwuDocs => Ok(ctx.jmap.egress.sealed_client(Reach::Lan)),
-        Some(assist) => assist.personal_client().await.map_err(|err| MethodError::server_fail(err.to_string())),
-        None => Ok(ctx.jmap.egress.assist_client(Reach::Public)),
+/// Where a service may be. Paperless-ngx and Papra: in the local network only with the admin's switch for
+/// it. UwUDocs: there too, whatever the admin set.
+fn reach(store: &Store, kind: FilingKind) -> Reach {
+    if kind == FilingKind::UwuDocs || store.filing_private_allowed() { Reach::Lan } else { Reach::Public }
+}
+
+fn client(ctx: &Ctx<'_>, kind: FilingKind) -> AssistClient {
+    let testing = ctx.jmap.assist.as_ref().is_some_and(|assist| assist.reaches_anything());
+    let reach = if testing { Reach::Any } else { reach(&ctx.jmap.store, kind) };
+    match kind {
+        FilingKind::UwuDocs => ctx.jmap.egress.sealed_client(reach),
+        FilingKind::Paperless | FilingKind::Papra => ctx.jmap.egress.assist_client(reach),
     }
 }
 
@@ -99,7 +103,7 @@ pub async fn set(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
             _ => None,
         };
         let link = UwuDocsLink { kind, url, organization_id, token: token.to_owned(), ..Default::default() };
-        return match archive::check(&client(ctx, kind).await?, &link).await {
+        return match archive::check(&client(ctx, kind), &link).await {
             Ok(()) => {
                 store.connect_uwudocs(account, link).await?;
                 state(ctx).await
@@ -234,11 +238,37 @@ pub async fn send(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     if !again && store.uwudocs_sent(email_id, link.kind, &part).await? {
         return Err(already_there(link.kind));
     }
-    uwudocs::file(store, &client(ctx, link.kind).await?, account, &link, email_id, &record.blob, &part, head, &bytes)
+    uwudocs::file(store, &client(ctx, link.kind), account, &link, email_id, &record.blob, &part, head, &bytes)
         .await
         .map_err(|err| match err {
             FileError::AlreadyThere => already_there(link.kind),
             FileError::Failed(says) => MethodError::server_fail(says),
         })?;
     Ok(json!({ "accountId": ctx.account_id(), "sent": true }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_local_network_has_a_switch_of_its_own_for_filing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        let services = [FilingKind::Paperless, FilingKind::Papra];
+        assert!(services.iter().all(|kind| reach(&store, *kind) == Reach::Public), "off by default");
+
+        let mut policy = store.assist_policy().await.unwrap();
+        (policy.allow_personal, policy.allow_personal_private) = (true, true);
+        store.set_assist_policy(policy).await.unwrap();
+        assert!(services.iter().all(|kind| reach(&store, *kind) == Reach::Public), "the one for AI is another");
+
+        store.set_filing_private_allowed(true);
+        store.set_assist_policy(Default::default()).await.unwrap();
+        assert!(services.iter().all(|kind| reach(&store, *kind) == Reach::Lan));
+        assert!(!store.assist_policy().await.unwrap().allow_personal_private);
+
+        store.set_filing_private_allowed(false);
+        assert_eq!(reach(&store, FilingKind::UwuDocs), Reach::Lan);
+    }
 }

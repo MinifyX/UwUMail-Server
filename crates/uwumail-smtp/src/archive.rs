@@ -83,7 +83,7 @@ async fn call(
 
 fn forbidden_address(name: &str) -> FileError {
     failed(format!(
-        "{name} ist unter dieser Adresse nicht erreichbar oder nicht erlaubt. Adressen im lokalen Netz und http:// gehen nur, wenn der Admin eigene Anbieter im lokalen Netz erlaubt."
+        "{name} ist unter dieser Adresse nicht erreichbar oder nicht erlaubt. Adressen im lokalen Netz und http:// gehen nur, wenn der Admin Dokumentendienste im lokalen Netz erlaubt."
     ))
 }
 

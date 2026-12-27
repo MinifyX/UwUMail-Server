@@ -47,6 +47,7 @@ pub fn view_settings(path: Option<&std::path::Path>, overlay: &Value) -> Result<
         "auth": config.auth,
         "fetch": config.fetch,
         "shipments": config.shipments,
+        "filing": config.filing,
         "news": config.news,
     });
     Ok(SETTINGS
@@ -87,6 +88,7 @@ impl SettingsBackend for ServerSettings {
         self.external.configure(config.auth);
         self.smtp.provider_oauth().configure(config.fetch.oauth);
         self.smtp.store().set_shipments_allowed(config.shipments.enabled);
+        self.smtp.store().set_filing_private_allowed(config.filing.allow_private);
         self.smtp.store().set_news_config(config.news);
         self.smtp.parcels().configure(config.shipments.lookup);
         tracing::info!("settings from the admin panel are in effect");

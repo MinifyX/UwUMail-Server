@@ -375,9 +375,7 @@ async fn private_addresses_need_the_admin() {
     paperless.answer("GET /api/statistics/", 200, json!({ "documents_total": 3 }));
     // The machine itself stays out of reach either way.
     for private in [false, true] {
-        let mut policy = server.store.assist_policy().await.unwrap();
-        policy.allow_personal_private = private;
-        server.store.set_assist_policy(policy).await.unwrap();
+        server.store.set_filing_private_allowed(private);
         for url in [paperless.url.clone(), paperless.url.replace("http:", "https:")] {
             let connect = json!({ "accountId": account, "kind": "paperless", "url": url, "token": "pl-token" });
             let (kind, description) = error(&server, "UwUDocs/set", connect).await;

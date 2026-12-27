@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 use url::{Host, Url};
-use uwumail_smtp::egress::{AssistClient, Reach, is_local_network};
+use uwumail_smtp::egress::{Reach, is_local_network};
 use uwumail_store::{
     ASSIST_FOREIGN_MAIL, ASSIST_MAX_ACCESS_ENTRIES, ASSIST_MAX_LABELS, ASSIST_MAX_PERSONAL_PROVIDERS, Account,
     AssistFeatures, AssistPolicy, AssistProviderRecord, AssistProviderWrite, CalibrationSample, SecretChange, Store,
@@ -711,22 +711,9 @@ impl Assist {
         }
     }
 
-    /// A client for services people set up themselves other than AI providers (docs/jmap-uwudocs.md): it
-    /// reaches the local network with the same switch as their own providers, allowed themselves or not.
-    pub async fn personal_client(&self) -> Result<AssistClient> {
-        let reach = if self.inner.reach_anything {
-            Reach::Any
-        } else if self.store().assist_policy().await?.allow_personal_private {
-            Reach::Lan
-        } else {
-            Reach::Public
-        };
-        Ok(self.inner.egress.assist_client(reach))
-    }
-
-    /// The way to people's own UwUDocs: the local network always, never this machine itself.
-    pub fn uwudocs_client(&self) -> AssistClient {
-        self.inner.egress.sealed_client(if self.inner.reach_anything { Reach::Any } else { Reach::Lan })
+    /// Whether a fake on this machine may be reached ([`Assist::for_tests`]).
+    pub fn reaches_anything(&self) -> bool {
+        self.inner.reach_anything
     }
 
     pub async fn capability(&self, account: &Account) -> Result<Capability> {

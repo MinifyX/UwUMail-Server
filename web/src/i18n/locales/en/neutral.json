@@ -1991,6 +1991,12 @@
     },
     "mailIntro": "How mail leaves the server and what it accepts. Changes take effect at once, without a restart.",
     "appsIntro": "What holds for mail apps and the mailbox in the browser. Changes take effect at once, without a restart.",
+    "filing": {
+      "title": "Filing documents",
+      "intro": "Mails and attachments people file in Paperless-ngx or Papra.",
+      "allowPrivate": "Document services may be in the local network",
+      "allowPrivateHint": "For a Paperless-ngx or Papra on the home network. Off: they must be on the internet and use https. UwUDocs does not need this switch."
+    },
     "parcelLookup": {
       "title": "Parcel lookup",
       "intro": "Asks the carriers themselves how a shipment is doing, instead of only waiting for the next mail.",
@@ -2003,7 +2009,7 @@
       "fedexClientId": "FedEx client ID",
       "fedexClientSecret": "FedEx client secret"
     },
-    "extrasIntro": "Services the server offers on top: spotting and tracking parcels from mail, and news from feeds. Changes apply at once, without a restart."
+    "extrasIntro": "Services the server offers on top: spotting and tracking parcels from mail, news from feeds, and filing documents. Changes apply at once, without a restart."
   },
   "health": {
     "loading": "Loading the server's health …",
@@ -4540,8 +4546,8 @@
       "policyIntro": "A feature switched off here is off for everyone, whatever provider they use.",
       "allowPersonal": "People may add their own providers",
       "allowPersonalHint": "With their own API key or ChatGPT login. Only they use it, and your daily limits do not apply to it.",
-      "allowPrivate": "Own providers and document services may be in the local network",
-      "allowPrivateHint": "For an Ollama on someone's home network, and for Paperless-ngx and Papra when filing documents, even when own AI providers are not allowed. Off: they must be on the internet and use https. UwUDocs does not need this switch.",
+      "allowPrivate": "Own providers may be in the local network",
+      "allowPrivateHint": "For an Ollama on someone's home network. Off: they must be on the internet and use https.",
       "ssrfTitle": "The server will reach into your network",
       "ssrfWarning": "Everyone with an account can then make the server send requests to addresses in its local network. Only switch this on if you trust everyone with an account on this server.",
       "providersTitle": "Server providers",

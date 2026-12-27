@@ -1991,6 +1991,12 @@
     },
     "mailIntro": "Wie Mail den Server verlässt und was er annimmt. Änderungen wirken sofort, ohne Neustart.",
     "appsIntro": "Was für Mail-Apps und das Postfach im Browser gilt. Änderungen wirken sofort, ohne Neustart.",
+    "filing": {
+      "title": "Dokumente ablegen",
+      "intro": "Mails und Anhänge, die Leute in Paperless-ngx oder Papra ablegen.",
+      "allowPrivate": "Dokumentendienste dürfen im lokalen Netz sein",
+      "allowPrivateHint": "Für ein Paperless-ngx oder Papra im Heimnetz. Aus: Sie müssen im Internet sein und https nutzen. UwUDocs braucht diesen Schalter nicht."
+    },
     "parcelLookup": {
       "title": "Paketabfrage",
       "intro": "Fragt die Paketdienste selbst nach dem Stand einer Sendung, statt nur auf die nächste Mail zu warten.",
@@ -2003,7 +2009,7 @@
       "fedexClientId": "FedEx Client-ID",
       "fedexClientSecret": "FedEx Client-Secret"
     },
-    "extrasIntro": "Dienste, die der Server zusätzlich anbietet: Pakete aus Mails erkennen und verfolgen, und News aus Feeds. Änderungen wirken sofort, ohne Neustart."
+    "extrasIntro": "Dienste, die der Server zusätzlich anbietet: Pakete aus Mails erkennen und verfolgen, News aus Feeds und Dokumente ablegen. Änderungen wirken sofort, ohne Neustart."
   },
   "health": {
     "loading": "Zustand wird geladen …",
@@ -4540,8 +4546,8 @@
       "policyIntro": "Eine Funktion, die hier aus ist, ist für alle aus, egal mit welchem Anbieter.",
       "allowPersonal": "Leute dürfen eigene Anbieter hinzufügen",
       "allowPersonalHint": "Mit eigenem API-Schlüssel oder ChatGPT-Anmeldung. Nur sie selbst nutzen ihn, und deine Tageslimits gelten dafür nicht.",
-      "allowPrivate": "Eigene Anbieter und Dokumentendienste dürfen im lokalen Netz sein",
-      "allowPrivateHint": "Für ein Ollama im Heimnetz und für Paperless-ngx und Papra beim Ablegen von Dokumenten, auch wenn eigene KI-Anbieter nicht erlaubt sind. Aus: Sie müssen im Internet sein und https nutzen. UwUDocs braucht diesen Schalter nicht.",
+      "allowPrivate": "Eigene Anbieter dürfen im lokalen Netz sein",
+      "allowPrivateHint": "Für ein Ollama im Heimnetz. Aus: Sie müssen im Internet sein und https nutzen.",
       "ssrfTitle": "Der Server greift dann in dein Netz",
       "ssrfWarning": "Alle mit einem Konto können den Server dann Anfragen an Adressen in seinem lokalen Netz schicken lassen. Schalte das nur ein, wenn du allen mit einem Konto auf diesem Server vertraust.",
       "providersTitle": "Anbieter des Servers",

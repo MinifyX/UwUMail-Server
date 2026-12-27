@@ -5,6 +5,7 @@ import { LoadError, Loading } from "@/components/StatusViews";
 import { ListTextarea } from "@/components/ui/ListTextarea";
 import { LANGUAGE_NAMES, LANGUAGES, useT } from "@/i18n";
 import { api, type SettingsView, type SettingValue } from "@/lib/api";
+import { Notice } from "@/features/assist/parts";
 import { useErrorText } from "@/lib/errors";
 import { Link } from "@/lib/router";
 import { toast } from "@/state/toasts";
@@ -572,6 +573,28 @@ export function SettingsPage({ tab = "general" }: { tab?: SettingsTab }) {
             keys={PARCEL_LOOKUP_SETTING_KEYS}
           >
             {(form) => <ParcelLookupFields form={form} />}
+          </Section>
+          <Section
+            title={t("settings.filing.title")}
+            intro={t("settings.filing.intro")}
+            view={view}
+            keys={["filing.allow_private"]}
+          >
+            {(form) => (
+              <>
+                <ToggleField
+                  form={form}
+                  settingKey="filing.allow_private"
+                  label={t("settings.filing.allowPrivate")}
+                  hint={t("settings.filing.allowPrivateHint")}
+                />
+                {Boolean(form.value("filing.allow_private")) && (
+                  <Notice tone="danger" title={t("assist.admin.ssrfTitle")}>
+                    {t("assist.admin.ssrfWarning")}
+                  </Notice>
+                )}
+              </>
+            )}
           </Section>
         </div>
       )}

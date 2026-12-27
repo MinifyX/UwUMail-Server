@@ -23,8 +23,9 @@ backup made before the update. Update the webmail and the apps too: older ones l
   gone from `UwUDocs/get` and `UwUDocs/set`, and nothing is filed by itself any more.
 - New: mails and attachments can go to Paperless-ngx or Papra instead of UwUDocs, one of them per
   account (docs/jmap-uwudocs.md). Connections to UwUDocs stay. For a Paperless-ngx or Papra in the local
-  network, switch on *Own providers and document services may be in the local network* under AI; it
-  works without allowing own AI providers.
+  network, switch on *Document services may be in the local network* under *Settings → Extra services*
+  (`filing.allow_private`). It is off, except where own AI providers in the local network were allowed
+  before the update (migration 0125); from then on neither switch affects the other.
 - UwUDocs is reached like every other service outside: through the proxy of `[egress]` when one is set,
   never at the server itself, and an error no longer names hosts or ports. In the local network it
   works as before. The connection goes when an account becomes a service or a shared mailbox.
@@ -61,6 +62,18 @@ backup made before the update. Update the webmail and the apps too: older ones l
   phones is a real dialog, every page names itself in the browser tab, the rule scope works by keyboard
   and closes with Escape, and copying says when it did not work. Error messages are read aloud, file
   buttons and choices show the keyboard focus, and a failed DNS check in the setup can be repeated.
+- Webmail, filing: it says when something is already filed and offers *File again*. The address of a
+  connected document service can be changed in place, and disconnecting asks first.
+- Webmail, writing: an address still being typed is taken along when sending, and one that is not
+  complete stops the mail. Sending and closing wait until every file is read in, a draft opened
+  from another app is updated instead of doubled, and a mail that could not go out stays a draft.
+- Webmail, conversations: archiving, moving and marking as spam leave sent mail, drafts and what is in
+  the trash where they are. A selection stays until the action worked, and an action that failed says why.
+- Webmail: mails, parcels and news sources that could not be loaded show an error with *Try again*
+  instead of an empty list.
+- Webmail: mail rules changed elsewhere meanwhile are no longer overwritten, and editing a contact
+  keeps the fields the editor does not show.
+- Webmail: an event keeps its length when its start is changed.
 - The setting presets (`presets`, `UserSettings/applyPreset`) are gone, they only served PRM and Space.
 
 ## 0.62.0

@@ -429,17 +429,3 @@ async fn approvals_and_activity() {
     let (_, none) = call(&app, "GET", "/api/account/ai/activity", None, &admin).await;
     assert_eq!(none, json!([]));
 }
-
-/// Paperless-ngx and Papra in the local network need no own AI providers (docs/jmap-uwudocs.md).
-#[tokio::test]
-async fn the_local_network_is_allowed_without_own_providers() {
-    let (app, store, _dir) = setup().await;
-    let admin = login(&app, "nyu@example.org").await;
-    let mut policy = json!(store.assist_policy().await.unwrap());
-    policy["allowPersonal"] = json!(false);
-    policy["allowPersonalPrivate"] = json!(true);
-    let (status, _) = call(&app, "PUT", "/api/admin/assist/policy", Some(policy), &admin).await;
-    assert_eq!(status, StatusCode::OK);
-    let policy = store.assist_policy().await.unwrap();
-    assert!(!policy.allow_personal && policy.allow_personal_private);
-}

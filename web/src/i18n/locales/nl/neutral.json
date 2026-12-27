@@ -1991,6 +1991,12 @@
     },
     "mailIntro": "Hoe mail de server verlaat en wat hij aanneemt. Wijzigingen werken meteen, zonder herstart.",
     "appsIntro": "Wat geldt voor mailapps en de mailbox in de browser. Wijzigingen werken meteen, zonder herstart.",
+    "filing": {
+      "title": "Documenten opbergen",
+      "intro": "Mails en bijlagen die mensen in Paperless-ngx of Papra opbergen.",
+      "allowPrivate": "Documentdiensten mogen in het lokale netwerk staan",
+      "allowPrivateHint": "Voor een Paperless-ngx of Papra in het thuisnetwerk. Uit: ze moeten op internet staan en https gebruiken. UwUDocs heeft deze schakelaar niet nodig."
+    },
     "parcelLookup": {
       "title": "Pakketopvraag",
       "intro": "Vraagt de vervoerders zelf hoe het met een zending staat, in plaats van alleen op de volgende mail te wachten.",
@@ -2003,7 +2009,7 @@
       "fedexClientId": "FedEx client-ID",
       "fedexClientSecret": "FedEx client-secret"
     },
-    "extrasIntro": "Diensten die de server er extra bij biedt: pakketten uit mails herkennen en volgen, en nieuws uit feeds. Wijzigingen gelden meteen, zonder herstart."
+    "extrasIntro": "Diensten die de server er extra bij biedt: pakketten uit mails herkennen en volgen, nieuws uit feeds en documenten opbergen. Wijzigingen gelden meteen, zonder herstart."
   },
   "health": {
     "loading": "Gezondheid van de server laden …",
@@ -4540,8 +4546,8 @@
       "policyIntro": "Een functie die hier uit staat, staat voor iedereen uit, met welke provider dan ook.",
       "allowPersonal": "Mensen mogen eigen providers toevoegen",
       "allowPersonalHint": "Met hun eigen API-sleutel of ChatGPT-aanmelding. Alleen zij gebruiken hem, en jouw daglimieten gelden er niet voor.",
-      "allowPrivate": "Eigen providers en documentdiensten mogen in het lokale netwerk staan",
-      "allowPrivateHint": "Voor een Ollama op iemands thuisnetwerk, en voor Paperless-ngx en Papra bij het opbergen van documenten, ook als eigen AI-providers niet zijn toegestaan. Uit: ze moeten op internet staan en https gebruiken. UwUDocs heeft deze schakelaar niet nodig.",
+      "allowPrivate": "Eigen providers mogen in het lokale netwerk staan",
+      "allowPrivateHint": "Voor een Ollama op iemands thuisnetwerk. Uit: ze moeten op internet staan en https gebruiken.",
       "ssrfTitle": "De server reikt dan in je netwerk",
       "ssrfWarning": "Iedereen met een account kan de server dan verzoeken laten sturen naar adressen in zijn lokale netwerk. Zet dit alleen aan als je iedereen met een account op deze server vertrouwt.",
       "providersTitle": "Providers van de server",

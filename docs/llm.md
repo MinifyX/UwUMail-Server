@@ -185,15 +185,13 @@ please report it.
 
 A provider's address decides where the server connects, so it is checked
 twice: when it is saved, and again for every address a name resolves to when
-connecting. The same rules hold for the Paperless-ngx and Papra people file
-documents to ([jmap-uwudocs.md](jmap-uwudocs.md)), whether or not own AI
-providers are allowed.
+connecting.
 
 | Provider set by | May reach |
 | --- | --- |
 | the admin | anywhere, including the local network and the machine itself (an Ollama next to the server) |
 | a person, by default | the internet only, over `https://` |
-| a person, with *own providers and document services in the local network* allowed | also private networks (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7), where plain `http://` is allowed too |
+| a person, with *own providers in the local network* allowed | also private networks (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7), where plain `http://` is allowed too |
 
 Never for a person's provider: the server itself (`127.0.0.0/8`, `::1`,
 `localhost`), link-local addresses (cloud metadata at `169.254.169.254`) and
