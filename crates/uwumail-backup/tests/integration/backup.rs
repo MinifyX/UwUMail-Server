@@ -78,8 +78,7 @@ async fn backups_are_incremental_encrypted_and_restorable() {
 
     // Keeping only the newest removes the first snapshot, but nothing the second one needs.
     let none = Retention { daily: 0, weekly: 0, monthly: 0 };
-    let (snapshots, _objects) = uwumail_backup::prune(&repo, none).await.unwrap();
-    assert_eq!(snapshots, 1);
+    assert_eq!(uwumail_backup::prune(&repo, none).await.unwrap().removed_snapshots, 1);
     assert!(uwumail_backup::check(&repo, &second.snapshot).await.unwrap().is_empty());
 
     let restored_dir = dir.path().join("restored");
@@ -263,4 +262,30 @@ async fn symlinks_on_a_folder_target_never_reach_the_server_s_own_files() {
     assert!(store.blob(&blob).await.unwrap().starts_with(b"From: nyu@example.net"));
     assert_eq!(std::fs::read(&victim).unwrap(), b"live data", "the victim is untouched");
     assert!(storage().read("snapshots/20000101-000000", 1 << 20).await.is_err(), "a symlink is not read");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_snapshot_does_not_stop_the_next_backups() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, mini) = server(dir.path()).await;
+    deliver(&store, mini, "Hallo").await;
+    let repo_dir = dir.path().join("repo");
+    std::fs::create_dir(&repo_dir).unwrap();
+    let repo = Repository::open(Storage::Local(repo_dir.clone()), None, 0).await.unwrap();
+    let backup = |at| {
+        let (store, repo) = (&store, &repo);
+        async move { uwumail_backup::backup(store, repo, "mail.example.org", "0.1.0", Retention::default(), at, None).await }
+    };
+    let first = backup(1_000_000).await.unwrap();
+    assert!(first.unreadable.is_empty());
+    std::fs::write(repo_dir.join("snapshots").join(&first.snapshot), b"broken").unwrap();
+
+    let second = backup(1_086_400).await.unwrap();
+    assert_eq!(second.unreadable, vec![first.snapshot.clone()]);
+    // What the damaged one needs is not known, so nothing goes.
+    let none = Retention { daily: 0, weekly: 0, monthly: 0 };
+    let pruned = uwumail_backup::prune(&repo, none).await.unwrap();
+    assert_eq!((pruned.removed_snapshots, pruned.removed_objects), (0, 0));
+    let (readable, unreadable) = repo.manifests().await.unwrap();
+    assert_eq!((readable.len(), readable[0].0.as_str(), unreadable.len()), (1, second.snapshot.as_str(), 1));
 }

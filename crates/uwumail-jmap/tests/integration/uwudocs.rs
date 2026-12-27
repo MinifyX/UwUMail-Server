@@ -57,7 +57,7 @@ async fn error(server: &Server, name: &str, arguments: Value) -> (String, String
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connect_and_file_a_mail_and_an_attachment() {
-    let server = server().await;
+    let server = reaching_anything().await;
     let account = server.account_id(MINI).await;
     let session = server.session_of(MINI).await;
     assert_eq!(session["primaryAccounts"]["urn:uwumail:jmap:uwudocs"], json!(account));
@@ -385,4 +385,13 @@ async fn private_addresses_need_the_admin() {
         }
     }
     assert!(paperless.take().is_empty());
+
+    // Nor does UwUDocs get there, and the error says nothing about what is behind the address.
+    let docs = Fake::start("intake-token").await;
+    let email = server.deliver(MINI, INVOICE).await;
+    call(&server, "UwUDocs/set", json!({ "accountId": account, "code": docs.code })).await;
+    error(&server, "UwUDocs/send", json!({ "accountId": account, "emailId": email })).await;
+    let (_, state) = call(&server, "UwUDocs/get", json!({ "accountId": account })).await;
+    assert_eq!(state["lastError"], "UwUDocs ist nicht erreichbar. Stimmt die Adresse, und ist das Zertifikat gültig?");
+    assert!(docs.received().is_empty());
 }

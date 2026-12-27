@@ -431,11 +431,23 @@ impl crate::Jmap {
     pub async fn calendar_alerts_tick(&self, now: i64) {
         let store = &self.inner.store;
         match store.calendar_alerts_to_plan(BATCH).await {
-            Ok(pairs) => {
-                for (account_id, event_id) in pairs {
-                    let planned = self.plan_alerts(account_id, event_id, now).await;
-                    if let Err(err) = store.plan_calendar_alerts(account_id, event_id, now, planned).await {
-                        tracing::warn!(%err, account_id, event_id, "planning calendar alerts failed");
+            Ok(marks) => {
+                for mark in marks {
+                    // From when the event changed, so that an alert due before this turn goes off too.
+                    let after = match mark.marked_at {
+                        0 => now,
+                        at => at.clamp(now - MAX_LATE_SECS, now),
+                    };
+                    // A failure keeps the alerts planned before and the mark, for the next turn.
+                    let planned = match self.plan_alerts(mark.account_id, mark.event_id, after).await {
+                        Ok(planned) => {
+                            store.plan_calendar_alerts(mark, after, planned).await.map_err(|e| e.to_string())
+                        }
+                        Err(err) => Err(err),
+                    };
+                    if let Err(err) = planned {
+                        tracing::warn!(%err, mark.account_id, mark.event_id, "planning calendar alerts failed");
+                        let _ = store.calendar_alerts_failed(mark).await;
                     }
                 }
             }
@@ -458,23 +470,30 @@ impl crate::Jmap {
         }
     }
 
-    /// The next alerts of an event for an account: none for a draft, for an account without
-    /// calendars, or for an event it does not see.
-    async fn plan_alerts(&self, account_id: i64, event_id: i64, now: i64) -> Vec<uwumail_store::PlannedAlert> {
-        let Ok(Some(account)) = self.inner.store.account_by_id(account_id).await else { return Vec::new() };
-        if !account.protocols.caldav || account.deleted_at.is_some() {
-            return Vec::new();
-        }
-        let ctx = crate::methods::Ctx::new(&self.inner, account, Vec::new(), Default::default());
-        let Ok(Some((record, event, floating))) = crate::methods::event_for_alerts(&ctx, event_id).await else {
-            return Vec::new();
+    /// The next alerts of an event for an account after `after`: none for a draft, for an account
+    /// without calendars, or for an event it does not see. `None` for an event they cannot be worked
+    /// out for, now or on the next try.
+    async fn plan_alerts(
+        &self,
+        account_id: i64,
+        event_id: i64,
+        after: i64,
+    ) -> Result<Option<Vec<uwumail_store::PlannedAlert>>, String> {
+        let account = match self.inner.store.account_by_id(account_id).await {
+            Ok(Some(account)) if account.protocols.caldav && account.deleted_at.is_none() => account,
+            Ok(_) => return Ok(Some(Vec::new())),
+            Err(err) => return Err(err.to_string()),
         };
-        if record.is_draft {
-            return Vec::new();
+        let ctx = crate::methods::Ctx::new(&self.inner, account, Vec::new(), Default::default());
+        let found = crate::methods::event_for_alerts(&ctx, event_id).await.map_err(|err| format!("{err:?}"))?;
+        let Some((record, event, floating)) = found.filter(|(record, ..)| !record.is_draft) else {
+            return Ok(Some(Vec::new()));
+        };
+        let planned = tokio::task::spawn_blocking(move || next_alerts(&event, &record.content, floating, after)).await;
+        if let Err(err) = &planned {
+            tracing::error!(%err, account_id, event_id, "the alerts of an event cannot be worked out");
         }
-        tokio::task::spawn_blocking(move || next_alerts(&event, &record.content, floating, now))
-            .await
-            .unwrap_or_default()
+        Ok(planned.ok())
     }
 
     /// Pushes a CalendarAlert, or sends the mail of an `email` alert.

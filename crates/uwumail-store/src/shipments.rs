@@ -13,7 +13,7 @@ use crate::db::{next_modseq, record_change};
 use crate::mail::MailboxRole;
 use crate::mutate::{Batch, EmailUpdate, MailboxesChange, update_one};
 use crate::objects::{EMAIL_COLUMNS, EmailRecord, email_from_row};
-use crate::{Result, Store, StoreError, now};
+use crate::{BlobHash, Result, Store, StoreError, now};
 
 /// Delivered, returned and cancelled shipments go this long after their last status.
 pub const SHIPMENT_DONE_SECS: i64 = 30 * 86_400;
@@ -306,30 +306,53 @@ fn role_mailbox(conn: &Connection, account_id: i64, role: MailboxRole) -> Result
         .optional()?)
 }
 
-/// The mails of a shipment (and of those merged into it) in the tracking mailbox.
+/// The mails of a shipment (and of those merged into it) in the tracking mailbox, without those
+/// another shipment still needs: they leave with the last one.
 fn tracking_mails(conn: &Connection, id: i64) -> Result<Vec<i64>> {
     let mut stmt = conn.prepare_cached(
         "SELECT DISTINCT e.email_id FROM shipment_events e
          JOIN shipments s ON s.id = e.shipment_id
          JOIN email_mailboxes em ON em.email_id = e.email_id
          JOIN mailboxes mb ON mb.id = em.mailbox_id AND mb.role = 'shipments'
-         WHERE (s.id = ?1 OR s.merged_into = ?1)",
+         WHERE (s.id = ?1 OR s.merged_into = ?1)
+           AND NOT EXISTS (SELECT 1 FROM shipment_events o JOIN shipments os ON os.id = o.shipment_id
+                           WHERE o.email_id = e.email_id AND os.id != ?1 AND coalesce(os.merged_into, 0) != ?1)",
     )?;
     Ok(stmt.query_map([id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Moves a shipment's tracking mails out of the tracking mailbox into `to`. Returns the modseq it
-/// used, if it moved any.
-fn move_tracking_mails(tx: &Transaction<'_>, account_id: i64, id: i64, to: Option<i64>) -> Result<Option<i64>> {
+/// Moves tracking mails ([`tracking_mails`]) out of the tracking mailbox into `to`. Returns the
+/// modseq it used, if it moved any.
+fn move_tracking_mails(tx: &Transaction<'_>, account_id: i64, mails: Vec<i64>, to: Option<i64>) -> Result<Option<i64>> {
     let (Some(from), Some(to)) = (role_mailbox(tx, account_id, MailboxRole::Shipments)?, to) else {
         return Ok(None);
     };
     let mut batch = Batch { by_hand: false, by_server: true, ..Batch::new(account_id) };
-    for email in tracking_mails(tx, id)? {
+    for email in mails {
         let mailboxes = MailboxesChange::Patch(vec![(from, false), (to, true)]);
         update_one(tx, &mut batch, &EmailUpdate { id: email, mailboxes, ..Default::default() })?;
     }
     Ok(batch.modseq)
+}
+
+/// Shipments whose time is up (see [`Store::prune_shipments`]), with their account. A card with
+/// merged ones goes when each of them would.
+fn stale_shipments(conn: &Connection, now: i64) -> Result<Vec<(i64, i64)>> {
+    let mut stmt = conn.prepare(
+        "WITH stale AS (
+             SELECT s.id, s.account_id, s.merged_into FROM shipments s
+             WHERE (s.status IN ('delivered', 'returned', 'cancelled') AND s.status_at < ?1)
+                OR coalesce((SELECT max(e.at) FROM shipment_events e
+                             WHERE e.shipment_id = s.id AND e.at <= ?3),
+                            s.updated_at) < ?2)
+         SELECT id, account_id FROM stale
+         WHERE merged_into IS NULL
+           AND NOT EXISTS (SELECT 1 FROM shipments c WHERE c.merged_into = stale.id
+                             AND c.id NOT IN (SELECT id FROM stale))",
+    )?;
+    let limits = params![now - SHIPMENT_DONE_SECS, now - SHIPMENT_STALE_SECS, now];
+    let rows = stmt.query_map(limits, |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The folder "Pakete" in the Archive that keeps tracking mail once its parcel is gone; made when
@@ -1199,7 +1222,7 @@ impl Store {
     /// Takes a mail that made or moved a shipment out of the Inbox into the tracking mailbox, where
     /// apps show it with its shipment (docs/jmap-shipments.md, "Tracking mail"). A mail the
     /// person already filed elsewhere stays, and so does one in a shared Inbox (whoever shares it
-    /// would lose the parcel).
+    /// would lose the parcel) and one that is also an invoice.
     async fn hide_tracking_mail(&self, account_id: i64, email_id: i64) -> Result<bool> {
         let inbox = self
             .read(move |conn| {
@@ -1215,6 +1238,9 @@ impl Store {
             })
             .await?;
         let Some(inbox) = inbox else { return Ok(false) };
+        if self.reads_as_invoice(email_id).await? {
+            return Ok(false);
+        }
         let target = self.tracking_mailbox(account_id).await?;
         let mailboxes = MailboxesChange::Patch(vec![(inbox, false), (target, true)]);
         self.update_emails_by_server(account_id, vec![EmailUpdate { id: email_id, mailboxes, ..Default::default() }])
@@ -1224,13 +1250,37 @@ impl Store {
         Ok(true)
     }
 
+    /// Whether the label rules read a mail as an invoice. One that cannot be read counts as one:
+    /// the answer decides whether it may leave the Inbox or go to the Trash with its parcel.
+    async fn reads_as_invoice(&self, email_id: i64) -> Result<bool> {
+        let hash: Option<String> = self
+            .read(move |conn| {
+                Ok(conn
+                    .query_row("SELECT blob_hash FROM emails WHERE id = ?1", [email_id], |row| row.get(0))
+                    .optional()?)
+            })
+            .await?;
+        let Some(hash) = hash else { return Ok(true) };
+        let raw = match self.blob(&BlobHash(hash)).await {
+            Ok(raw) => raw,
+            Err(err) => {
+                tracing::warn!(%err, email = email_id, "a tracking mail could not be read and stays");
+                return Ok(true);
+            }
+        };
+        let mut mail = uwumail_labels::Mail::parse(&raw);
+        mail.from_trusted = true;
+        let found = uwumail_labels::detect(uwumail_labels::Detector::Invoice, &mail);
+        Ok(found.is_some_and(|found| found.confidence >= uwumail_labels::MAIN_THRESHOLD))
+    }
+
     /// Takes the tracking mail that came before tracking mail left the Inbox out of it, once per
     /// account (the accounts are listed by migration 0114). Returns how many mails moved.
     pub async fn hide_tracking_backlog(&self) -> Result<usize> {
         let due: Vec<(i64, Vec<i64>)> = self
             .read(|conn| {
                 let accounts: Vec<i64> = conn
-                    .prepare("SELECT account_id FROM shipment_mail_backlog LIMIT 50")?
+                    .prepare("SELECT account_id FROM shipment_mail_backlog ORDER BY account_id")?
                     .query_map([], |row| row.get(0))?
                     .collect::<rusqlite::Result<_>>()?;
                 let mut stmt = conn.prepare(
@@ -1246,9 +1296,16 @@ impl Store {
             })
             .await?;
         let mut moved = 0;
-        for (account_id, mails) in due {
+        'accounts: for (account_id, mails) in due {
             for email_id in mails {
-                moved += usize::from(self.hide_tracking_mail(account_id, email_id).await?);
+                match self.hide_tracking_mail(account_id, email_id).await {
+                    Ok(hidden) => moved += usize::from(hidden),
+                    // The account stays listed for the next round; the others go on.
+                    Err(err) => {
+                        tracing::warn!(%err, account = account_id, "moving an account's earlier tracking mail failed");
+                        continue 'accounts;
+                    }
+                }
             }
             self.write(move |tx| {
                 Ok(tx.execute("DELETE FROM shipment_mail_backlog WHERE account_id = ?1", [account_id])?)
@@ -1536,7 +1593,7 @@ impl Store {
                 }
                 // No parcel after all: its mail is the person's again.
                 let inbox = role_mailbox(tx, account_id, MailboxRole::Inbox)?;
-                let moved = move_tracking_mails(tx, account_id, id, inbox)?;
+                let moved = move_tracking_mails(tx, account_id, tracking_mails(tx, id)?, inbox)?;
                 Ok((moved, destroy(tx, account_id, id)?))
             })
             .await?;
@@ -1766,26 +1823,28 @@ impl Store {
     /// others after [`SHIPMENT_STALE_SECS`] without news. Returns how many went.
     pub async fn prune_shipments(&self) -> Result<usize> {
         let now = now();
+        // Which mails may go to the Trash is read from their files, outside the write. A mail not
+        // seen here is archived.
+        let leaving: Vec<i64> = self
+            .read(move |conn| {
+                let mut mails = Vec::new();
+                for (id, account_id) in stale_shipments(conn, now)? {
+                    if !preference_on(conn, account_id, ARCHIVE_PREFERENCE)? {
+                        mails.extend(tracking_mails(conn, id)?);
+                    }
+                }
+                Ok(mails)
+            })
+            .await?;
+        let mut for_trash = std::collections::HashSet::new();
+        for email_id in leaving {
+            if !self.reads_as_invoice(email_id).await? {
+                for_trash.insert(email_id);
+            }
+        }
         let gone = self
             .write(move |tx| {
-                let stale: Vec<(i64, i64)> = {
-                    let mut stmt = tx.prepare(
-                        // A card with merged ones goes when each of them would.
-                        "WITH stale AS (
-                             SELECT s.id, s.account_id, s.merged_into FROM shipments s
-                             WHERE (s.status IN ('delivered', 'returned', 'cancelled') AND s.status_at < ?1)
-                                OR coalesce((SELECT max(e.at) FROM shipment_events e
-                                             WHERE e.shipment_id = s.id AND e.at <= ?3),
-                                            s.updated_at) < ?2)
-                         SELECT id, account_id FROM stale
-                         WHERE merged_into IS NULL
-                           AND NOT EXISTS (SELECT 1 FROM shipments c WHERE c.merged_into = stale.id
-                                             AND c.id NOT IN (SELECT id FROM stale))",
-                    )?;
-                    let limits = params![now - SHIPMENT_DONE_SECS, now - SHIPMENT_STALE_SECS, now];
-                    let rows = stmt.query_map(limits, |row| Ok((row.get(0)?, row.get(1)?)))?;
-                    rows.collect::<rusqlite::Result<_>>()?
-                };
+                let stale = stale_shipments(tx, now)?;
                 tx.execute(
                     "DELETE FROM shipment_ignored WHERE kind NOT IN ('sender', 'learned') AND created_at < ?1",
                     [now - IGNORED_SECS],
@@ -1794,20 +1853,19 @@ impl Store {
                 let mut moved = Vec::new();
                 for (id, account_id) in stale {
                     // With the archive, the tracking mail goes to Archive/Pakete; without, to the
-                    // Trash, which keeps it a while longer.
-                    let has_mail = !tracking_mails(tx, id)?.is_empty();
-                    let to = if !has_mail {
-                        None
-                    } else if preference_on(tx, account_id, ARCHIVE_PREFERENCE)? {
+                    // Trash, which keeps it a while longer. An invoice is archived either way.
+                    let archive = preference_on(tx, account_id, ARCHIVE_PREFERENCE)?;
+                    let (trash, keep): (Vec<i64>, Vec<i64>) =
+                        tracking_mails(tx, id)?.into_iter().partition(|mail| !archive && for_trash.contains(mail));
+                    if !keep.is_empty() {
                         let (folder, made) = archive_folder(tx, account_id)?;
                         moved.extend(made.map(|modseq| (account_id, modseq)));
-                        folder
-                    } else {
-                        role_mailbox(tx, account_id, MailboxRole::Trash)?
-                    };
-                    if let Some(modseq) = move_tracking_mails(tx, account_id, id, to)? {
-                        moved.push((account_id, modseq));
+                        moved.extend(
+                            move_tracking_mails(tx, account_id, keep, folder)?.map(|modseq| (account_id, modseq)),
+                        );
                     }
+                    let bin = role_mailbox(tx, account_id, MailboxRole::Trash)?;
+                    moved.extend(move_tracking_mails(tx, account_id, trash, bin)?.map(|modseq| (account_id, modseq)));
                     gone.push((account_id, destroy(tx, account_id, id)?));
                 }
                 Ok((gone, moved))
@@ -2028,15 +2086,26 @@ impl Store {
         .await
     }
 
-    /// Notes how far a look back got; `done` ends it.
-    pub async fn shipment_rescan_progress(&self, account_id: i64, after_id: i64, found: i64, done: bool) -> Result<()> {
+    /// Notes how far a look back got from where `job` stood; `done` ends it. One that was started
+    /// again meanwhile is left alone.
+    pub async fn shipment_rescan_progress(
+        &self,
+        job: ShipmentRescanJob,
+        after_id: i64,
+        found: i64,
+        done: bool,
+    ) -> Result<()> {
         self.write(move |tx| {
             if done {
-                tx.execute("DELETE FROM shipment_rescans WHERE account_id = ?1", [account_id])?;
+                tx.execute(
+                    "DELETE FROM shipment_rescans WHERE account_id = ?1 AND since = ?2 AND after_id = ?3",
+                    params![job.account_id, job.since, job.after_id],
+                )?;
             } else {
                 tx.execute(
-                    "UPDATE shipment_rescans SET after_id = max(after_id, ?2), found = found + ?3 WHERE account_id = ?1",
-                    params![account_id, after_id, found],
+                    "UPDATE shipment_rescans SET after_id = ?4, found = found + ?5
+                     WHERE account_id = ?1 AND since = ?2 AND after_id = ?3",
+                    params![job.account_id, job.since, job.after_id, after_id, found],
                 )?;
             }
             Ok(())
@@ -2462,8 +2531,6 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
     #[tokio::test]
     async fn switching_off_deletes_and_on_looks_back() {
         let (store, _dir, account) = setup().await;
-        // The migration queued none: the account came after it.
-        store.shipment_rescan_progress(account, 0, 0, true).await.unwrap();
         let id = store
             .create_shipment(account, Carrier::Ups, "1z 999 aa1 0123456784".into(), None, None, None)
             .await
@@ -2504,6 +2571,16 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         }
         let candidates = store.shipment_rescan_candidates(account, jobs[0].since, 0, 10).await.unwrap();
         assert_eq!(candidates.iter().map(|record| record.id).collect::<Vec<_>>(), vec![email, binned[0]]);
+
+        // Asked for again while a batch was read: that batch neither moves nor ends the new one.
+        let old = ShipmentRescanJob { since: jobs[0].since - 86_400, ..jobs[0] };
+        store.shipment_rescan_progress(old, email, 1, false).await.unwrap();
+        store.shipment_rescan_progress(old, email, 1, true).await.unwrap();
+        assert_eq!(store.shipment_rescan_jobs().await.unwrap()[0].after_id, 0);
+        store.shipment_rescan_progress(jobs[0], email, 1, false).await.unwrap();
+        assert_eq!(store.shipment_rescan_jobs().await.unwrap()[0].after_id, email);
+        store.shipment_rescan_progress(jobs[0], email, 0, true).await.unwrap();
+        assert_eq!(store.shipment_rescan_jobs().await.unwrap().len(), 1, "it stands further on");
     }
 
     #[tokio::test]
@@ -2607,6 +2684,65 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         assert_eq!(store.email(account, early).await.unwrap().mailbox_ids, vec![tracking.id]);
         store.update_emails(account, vec![back]).await.unwrap();
         assert_eq!(store.hide_tracking_backlog().await.unwrap(), 0, "once per account");
+    }
+
+    /// A shipping mail that is also the invoice stays in the Inbox, and in the tracking folder it
+    /// never goes to the Trash. A mail of two parcels leaves with the last one.
+    #[tokio::test]
+    async fn invoices_and_mails_of_two_parcels_do_not_leave_with_the_first() {
+        let (store, _dir, account) = setup().await;
+        let role = |role| {
+            let store = store.clone();
+            async move {
+                let all = store.mailboxes(account).await.unwrap();
+                all.into_iter().find(|m| m.role == Some(role)).unwrap().id
+            }
+        };
+        let mut off = Map::new();
+        off.insert("shipmentArchive".into(), json!("off"));
+        store.update_preferences(account, off).await.unwrap();
+        let inbox = role(MailboxRole::Inbox).await;
+        let old = now() - SHIPMENT_DONE_SECS - 60;
+        let delivered = |n: &str| facts(&[n], Some(ShipmentStatus::Delivered), None);
+
+        let request = IngestRequest {
+            account_id: account,
+            raw: b"From: Shop <rechnung@shop.example>\r\nTo: mini@uwu.example\r\n\
+                   Subject: Ihre Rechnung RE-2026-1001 und Versandinformation\r\n\r\n\
+                   Ihre Bestellung ist unterwegs.\r\nRechnungsnummer: RE-2026-1001\r\n\
+                   Rechnungsbetrag: 49,90 EUR\r\nZahlbar bis 01.12.2026\r\n"
+                .to_vec(),
+            mailboxes: vec![MailboxTarget::Role(MailboxRole::Inbox)],
+            keywords: vec![],
+            received_at: None,
+        };
+        let invoice = store.ingest(request).await.unwrap().id;
+        store
+            .record_shipment_mail(account, invoice, old, "Rechnung".into(), delivered("00340434000000000001"), true)
+            .await
+            .unwrap();
+        assert_eq!(store.email(account, invoice).await.unwrap().mailbox_ids, vec![inbox]);
+        let tracking = store.tracking_mailbox(account).await.unwrap();
+        let filed = MailboxesChange::Replace(vec![tracking]);
+        let update = EmailUpdate { id: invoice, mailboxes: filed, ..Default::default() };
+        store.update_emails(account, vec![update]).await.unwrap().pop().unwrap().unwrap();
+        assert_eq!(store.prune_shipments().await.unwrap(), 1);
+        let now_in = store.email(account, invoice).await.unwrap().mailbox_ids;
+        let folder = store.mailboxes(account).await.unwrap().into_iter().find(|m| vec![m.id] == now_in).unwrap();
+        assert_eq!(folder.parent_id, Some(role(MailboxRole::Archive).await), "Archive/Pakete, not the Trash");
+
+        let both = mail(&store, account).await;
+        store
+            .record_shipment_mail(account, both, old, "Zugestellt".into(), delivered("00340434000000000002"), true)
+            .await
+            .unwrap();
+        let second = facts(&["00340434000000000003"], None, None);
+        store.record_shipment_mail(account, both, now(), "Versandt".into(), second, true).await.unwrap();
+        assert_eq!(store.prune_shipments().await.unwrap(), 1);
+        assert_eq!(store.email(account, both).await.unwrap().mailbox_ids, vec![tracking], "the second still runs");
+        let left = store.shipments(account, None).await.unwrap()[0].id;
+        store.destroy_shipment(account, left, false).await.unwrap();
+        assert_eq!(store.email(account, both).await.unwrap().mailbox_ids, vec![inbox]);
     }
 
     #[tokio::test]

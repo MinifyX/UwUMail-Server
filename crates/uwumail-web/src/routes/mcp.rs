@@ -256,8 +256,13 @@ fn reach(access: SharedAccess) -> u8 {
     }
 }
 
-/// Whether new scopes or shared access give the connection more than it had.
-fn widens(old: &McpConnection, scopes: Option<&[String]>, shared: Option<&BTreeMap<i64, SharedAccess>>) -> bool {
+/// Whether new scopes, folders or shared access give the connection more than it had.
+fn widens(
+    old: &McpConnection,
+    scopes: Option<&[String]>,
+    folders: Option<&McpFolders>,
+    shared: Option<&BTreeMap<i64, SharedAccess>>,
+) -> bool {
     let more_scopes = scopes.is_some_and(|scopes| scopes.iter().any(|scope| !old.scopes.contains(scope)));
     // An owner missing from the map gets the member's own rights, like `shared_access` reads it.
     let more_shared = shared.is_some_and(|shared| {
@@ -266,7 +271,8 @@ fn widens(old: &McpConnection, scopes: Option<&[String]>, shared: Option<&BTreeM
             .chain(shared.keys())
             .any(|owner| reach(shared.get(owner).copied().unwrap_or_default()) > reach(old.shared_access(*owner)))
     });
-    more_scopes || more_shared
+    let more_folders = folders.is_some_and(|folders| old.folders.hidden.iter().any(|id| !folders.hidden.contains(id)));
+    more_scopes || more_shared || more_folders
 }
 
 pub async fn update_connection(
@@ -291,8 +297,10 @@ pub async fn update_connection(
         .mcp_connection(account.id, id)
         .await?
         .ok_or_else(|| ApiError::NotFound(format!("connection {id}")))?;
+    // Folders deleted since are no longer hidden from anyone.
+    let old = McpConnection { folders: checked_folders(&web, account, old.folders.clone()).await?, ..old };
     // More rights for an app need the same as a new token: AI access on and the password.
-    let widened = widens(&old, scopes.as_deref(), shared.as_ref());
+    let widened = widens(&old, scopes.as_deref(), folders.as_ref(), shared.as_ref());
     if widened {
         if !web.store().mcp_allowed(account).await? {
             return Err(ApiError::Rule("aiAccessOff", "AI access is switched off".into()));
@@ -304,7 +312,9 @@ pub async fn update_connection(
         .update_mcp_connection(account.id, id, McpConnectionUpdate { name: changes.name, scopes, folders, shared })
         .await?;
     if widened {
-        let details = json!({ "connection": id, "scopes": connection.scopes, "shared": connection.shared });
+        let details = json!({
+            "connection": id, "scopes": connection.scopes, "folders": connection.folders, "shared": connection.shared,
+        });
         audit(&web, &session, "account.mcpWiden", &account.login, details).await;
     }
     let policy = web.store().mcp_policy().await?;
@@ -539,26 +549,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_more_scopes_or_shared_access_widen_a_connection() {
+    fn only_more_scopes_folders_or_shared_access_widen_a_connection() {
         let old = McpConnection {
             id: 1,
             account_id: 1,
             name: "Tool".into(),
             kind: "token".into(),
             scopes: vec!["mcp:mail.read".into()],
-            folders: McpFolders::default(),
+            folders: McpFolders { hidden: vec![3, 4] },
             shared: BTreeMap::from([(7, SharedAccess::Read)]),
             created_at: 0,
             last_used_at: None,
             client_name: None,
         };
         let scopes = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        assert!(!widens(&old, None, None));
-        assert!(!widens(&old, Some(&scopes(&["mcp:mail.read"])), None));
-        assert!(widens(&old, Some(&scopes(&["mcp:mail.read", "mcp:mail.send"])), None));
-        assert!(!widens(&old, None, Some(&BTreeMap::from([(7, SharedAccess::Off)]))));
-        assert!(widens(&old, None, Some(&BTreeMap::from([(7, SharedAccess::Same)]))));
+        assert!(!widens(&old, None, None, None));
+        assert!(!widens(&old, Some(&scopes(&["mcp:mail.read"])), None, None));
+        assert!(widens(&old, Some(&scopes(&["mcp:mail.read", "mcp:mail.send"])), None, None));
+        assert!(!widens(&old, None, None, Some(&BTreeMap::from([(7, SharedAccess::Off)]))));
+        assert!(widens(&old, None, None, Some(&BTreeMap::from([(7, SharedAccess::Same)]))));
+        assert!(!widens(&old, None, Some(&McpFolders { hidden: vec![3, 4, 5] }), None));
+        assert!(widens(&old, None, Some(&McpFolders { hidden: vec![3] }), None));
         // Dropping an owner from the map gives it the member's own rights.
-        assert!(widens(&old, None, Some(&BTreeMap::new())));
+        assert!(widens(&old, None, None, Some(&BTreeMap::new())));
     }
 }

@@ -504,7 +504,7 @@ the button it asks nothing: it does not offer the virus scanner (that is under
 *Spam filter*) and goes on without a backup when no backup server is set up.
 Where `compose.yaml` was changed by hand, `update.sh` stops with exit code 4 and
 the page asks the same question the script would: keep yours (`--keep-compose`)
-or take the new one (`--force`).
+or take the new one (`--force`), which also takes back an earlier `--keep-compose`.
 
 A new major version of the operating system (`do-release-upgrade`) is only
 shown, never installed. Systems without `apt` get no system updates from the

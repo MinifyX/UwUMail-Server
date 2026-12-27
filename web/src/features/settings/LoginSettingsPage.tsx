@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton } from "@/components/ui/Page";
+import { ListTextarea } from "@/components/ui/ListTextarea";
 import { useInfo } from "@/features/session/session";
 import { useT } from "@/i18n";
 import { api, type SettingsView } from "@/lib/api";
@@ -57,6 +58,12 @@ interface TestResult {
   redirectUri?: string;
 }
 
+const parseDomains = (text: string) =>
+  text
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean);
+
 /** Domains, one per line; commas and spaces separate them too. */
 function DomainsField({ form, settingKey }: { form: Form; settingKey: string }) {
   const { t } = useT();
@@ -67,22 +74,13 @@ function DomainsField({ form, settingKey }: { form: Form; settingKey: string }) 
       hint={locked ? <LockedHint /> : t("externalLogin.allowedDomainsHint")}
     >
       {(id) => (
-        <textarea
+        <ListTextarea
           id={id}
-          rows={2}
           disabled={locked}
           placeholder="example.com"
-          className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
-          value={((form.value(settingKey) as string[] | null) ?? []).join("\n")}
-          onChange={(event) =>
-            form.set(
-              settingKey,
-              event.target.value
-                .split(/[\s,]+/)
-                .map((domain) => domain.trim().toLowerCase())
-                .filter(Boolean),
-            )
-          }
+          parse={parseDomains}
+          value={form.value(settingKey) as string[] | null}
+          onChange={(list) => form.set(settingKey, list)}
         />
       )}
     </Field>

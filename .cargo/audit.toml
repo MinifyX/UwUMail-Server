@@ -2,8 +2,8 @@
 [advisories]
 ignore = [
     # zip 8 (SUID bits, symlinks out of the target, permissions through symlinks on extract): the
-    # fixes are only in zip 9, and mail-auth (DMARC/TLS reports) needs zip ^8.5 up to its latest
-    # 0.13.3. Neither mail-auth nor the spam check's attachment listing ever extracts an archive to
+    # fixes are only in zip 9, and mail-auth (DMARC/TLS reports) needs zip ^8.5 in every 0.13.x; from
+    # 0.15 on it needs no zip, but mail-parser 1.0. Neither mail-auth nor the spam check's attachment listing ever extracts an archive to
     # disk; both only read entry names and contents into memory.
     "RUSTSEC-2026-0367",
     "RUSTSEC-2026-0368",
@@ -15,7 +15,8 @@ ignore = [
     # zip 8 again, fixed only in zip 9: AES entries without their authentication code, `extract`
     # through symlink targets, the legacy Shrink/Reduce/Implode decoders and `ZipStreamReader`.
     # mail-auth builds zip with deflate alone (no `aes-crypto`, no `legacy-zip`) and reads reports
-    # with `ZipArchive::new` over memory; nothing extracts or streams.
+    # with `ZipArchive::new` over memory; nothing extracts or streams. GitHub lists one more of these, GHSA-m665-v7pm-7grj (extracting from
+    # a stream), for which the same holds.
     "RUSTSEC-2026-0545",
     "RUSTSEC-2026-0546",
     "RUSTSEC-2026-0547",

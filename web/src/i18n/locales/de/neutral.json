@@ -14,7 +14,8 @@
     "loadMore": "Mehr laden",
     "remove": "Entfernen",
     "showPassword": "Passwort anzeigen",
-    "hidePassword": "Passwort verbergen"
+    "hidePassword": "Passwort verbergen",
+    "copyFailed": "Kopieren hat nicht geklappt. Bitte markiere den Text und kopiere ihn selbst."
   },
   "discardChanges": {
     "title": "Änderungen verwerfen?",
@@ -61,25 +62,19 @@
     "account": "Mein Konto",
     "server": "Server",
     "overview": "Übersicht",
-    "openMenu": "Menü öffnen",
     "closeMenu": "Menü schließen",
     "queue": "Warteschlange",
-    "logs": "Protokolle",
     "settings": "Einstellungen",
     "security": "Sicherheit",
     "mail": "Weiterleitung & Senden",
     "fetch": "Abrufkonten",
     "addresses": "Adressen",
     "spamFilter": "Spamfilter",
-    "collapse": "{{group}} einklappen",
-    "expand": "{{group}} ausklappen",
-    "mailbox": "Postfach",
     "directory": "Konten & Domains",
     "calendars": "Kalender & Kontakte",
     "masked": "Maskierte Adressen",
     "moving": "Umzug",
     "more": "Mehr",
-    "updates": "Updates",
     "assist": "KI-Assistent",
     "groups": {
       "account": "Konto",
@@ -2867,7 +2862,8 @@
       "enabled": "Eingeschaltet",
       "disabled": "Ausgeschaltet, Mail landet im Papierkorb",
       "deleted": "Gelöscht, Mail wird abgelehnt"
-    }
+    },
+    "createdNotCopied": "{{address}} ist bereit, konnte aber nicht kopiert werden"
   },
   "storage": {
     "title": "Speicher",
@@ -3343,7 +3339,8 @@
       "paused": "Die nächtlichen Backups sind ausgeschaltet.",
       "runNow": "Jetzt sichern",
       "refresh": "Aktualisieren",
-      "started": "Das Backup startet"
+      "started": "Das Backup startet",
+      "unreadable": "Die Dateiliste dieser älteren Backups ließ sich nicht lesen: {{snapshots}}. Sie lassen sich nicht vollständig wiederherstellen, und solange sie da sind, wird nichts Altes aufgeräumt."
     },
     "target": {
       "title": "Wohin gesichert wird",
@@ -3397,7 +3394,8 @@
       "encryptedHint": "Empfohlen: Auf dem Backup-Server kann dann niemand die Mails lesen. Zum Wiederherstellen brauchst du den Wiederherstellungsschlüssel.",
       "encryptedFixed": "Es gibt schon Backups, deshalb bleibt diese Einstellung, wie sie ist.",
       "userSearch": "Nutzer dürfen in den Backups suchen",
-      "userSearchHint": "Jede Person kann ihre eigenen gelöschten Mails in den Backups finden und zurückholen, in Webmail und App. Nur die Kopfzeilen werden dafür durchsucht."
+      "userSearchHint": "Jede Person kann ihre eigenen gelöschten Mails in den Backups finden und zurückholen, in Webmail und App. Nur die Kopfzeilen werden dafür durchsucht.",
+      "minute": "Minute"
     },
     "snapshots": {
       "title": "Gesicherte Stände",
@@ -4542,8 +4540,8 @@
       "policyIntro": "Eine Funktion, die hier aus ist, ist für alle aus, egal mit welchem Anbieter.",
       "allowPersonal": "Leute dürfen eigene Anbieter hinzufügen",
       "allowPersonalHint": "Mit eigenem API-Schlüssel oder ChatGPT-Anmeldung. Nur sie selbst nutzen ihn, und deine Tageslimits gelten dafür nicht.",
-      "allowPrivate": "Eigene Anbieter dürfen im lokalen Netz sein",
-      "allowPrivateHint": "Für ein Ollama im Heimnetz, auch für Paperless-ngx und Papra beim Ablegen von Dokumenten. Aus: Sie müssen im Internet sein und https nutzen.",
+      "allowPrivate": "Eigene Anbieter und Dokumentendienste dürfen im lokalen Netz sein",
+      "allowPrivateHint": "Für ein Ollama im Heimnetz und für Paperless-ngx und Papra beim Ablegen von Dokumenten, auch wenn eigene KI-Anbieter nicht erlaubt sind. Aus: Sie müssen im Internet sein und https nutzen. UwUDocs braucht diesen Schalter nicht.",
       "ssrfTitle": "Der Server greift dann in dein Netz",
       "ssrfWarning": "Alle mit einem Konto können den Server dann Anfragen an Adressen in seinem lokalen Netz schicken lassen. Schalte das nur ein, wenn du allen mit einem Konto auf diesem Server vertraust.",
       "providersTitle": "Anbieter des Servers",
@@ -5656,5 +5654,13 @@
       "updates": "Updates",
       "backups": "Backups"
     }
+  },
+  "labels": {
+    "actions": "Aktionen",
+    "uploadIdle": "Datei ablegen oder wählen",
+    "uploadRelease": "Loslassen zum Hochladen",
+    "uploadStarted": "{name} wird hochgeladen",
+    "uploadDone": "Hochgeladen",
+    "uploadFailed": "Hochladen fehlgeschlagen"
   }
 }

@@ -4,7 +4,7 @@
 mod approvals;
 mod calendar;
 mod contacts;
-mod mail;
+pub(crate) mod mail;
 mod news;
 mod rules;
 pub(crate) mod summary;

@@ -580,6 +580,8 @@ struct Connector {
     /// Which addresses it connects to. Plain `http://` is only allowed to addresses that are not public
     /// when this is more than [`Reach::Public`]: a key must not cross the internet unencrypted.
     reach: Reach,
+    /// Plain `http://` to public addresses as well: for what is sealed before it leaves.
+    plain_anywhere: bool,
     stats: Arc<Stats>,
     /// For each address, and for each step with the proxy.
     connect_timeout: Duration,
@@ -611,7 +613,7 @@ impl Connector {
             Err(_) => tokio::net::lookup_host((host, port)).await?.collect(),
         };
         let mut public = candidates(found, self.proxy.is_some(), self.reach);
-        if self.reach != Reach::Public && uri.scheme_str() == Some("http") {
+        if self.reach != Reach::Public && !self.plain_anywhere && uri.scheme_str() == Some("http") {
             public.retain(|address| !is_public(address.ip()));
         }
         if public.is_empty() {
@@ -969,6 +971,7 @@ impl Egress {
             proxy: None,
             fallback: Fallback::Block,
             reach: Reach::Public,
+            plain_anywhere: false,
             stats: stats.clone(),
             connect_timeout: timeouts.usual,
             breaker: breaker.clone(),
@@ -1031,6 +1034,7 @@ impl Egress {
             proxy,
             fallback,
             reach: Reach::Public,
+            plain_anywhere: false,
             stats: self.shared.stats.clone(),
             connect_timeout: self.shared.timeouts.usual,
             breaker: breaker.clone(),
@@ -1112,10 +1116,21 @@ impl Egress {
     /// connection, so a name that later points elsewhere does not get around `reach`. Redirects are the
     /// caller's to refuse.
     pub fn assist_client(&self, reach: Reach) -> AssistClient {
+        self.client_for(reach, false)
+    }
+
+    /// Like [`Egress::assist_client`], with plain http to public addresses too: for UwUDocs, whose
+    /// requests are sealed to its pinned key (docs/jmap-uwudocs.md).
+    pub fn sealed_client(&self, reach: Reach) -> AssistClient {
+        self.client_for(reach, true)
+    }
+
+    fn client_for(&self, reach: Reach, plain_anywhere: bool) -> AssistClient {
         let setup = self.setup();
         let proxy = setup.proxy.clone().filter(|_| setup.routes.assist);
         let mut connector = self.connector(proxy, setup.fallback, &setup.breaker);
         connector.reach = reach;
+        connector.plain_anywhere = plain_anywhere;
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let tls = rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()

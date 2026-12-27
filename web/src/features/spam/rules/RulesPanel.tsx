@@ -179,7 +179,8 @@ export function RulesPanel({ admin }: { admin: boolean }) {
   const [bulkExpiry, setBulkExpiry] = useState<number | null>(null);
 
   const update = (change: Partial<Filters>, keepPage = false) => {
-    const next = { ...filters, ...change, ...(keepPage ? {} : { page: 0 }) };
+    // From the address itself: two changes in one go would otherwise undo each other.
+    const next = { ...readFilters(window.location.search), ...change, ...(keepPage ? {} : { page: 0 }) };
     navigate(`${path}${writeFilters(next)}`, { replace: true, scroll: false });
   };
 

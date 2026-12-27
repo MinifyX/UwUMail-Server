@@ -60,7 +60,7 @@ while [ $# -gt 0 ]; do
     --no-self-update) self_update=false; shift ;;
     --yes | -y) ask=false; shift ;;
     -h | --help)
-      sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+      awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"
       exit 0
       ;;
     *) die "unknown option: $1" ;;
@@ -81,9 +81,25 @@ if [ -z "$dir" ]; then
   done
 fi
 [ -n "$dir" ] || die "no compose.yaml with an .env next to it. Pass --dir with the directory UwUMail runs from."
-dir="$(cd "$dir" && pwd)"
 cd "$dir" || die "cannot go into $dir"
+dir="$PWD"
 state="$dir/.uwumail-update"
+
+# compose.yaml and .env as they were. Until the new version is about to start, a run that stops for
+# whatever reason puts them back, so "nothing was changed" is true.
+before=""
+settled=false
+cleanup() {
+  rm -f "$dir/.env.tmp"
+  [ -n "$before" ] || return 0
+  if ! $settled; then
+    cmp -s "$before/compose.yaml" "$dir/compose.yaml" || cat "$before/compose.yaml" >"$dir/compose.yaml"
+    cmp -s "$before/.env" "$dir/.env" || cat "$before/.env" >"$dir/.env"
+  fi
+  rm -rf "$before"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 # ── small helpers ─────────────────────────────────────────────────────────────────────────────
 yesno() {
@@ -180,9 +196,8 @@ set_env() {
   plain_value "$value" || die "$key would become something odd, so nothing was written: $value"
   # The copy holds everything the .env holds, the gateway code included, so it is made with the
   # rights of the file it replaces rather than whatever the umask happens to be. A run that dies
-  # in between leaves nothing readable behind either, which is what the trap is for.
+  # in between leaves nothing readable behind either, cleanup sees to that.
   install -m 0600 /dev/null "$tmp"
-  trap 'rm -f "$dir/.env.tmp"' EXIT INT TERM
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
       "$key="* | "#$key="*)
@@ -209,7 +224,8 @@ if $self_update; then
     step "there is a newer update.sh; taking that one"
     install -m 0755 "$fresh" "$dir/update.sh"
     rm -f "$fresh"
-    exec bash "$dir/update.sh" --no-self-update --dir "$dir" "${called_with[@]}"
+    # Last, because the last one counts: a relative --dir would be looked up from in here.
+    exec bash "$dir/update.sh" "${called_with[@]}" --no-self-update --dir "$dir"
   fi
   rm -f "$fresh"
 fi
@@ -219,6 +235,25 @@ running_version=$(docker inspect "$service" \
   --format '{{index .Config.Labels "org.opencontainers.image.version"}}' 2>/dev/null)
 running_image=$(docker inspect "$service" --format '{{.Image}}' 2>/dev/null)
 [ -n "$running_version" ] && step "running now: $running_version"
+
+# In a directory only root can look into: the .env holds a gateway code.
+before=$(mktemp -d) && cp -p "$dir/compose.yaml" "$dir/.env" "$before/" || {
+  rm -rf "$before"
+  before=""
+  die "could not keep a copy of compose.yaml and .env"
+}
+
+# "rollback" is only the image an earlier run went back to. The tag it came from is the one to follow.
+if [ -z "$version" ] && [ "$(env_value UWUMAIL_VERSION)" = rollback ]; then
+  version=$(sed -n 's/^tag //p' "$state" 2>/dev/null | tail -1)
+  version="${version:-latest}"
+fi
+
+# Earlier versions shipped the default written out, which locked the setting in the portal.
+if [ -z "$(env_value UWUMAIL_EGRESS_PROXY)" ] && [ "$(env_value UWUMAIL_EGRESS_FALLBACK)" = block ]; then
+  sed -i 's/^UWUMAIL_EGRESS_FALLBACK=block$/UWUMAIL_EGRESS_FALLBACK=/' "$dir/.env"
+  step "UWUMAIL_EGRESS_FALLBACK in .env is empty now, so the portal can change it; block stays the default"
+fi
 
 # ── the compose file ──────────────────────────────────────────────────────────────────────────
 # What a hand-edited compose.yaml can say that the .env says just as well. Anything else stops us.
@@ -298,7 +333,7 @@ compose_is_ours() {
   return 1
 }
 
-if ! $keep_compose && [ -f "$state" ] && grep -qx "compose keep" "$state"; then
+if ! $keep_compose && ! $force && [ -f "$state" ] && grep -qx "compose keep" "$state"; then
   keep_compose=true
   step "compose.yaml is yours; leaving it alone"
 fi
@@ -398,9 +433,6 @@ fi
 
 # ── the new version ───────────────────────────────────────────────────────────────────────────
 if $add_antivirus; then
-  step "switching the virus scanner on"
-  docker compose exec -T "$service" uwumail-server settings set spam.antivirus.enabled true >/dev/null ||
-    warn "could not switch the scanner on; the portal does it too, under Spam filter"
   set_env COMPOSE_PROFILES antivirus
 fi
 
@@ -415,7 +447,14 @@ if signed_version "$image_tag" && [ "$image_tag" != rollback ]; then
   fi
 fi
 
+if $add_antivirus; then
+  step "switching the virus scanner on"
+  docker compose exec -T "$service" uwumail-server settings set spam.antivirus.enabled true >/dev/null ||
+    warn "could not switch the scanner on; the portal does it too, under Spam filter"
+fi
+
 step "starting the new version"
+settled=true
 docker compose up -d || die "the new version did not start. What it says: cd $dir && docker compose logs"
 
 # Whether the container is still on its way up: running, never restarted, and not "ready" yet.
@@ -473,7 +512,8 @@ if ! wait_healthy; then
   if looks_like_version "$running_version"; then
     set_env UWUMAIL_VERSION "$running_version"
   elif [ -n "$running_image" ]; then
-    docker tag "$running_image" "$image:rollback" >/dev/null 2>&1 && set_env UWUMAIL_VERSION rollback
+    docker tag "$running_image" "$image:rollback" >/dev/null 2>&1 && set_env UWUMAIL_VERSION rollback &&
+      printf 'tag %s\n' "$image_tag" >>"$state"
   fi
   docker compose up -d >/dev/null 2>&1
   if ! wait_healthy; then

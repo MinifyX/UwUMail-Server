@@ -147,11 +147,14 @@ impl HostBackend for HostBridge {
             ) {
                 return Err(format!("this server does not ask for {verb}"));
             }
-            // One at a time. Two updates at once is never what anyone meant.
-            if let Some(job) = self.view().job
-                && job.state == "running"
-            {
-                return Err("something is already running on this machine".into());
+            // One at a time, also while one still waits to be started. Two updates at once is never what
+            // anyone meant. Only calling a restart off does not wait its turn.
+            match self.view().job.map(|job| job.state).as_deref() {
+                Some("running") => return Err("something is already running on this machine".into()),
+                Some("waiting") if verb != "reboot-cancel" => {
+                    return Err("something is already waiting to run on this machine".into());
+                }
+                _ => {}
             }
             // The helper checks these again; nothing but a word from its own list gets through.
             if let Some((key, value)) = options.iter().find(|option| {
@@ -217,6 +220,7 @@ mod tests {
         assert_eq!((job.id.as_str(), job.state.as_str()), (id.as_str(), "waiting"), "asked, not started");
         assert!((unix_now() - job.at).abs() < 5);
         assert!(std::fs::read_to_string(dir.path().join("jobs.jsonl")).unwrap().contains("vpn-stop"));
+        assert!(bridge.ask("os-update", &[]).await.is_err(), "one at a time, also before it starts");
 
         let answer = serde_json::json!({ "id": id, "state": "done", "error": "", "at": unix_now() });
         std::fs::write(dir.path().join(format!("job-{id}.json")), answer.to_string()).unwrap();

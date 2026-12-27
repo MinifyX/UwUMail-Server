@@ -259,8 +259,12 @@ picture) of a mail that is
 
 - from an `unknown` sender,
 - not `authenticated`,
-- over the spam warning threshold, or
-- an attachment of a mail from an unknown sender,
+- over the spam warning threshold,
+- an attachment of a mail from an unknown sender, or
+- a draft here that replies, forwards, quotes or has attachments: its text may
+  be a stranger's,
+
+or puts the content of such a mail into a draft (`create_draft`),
 
 or is shown an event (title, place, description) that someone else wrote and
 whose author is not `known`: an invitation from an organizer, or an event of a

@@ -122,10 +122,9 @@ pub async fn admin_view(State(web): State<Web>, _admin: Admin) -> ApiResult<Json
 pub async fn set_policy(
     State(web): State<Web>,
     Admin(session): Admin,
-    Json(mut policy): Json<AssistPolicy>,
+    Json(policy): Json<AssistPolicy>,
 ) -> ApiResult<Json<Value>> {
     assist(&web)?;
-    policy.allow_personal_private &= policy.allow_personal;
     web.store().set_assist_policy(policy.clone()).await?;
     audit(&web, &session, "assist.policy", "server", json!(policy)).await;
     Ok(Json(json!(policy)))

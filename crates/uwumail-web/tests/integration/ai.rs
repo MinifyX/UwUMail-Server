@@ -58,6 +58,8 @@ async fn setup() -> (Router, Store, tempfile::TempDir) {
         },
     );
     web.set_mcp(uwumail_mcp::Mcp::new(jmap.clone()), jmap);
+    let egress = uwumail_smtp::egress::Egress::direct();
+    web.set_assist(uwumail_assist::Assist::new(store.clone(), egress, "mail.example.org"));
     (web.router(), store, dir)
 }
 
@@ -266,6 +268,15 @@ async fn tokens_and_connections() {
     assert_eq!(changed["name"], "n8n");
     assert_eq!(changed["scopes"], json!(["mcp:calendar.read", "mcp:calendar.write"]));
     assert_eq!(changed["folders"]["hidden"], json!([own_inbox]));
+    // Showing a hidden folder is more access: like a new scope, it needs AI access to be on.
+    let path = format!("/api/account/ai/connections/{id}");
+    let show = json!({ "folders": { "hidden": [] } });
+    call(&app, "PUT", "/api/account/ai", Some(json!({ "enabled": false })), &leni).await;
+    let (status, body) = call(&app, "PATCH", &path, Some(show.clone()), &leni).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("aiAccessOff")));
+    let (status, _) = call(&app, "PATCH", &path, Some(json!({ "folders": { "hidden": [own_inbox] } })), &leni).await;
+    assert_eq!(status, StatusCode::OK, "hiding as much as before is no more access");
+    call(&app, "PUT", "/api/account/ai", Some(json!({ "enabled": true })), &leni).await;
 
     // Nobody else changes or ends it.
     let (status, _) = call(&app, "DELETE", &format!("/api/account/ai/connections/{id}"), None, &admin).await;
@@ -417,4 +428,18 @@ async fn approvals_and_activity() {
     assert_eq!(limited.as_array().unwrap().len(), 1);
     let (_, none) = call(&app, "GET", "/api/account/ai/activity", None, &admin).await;
     assert_eq!(none, json!([]));
+}
+
+/// Paperless-ngx and Papra in the local network need no own AI providers (docs/jmap-uwudocs.md).
+#[tokio::test]
+async fn the_local_network_is_allowed_without_own_providers() {
+    let (app, store, _dir) = setup().await;
+    let admin = login(&app, "nyu@example.org").await;
+    let mut policy = json!(store.assist_policy().await.unwrap());
+    policy["allowPersonal"] = json!(false);
+    policy["allowPersonalPrivate"] = json!(true);
+    let (status, _) = call(&app, "PUT", "/api/admin/assist/policy", Some(policy), &admin).await;
+    assert_eq!(status, StatusCode::OK);
+    let policy = store.assist_policy().await.unwrap();
+    assert!(!policy.allow_personal && policy.allow_personal_private);
 }

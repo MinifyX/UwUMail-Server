@@ -1,8 +1,7 @@
 //! The machine the server runs on, as far as the portal can see it.
 //!
 //! The container itself cannot see any of this: it is distroless, read-only, unprivileged and has
-//! every capability dropped but the one it needs for the low ports, which is exactly what makes a
-//! break-in worth little. A small helper beside it can (`deploy/host/`), and the two share a
+//! every capability dropped, which is exactly what makes a break-in worth little. A small helper beside it can (`deploy/host/`), and the two share a
 //! directory. Without that helper everything here is simply absent, and the portal goes on showing
 //! the commands to copy, as it always did.
 

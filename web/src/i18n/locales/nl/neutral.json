@@ -14,7 +14,8 @@
     "loadMore": "Meer laden",
     "remove": "Verwijderen",
     "showPassword": "Wachtwoord tonen",
-    "hidePassword": "Wachtwoord verbergen"
+    "hidePassword": "Wachtwoord verbergen",
+    "copyFailed": "Kopiëren is niet gelukt. Selecteer de tekst en kopieer die zelf."
   },
   "discardChanges": {
     "title": "Wijzigingen verwerpen?",
@@ -61,25 +62,19 @@
     "account": "Mijn account",
     "server": "Server",
     "overview": "Overzicht",
-    "openMenu": "Menu openen",
     "closeMenu": "Menu sluiten",
     "queue": "Wachtrij",
-    "logs": "Logs",
     "settings": "Instellingen",
     "security": "Beveiliging",
     "mail": "Doorsturen en verzenden",
     "fetch": "Opgehaalde mail",
     "addresses": "Adressen",
     "spamFilter": "Spamfilter",
-    "collapse": "{{group}} inklappen",
-    "expand": "{{group}} uitklappen",
-    "mailbox": "Mailbox",
     "directory": "Accounts & domeinen",
     "calendars": "Agenda's en contacten",
     "masked": "Gemaskeerde adressen",
     "moving": "Verhuizen",
     "more": "Meer",
-    "updates": "Updates",
     "assist": "AI-assistent",
     "groups": {
       "account": "Account",
@@ -2867,7 +2862,8 @@
       "enabled": "Aangezet",
       "disabled": "Uitgezet, mail gaat naar de prullenbak",
       "deleted": "Verwijderd, mail wordt geweigerd"
-    }
+    },
+    "createdNotCopied": "{{address}} staat klaar, maar kon niet worden gekopieerd"
   },
   "storage": {
     "title": "Opslag",
@@ -3343,7 +3339,8 @@
       "paused": "Nachtelijke back-ups staan uit.",
       "runNow": "Nu back-up maken",
       "refresh": "Vernieuwen",
-      "started": "De back-up start"
+      "started": "De back-up start",
+      "unreadable": "De bestandslijst van deze oudere back-ups is niet te lezen: {{snapshots}}. Ze kunnen niet volledig worden teruggezet en zolang ze er staan, wordt er niets ouds opgeruimd."
     },
     "target": {
       "title": "Waar back-ups heen gaan",
@@ -3397,7 +3394,8 @@
       "encryptedHint": "Aanbevolen: dan kan niemand de mail op de back-upserver lezen. Om te herstellen heb je de herstelsleutel nodig.",
       "encryptedFixed": "Er zijn al back-ups, dus dit blijft zoals het is.",
       "userSearch": "Gebruikers mogen in de back-ups zoeken",
-      "userSearchHint": "Iedereen kan zijn eigen verwijderde mail in de back-ups vinden en terugzetten, in de webmail en de app. Alleen de kopregels worden doorzocht."
+      "userSearchHint": "Iedereen kan zijn eigen verwijderde mail in de back-ups vinden en terugzetten, in de webmail en de app. Alleen de kopregels worden doorzocht.",
+      "minute": "Minuut"
     },
     "snapshots": {
       "title": "Snapshots",
@@ -4542,8 +4540,8 @@
       "policyIntro": "Een functie die hier uit staat, staat voor iedereen uit, met welke provider dan ook.",
       "allowPersonal": "Mensen mogen eigen providers toevoegen",
       "allowPersonalHint": "Met hun eigen API-sleutel of ChatGPT-aanmelding. Alleen zij gebruiken hem, en jouw daglimieten gelden er niet voor.",
-      "allowPrivate": "Eigen providers mogen in het lokale netwerk staan",
-      "allowPrivateHint": "Voor een Ollama op iemands thuisnetwerk, en voor Paperless-ngx en Papra bij het opbergen van documenten. Uit: ze moeten op internet staan en https gebruiken.",
+      "allowPrivate": "Eigen providers en documentdiensten mogen in het lokale netwerk staan",
+      "allowPrivateHint": "Voor een Ollama op iemands thuisnetwerk, en voor Paperless-ngx en Papra bij het opbergen van documenten, ook als eigen AI-providers niet zijn toegestaan. Uit: ze moeten op internet staan en https gebruiken. UwUDocs heeft deze schakelaar niet nodig.",
       "ssrfTitle": "De server reikt dan in je netwerk",
       "ssrfWarning": "Iedereen met een account kan de server dan verzoeken laten sturen naar adressen in zijn lokale netwerk. Zet dit alleen aan als je iedereen met een account op deze server vertrouwt.",
       "providersTitle": "Providers van de server",
@@ -5656,5 +5654,13 @@
       "updates": "Updates",
       "backups": "Back-ups"
     }
+  },
+  "labels": {
+    "actions": "Acties",
+    "uploadIdle": "Sleep een bestand hierheen of kies er een",
+    "uploadRelease": "Laat los om te uploaden",
+    "uploadStarted": "{name} wordt geüpload",
+    "uploadDone": "Geüpload",
+    "uploadFailed": "Uploaden mislukt"
   }
 }

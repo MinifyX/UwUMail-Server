@@ -1,5 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { PageTitle } from "@/components/ui/PageTitle";
 import { useT } from "@/i18n";
+import { useCopy } from "@/lib/copy";
 import { IconButton, ICONS, cx } from "@uwusuite/design";
 
 export function PageHeader({
@@ -24,14 +26,14 @@ export function PageHeader({
     <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div className="min-w-[min(200px,100%)] flex-1">
         {eyebrow && <p className="text-[13px] text-muted">{eyebrow}</p>}
-        <h1
+        <PageTitle
           className={cx(
             "leading-tight tracking-[-0.01em] max-[699px]:text-[28px] max-[699px]:font-extrabold",
             large ? "mt-0.5 text-[28px] font-extrabold" : "text-[22px] font-bold",
           )}
         >
           {title}
-        </h1>
+        </PageTitle>
         {intro && <div className="mt-1 max-w-[62ch] text-sm text-muted">{intro}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -42,22 +44,20 @@ export function PageHeader({
 
 export function CopyButton({ value, label }: { value: string; label?: string }) {
   const { t } = useT();
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1500);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
+  const { copied, copy } = useCopy();
   return (
-    <IconButton
-      size="sm"
-      icon={copied ? ICONS.done : ICONS.copy}
-      label={copied ? t("common.copied") : (label ?? t("common.copy"))}
-      active={copied}
-      onClick={() => {
-        void navigator.clipboard?.writeText(value).then(() => setCopied(true));
-      }}
-    />
+    <>
+      <IconButton
+        size="sm"
+        icon={copied ? ICONS.done : ICONS.copy}
+        label={copied ? t("common.copied") : (label ?? t("common.copy"))}
+        active={copied}
+        onClick={() => void copy(value)}
+      />
+      <span role="status" className="sr-only">
+        {copied && t("common.copied")}
+      </span>
+    </>
   );
 }
 

@@ -14,7 +14,8 @@
     "loadMore": "さらに読み込む",
     "remove": "削除",
     "showPassword": "パスワードを表示",
-    "hidePassword": "パスワードを隠す"
+    "hidePassword": "パスワードを隠す",
+    "copyFailed": "コピーできませんでした。テキストを選択して手動でコピーしてください。"
   },
   "discardChanges": {
     "title": "変更を破棄しますか？",
@@ -61,25 +62,19 @@
     "account": "マイアカウント",
     "server": "サーバー",
     "overview": "概要",
-    "openMenu": "メニューを開く",
     "closeMenu": "メニューを閉じる",
     "queue": "キュー",
-    "logs": "ログ",
     "settings": "設定",
     "security": "セキュリティ",
     "mail": "転送と送信",
     "fetch": "取り込みメール",
     "addresses": "アドレス",
     "spamFilter": "スパムフィルター",
-    "collapse": "{{group}}を折りたたむ",
-    "expand": "{{group}}を展開",
-    "mailbox": "メールボックス",
     "directory": "アカウントとドメイン",
     "calendars": "カレンダーと連絡先",
     "masked": "マスクアドレス",
     "moving": "引っ越し",
     "more": "その他",
-    "updates": "アップデート",
     "assist": "AI アシスタント",
     "groups": {
       "account": "アカウント",
@@ -2799,7 +2794,8 @@
       "enabled": "オンにしました",
       "disabled": "オフにしました。メールはゴミ箱へ届きます",
       "deleted": "削除しました。メールは拒否されます"
-    }
+    },
+    "createdNotCopied": "{{address}} を作成しましたが、コピーできませんでした"
   },
   "storage": {
     "title": "ストレージ",
@@ -3271,7 +3267,8 @@
       "paused": "夜間バックアップはオフになっています。",
       "runNow": "今すぐバックアップ",
       "refresh": "更新",
-      "started": "バックアップを開始しています"
+      "started": "バックアップを開始しています",
+      "unreadable": "次の古いバックアップのファイル一覧を読み取れませんでした：{{snapshots}}。完全には復元できず、これらが残っている間は古いデータが整理されません。"
     },
     "target": {
       "title": "バックアップの保存先",
@@ -3325,7 +3322,8 @@
       "encryptedHint": "推奨：バックアップサーバー上のメールを誰も読めなくなります。復元には復元キーが必要です。",
       "encryptedFixed": "すでにバックアップがあるため、この設定は変更できません。",
       "userSearch": "ユーザーがバックアップを検索できる",
-      "userSearchHint": "各ユーザーは自分の削除したメールをバックアップから探して、Webメールとアプリで元に戻せます。検索対象はヘッダーのみです。"
+      "userSearchHint": "各ユーザーは自分の削除したメールをバックアップから探して、Webメールとアプリで元に戻せます。検索対象はヘッダーのみです。",
+      "minute": "分"
     },
     "snapshots": {
       "title": "スナップショット",
@@ -4446,8 +4444,8 @@
       "policyIntro": "ここでオフにした機能は、どのプロバイダーでも全員に対してオフになります。",
       "allowPersonal": "ユーザーが自分のプロバイダーを追加できる",
       "allowPersonalHint": "自分の API キーまたは ChatGPT サインインで使います。本人だけが使い、あなたが設定した 1 日の上限は適用されません。",
-      "allowPrivate": "自分のプロバイダーをローカルネットワークに置ける",
-      "allowPrivateHint": "自宅ネットワークの Ollama や、書類の保存先の Paperless-ngx・Papra のためです。オフの場合、これらはインターネット上にあり https を使う必要があります。",
+      "allowPrivate": "自分のプロバイダーと書類サービスをローカルネットワークに置ける",
+      "allowPrivateHint": "自宅ネットワークの Ollama や、書類の保存先の Paperless-ngx・Papra のためです。自分の AI プロバイダーが許可されていなくても有効です。オフの場合、これらはインターネット上にあり https を使う必要があります。UwUDocs にはこのスイッチは不要です。",
       "ssrfTitle": "サーバーがあなたのネットワーク内にアクセスします",
       "ssrfWarning": "アカウントを持つ全員が、サーバーからそのローカルネットワーク内のアドレスへリクエストを送らせることができるようになります。このサーバーのアカウントを持つ全員を信頼できる場合にのみオンにしてください。",
       "providersTitle": "サーバーのプロバイダー",
@@ -5539,5 +5537,13 @@
       "updates": "アップデート",
       "backups": "バックアップ"
     }
+  },
+  "labels": {
+    "actions": "操作",
+    "uploadIdle": "ファイルをドロップまたは選択",
+    "uploadRelease": "離すとアップロードします",
+    "uploadStarted": "{name} をアップロード中",
+    "uploadDone": "アップロードしました",
+    "uploadFailed": "アップロードに失敗しました"
   }
 }

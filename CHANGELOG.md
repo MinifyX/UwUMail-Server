@@ -23,7 +23,44 @@ backup made before the update. Update the webmail and the apps too: older ones l
   gone from `UwUDocs/get` and `UwUDocs/set`, and nothing is filed by itself any more.
 - New: mails and attachments can go to Paperless-ngx or Papra instead of UwUDocs, one of them per
   account (docs/jmap-uwudocs.md). Connections to UwUDocs stay. For a Paperless-ngx or Papra in the local
-  network, allow own AI providers in the local network: the same switch covers both.
+  network, switch on *Own providers and document services may be in the local network* under AI; it
+  works without allowing own AI providers.
+- UwUDocs is reached like every other service outside: through the proxy of `[egress]` when one is set,
+  never at the server itself, and an error no longer names hosts or ports. In the local network it
+  works as before. The connection goes when an account becomes a service or a shared mailbox.
+- Shared mailboxes: the right to change a flag counts however a client spells the keyword.
+- Honeypot: a blocked network gets in through an OpenID Connect provider no more either.
+- LDAP: an entry that cannot be read is a refused login. When the directory has no address for a person,
+  the filter or DN template has to look at `{email}`; one with only `{user}` refuses the login now
+  (docs/login-oidc-ldap.md).
+- AI assistants: a draft that replies to, forwards or attaches a stranger's mail sets the write lock like
+  reading that mail, and showing an assistant a hidden folder asks for the password.
+- `update.sh`: a run that stops before the new version starts puts `compose.yaml` and `.env` back.
+  `--force` (*Take the new one* in the portal) counts even after `--keep-compose`, a relative `--dir`
+  works through a self-update, and a run after a rollback follows the tag from before again.
+- `.env`: `UWUMAIL_EGRESS_FALLBACK` is empty now, so the portal can change what happens while the proxy
+  is away; `update.sh` empties an untouched `block`, which stays the default. `install.sh --language`
+  takes all six languages.
+- The machine's helper and the gateway's: a failed `apt` step is reported as failed, a gateway update
+  that does not come up brings the old gateway back, two jobs in a row both run, and a long log keeps
+  its end while the job runs. `install.sh` for the machine notices that UwUMail moved.
+- Gateway `install.sh` opens every port `sshd` listens on, and `--check` no longer asks apt.
+- Parcels: an invoice that also names a parcel stays in the Inbox, a mail about several parcels leaves
+  only with the last of them, and neither ends up in the Trash. A carrier whose requests are used up
+  no longer holds back the others, and a look back that was started again is not ended by the old one.
+- Backups take the list of mails from the same snapshot as the database, so mail that goes or comes
+  meanwhile cannot leave a gap. A damaged snapshot is kept, named in the portal and no longer stops
+  later backups or restores from the others.
+- Mail is written to disk for good before it counts as taken, so a power cut cannot leave a mail
+  without its text. Files left over from a crash are cleaned up.
+- After a restart, mail that was just being sent goes out at once instead of after the old wait.
+- Event alerts survive an error while they are worked out and changes made at that moment, and those due
+  within seconds ring too.
+- AI assistants: the last announced news include newsletters.
+- Portal: lists such as networks and allowed servers take a new line while typing, the *More* sheet on
+  phones is a real dialog, every page names itself in the browser tab, the rule scope works by keyboard
+  and closes with Escape, and copying says when it did not work. Error messages are read aloud, file
+  buttons and choices show the keyboard focus, and a failed DNS check in the setup can be repeated.
 - The setting presets (`presets`, `UserSettings/applyPreset`) are gone, they only served PRM and Space.
 
 ## 0.62.0
@@ -3226,7 +3263,7 @@ until the server is restarted. If you run UwUMail, this is the release to take.
   (`crates/uwumail-imap/tests/robustness.rs`).
 
 **Updates from the portal.** With a small helper installed beside the container
-([docs/install.md](docs/install.md#buttons-instead-of-commands-optional)), *Server → Updates* now
+([docs/install.md](docs/install.md#buttons-for-the-machine-itself-optional)), *Server → Updates* now
 does it instead of showing a command:
 
 - **Update now**, or on a day and time you choose. It backs up first, and a failed backup means

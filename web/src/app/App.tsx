@@ -186,7 +186,16 @@ export function App() {
   useApplyBrand();
   const { t, i18n } = useT();
   // The package's own words (the toast's close button and the like) in the portal's language.
-  const labels = { ...(i18n.language.startsWith("de") ? LABELS_DE : LABELS_EN), close: t("common.close") };
+  const labels = {
+    ...(i18n.language.startsWith("de") ? LABELS_DE : LABELS_EN),
+    close: t("common.close"),
+    actions: t("labels.actions"),
+    uploadIdle: t("labels.uploadIdle"),
+    uploadRelease: t("labels.uploadRelease"),
+    uploadStarted: t("labels.uploadStarted"),
+    uploadDone: t("labels.uploadDone"),
+    uploadFailed: t("labels.uploadFailed"),
+  };
   return (
     <UwuLabels labels={labels}>
       <Routes />

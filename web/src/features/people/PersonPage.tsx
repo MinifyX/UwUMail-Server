@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { KeyValue } from "@/components/ui/Page";
 import { ConfirmDiscardDialog } from "@/components/ui/ConfirmDiscardDialog";
+import { PageTitle } from "@/components/ui/PageTitle";
 import { useT } from "@/i18n";
 import { AppPasswordRow } from "@/features/security/AppPasswordsCard";
 import { OAuthGrantRow, SignOutAppDialog } from "@/features/security/OAuthAppsCard";
@@ -157,6 +158,7 @@ function SendAsDomains({ person }: { person: Person }) {
         <Toggle
           key={domain.name}
           checked={chosen.includes(domain.name)}
+          disabled={save.isPending}
           onChange={(on) => toggle(domain.name, on)}
           label={t("people.detail.sendAsDomain", { domain: domain.name })}
         />
@@ -266,6 +268,7 @@ function ProtocolCard({ person }: { person: Person }) {
           <Toggle
             key={key}
             checked={person.protocols[key]}
+            disabled={update.isPending}
             onChange={(on) => update.mutate({ protocols: { ...person.protocols, [key]: on } })}
             label={t(`people.protocols.${key}`)}
             description={hint ? t(`people.protocols.${key}Hint`) : undefined}
@@ -276,6 +279,7 @@ function ProtocolCard({ person }: { person: Person }) {
         <div className="mt-4 border-t border-hairline pt-4">
           <Toggle
             checked={person.webmail}
+            disabled={update.isPending}
             onChange={(on) => update.mutate({ webmail: on })}
             label={t("people.protocols.webmail")}
             description={t("people.protocols.webmailHint")}
@@ -286,6 +290,7 @@ function ProtocolCard({ person }: { person: Person }) {
         <div className="mt-4 border-t border-hairline pt-4">
           <Toggle
             checked={person.internalOnly}
+            disabled={update.isPending}
             onChange={(on) => update.mutate({ internalOnly: on })}
             label={t("people.protocols.internalOnly")}
             description={t("people.protocols.internalOnlyHint")}
@@ -895,9 +900,9 @@ export function PersonPage({ login, session }: { login: string; session: Session
       <header className="flex flex-wrap items-center gap-4">
         <PersonAvatar person={person} size="lg" />
         <div className="min-w-0 flex-1 basis-48">
-          <h1 className="truncate text-[22px] font-bold tracking-[-0.01em] max-[699px]:text-[28px] max-[699px]:font-extrabold">
+          <PageTitle className="truncate text-[22px] font-bold tracking-[-0.01em] max-[699px]:text-[28px] max-[699px]:font-extrabold">
             {person.name || person.login.split("@")[0]}
-          </h1>
+          </PageTitle>
           <p className="truncate text-sm text-muted">{person.login}</p>
         </div>
         <div className="flex flex-wrap gap-1.5">

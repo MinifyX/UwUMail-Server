@@ -64,6 +64,8 @@ jobs:
           shellcheck --severity=warning $scripts
       - name: The root helpers never follow a symlink
         run: bash deploy/tests/helpers.sh
+      - name: A stopped update leaves everything as it was
+        run: bash deploy/tests/update.sh
       - name: install.sh adds /host to a compose override somebody wrote
         run: bash deploy/tests/host-override.sh
       - name: The gateway deploy script only takes builds of main

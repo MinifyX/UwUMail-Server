@@ -32,7 +32,7 @@ pub fn mail_filename(subject: &str) -> String {
 
 /// Sends one file over the connection and notes how it went (`part` is `mail` or the
 /// attachment's part, `blob` the mail's message blob). The head gets the source as JMAP ids:
-/// `uwumail:<emailId>` or `uwumail:<emailId>/<blobId>`. `http` is for the services other than UwUDocs.
+/// `uwumail:<emailId>` or `uwumail:<emailId>/<blobId>`.
 #[allow(clippy::too_many_arguments)]
 pub async fn file(
     store: &Store,
@@ -51,7 +51,7 @@ pub async fn file(
         part => format!("uwumail:e{email_id}/p{blob}_{part}"),
     });
     let result = if link.kind == FilingKind::UwuDocs {
-        into_uwudocs(link, head, bytes).await.map_err(|err| FileError::Failed(err.to_string()))
+        into_uwudocs(http, link, head, bytes).await.map_err(|err| FileError::Failed(err.to_string()))
     } else {
         archive::send(http, link, &head, bytes).await
     };
@@ -65,13 +65,18 @@ pub async fn file(
     result
 }
 
-async fn into_uwudocs(link: &UwuDocsLink, head: IntakeHead, bytes: &[u8]) -> Result<(), SendError> {
+async fn into_uwudocs(
+    http: &AssistClient,
+    link: &UwuDocsLink,
+    head: IntakeHead,
+    bytes: &[u8],
+) -> Result<(), SendError> {
     let keys = (uwudocs_link::key_from_hex(&link.server_key), uwudocs_link::key_from_hex(&link.intake_key));
     match keys {
         (Some(server_key), Some(intake_key)) => {
             let link =
                 uwudocs_link::Link { url: link.url.clone(), server_key, intake_key, token: link.token.clone().into() };
-            uwudocs_link::send(&link, head, bytes).await
+            uwudocs_link::send(&link, head, bytes, |request| http.send(request)).await
         }
         _ => Err(SendError::Protocol("gespeicherte Schlüssel ungültig")),
     }

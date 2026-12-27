@@ -15,6 +15,7 @@ import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton } from "@/components/ui/Page";
+import { ListTextarea } from "@/components/ui/ListTextarea";
 import { updateCommand } from "@/features/admin/host";
 import { Cancelled, usePasswordConfirmation } from "@/features/security/ConfirmPassword";
 import {
@@ -68,7 +69,7 @@ function State({ tone, children }: { tone: Tone; children: ReactNode }) {
 }
 
 const textareaClass =
-  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-accent focus:shadow-focus focus:outline-none";
+  "w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[12px] text-ink placeholder:text-muted focus:border-accent focus:shadow-focus focus:outline-none";
 
 /** Where the portal can say where a provider hides the key; the rest get the general hint. */
 const KEY_HINTS = new Set(["nordvpn", "mullvad", "protonvpn", "surfshark", "ivpn", "airvpn", "windscribe"]);
@@ -169,19 +170,19 @@ function StatusCard({ vpn }: { vpn: VpnView }) {
           </Button>
         </div>
         {test.isError && (
-          <p className="rounded-control bg-danger-tint px-3 py-2 text-[13px] text-danger-ink">
+          <p role="alert" className="rounded-control bg-danger-tint px-3 py-2 text-[13px] text-danger-ink">
             {errorText(test.error)}
           </p>
         )}
         {test.data?.address && (
-          <p className="rounded-control bg-success-tint px-3 py-2 text-[13px] text-success-ink">
+          <p role="status" className="rounded-control bg-success-tint px-3 py-2 text-[13px] text-success-ink">
             {t(test.data.proxied ? "settings.egress.testProxied" : "settings.egress.testDirect", {
               address: test.data.address,
             })}
           </p>
         )}
         {test.data?.error && (
-          <p className="rounded-control bg-danger-tint px-3 py-2 text-[13px] text-danger-ink">
+          <p role="alert" className="rounded-control bg-danger-tint px-3 py-2 text-[13px] text-danger-ink">
             {t("settings.egress.testFailed", { error: test.data.error })}
           </p>
         )}
@@ -246,7 +247,16 @@ function draftOf(config: VpnConfig): Draft {
 }
 
 /** The VPN itself: provider, keys and location, saved here and started by the machine's helper. */
-function VpnCard({ view }: { view: VpnView }) {
+function VpnCard({
+  view,
+  showLog,
+  setShowLog,
+}: {
+  view: VpnView;
+  /** Held by the page: saving starts this card anew, and the log stays open through it. */
+  showLog: boolean;
+  setShowLog: (show: boolean) => void;
+}) {
   const { t, i18n } = useT();
   const errorText = useErrorText();
   const { confirmed, dialog } = usePasswordConfirmation();
@@ -254,7 +264,6 @@ function VpnCard({ view }: { view: VpnView }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(view.config));
   const [advanced, setAdvanced] = useState(Boolean(view.config.regions || view.config.hostnames));
   const [files, setFiles] = useState<VpnFiles | null>(null);
-  const [showLog, setShowLog] = useState(false);
   const [removing, setRemoving] = useState(false);
   const confFile = useRef<HTMLInputElement>(null);
   const ovpnFile = useRef<HTMLInputElement>(null);
@@ -461,7 +470,11 @@ function VpnCard({ view }: { view: VpnView }) {
                 type="file"
                 accept=".conf,text/plain"
                 className="hidden"
-                onChange={(event) => void readConf(event.target.files?.[0])}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  void readConf(file);
+                }}
               />
               <Button size="sm" icon={ICONS.import} onClick={() => confFile.current?.click()}>
                 {t("vpn.form.readConf")}
@@ -569,7 +582,11 @@ function VpnCard({ view }: { view: VpnView }) {
                   type="file"
                   accept=".ovpn,.conf,text/plain"
                   className="hidden"
-                  onChange={(event) => void readOvpn(event.target.files?.[0])}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    void readOvpn(file);
+                  }}
                 />
                 <div>
                   <Button size="sm" icon={ICONS.import} onClick={() => ovpnFile.current?.click()}>
@@ -654,6 +671,7 @@ function VpnCard({ view }: { view: VpnView }) {
         <button
           type="button"
           className="self-start text-[13px] font-semibold text-accent-ink hover:underline"
+          aria-expanded={advanced}
           onClick={() => setAdvanced((current) => !current)}
         >
           {advanced ? t("vpn.form.lessOptions") : t("vpn.form.moreOptions")}
@@ -669,7 +687,8 @@ function VpnCard({ view }: { view: VpnView }) {
           {job && (
             <button
               type="button"
-              onClick={() => setShowLog((current) => !current)}
+              aria-expanded={showLog}
+              onClick={() => setShowLog(!showLog)}
               className="mr-auto inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink"
             >
               <SuiteIcon icon={ICONS.summary} className="size-4" aria-hidden />
@@ -848,23 +867,11 @@ function RoutesFields({ form, vpn }: { form: Form; vpn: VpnView }) {
         hint={form.locked("egress.trackers_extra") ? <LockedHint /> : t("vpn.routes.trackersExtraHint")}
       >
         {(id) => (
-          <textarea
+          <ListTextarea
             id={id}
-            rows={2}
             disabled={form.locked("egress.trackers_extra")}
-            autoComplete="off"
-            spellCheck={false}
-            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
-            value={((form.value("egress.trackers_extra") as string[] | null) ?? []).join("\n")}
-            onChange={(event) =>
-              form.set(
-                "egress.trackers_extra",
-                event.target.value
-                  .split(/\s+/)
-                  .map((line) => line.trim())
-                  .filter(Boolean),
-              )
-            }
+            value={form.value("egress.trackers_extra") as string[] | null}
+            onChange={(list) => form.set("egress.trackers_extra", list)}
           />
         )}
       </Field>
@@ -914,6 +921,7 @@ export function VpnPage() {
     queryKey: ["admin", "settings"],
     queryFn: () => api<SettingsView>("/api/admin/settings"),
   });
+  const [showLog, setShowLog] = useState(false);
   const job = vpn.data?.job;
   const running = job?.state === "running" || job?.state === "waiting";
 
@@ -934,7 +942,7 @@ export function VpnPage() {
   return (
     <div className="flex flex-col gap-5">
       <StatusCard vpn={vpn.data} />
-      <VpnCard key={JSON.stringify(vpn.data.config)} view={vpn.data} />
+      <VpnCard key={JSON.stringify(vpn.data.config)} view={vpn.data} showLog={showLog} setShowLog={setShowLog} />
       <Section
         title={t("vpn.routes.title")}
         intro={t("vpn.routes.intro")}

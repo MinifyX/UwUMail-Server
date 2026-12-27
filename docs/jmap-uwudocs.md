@@ -28,7 +28,9 @@ Each file goes to UwUDocs' intake, as UwUDocs' own scanner agent does it:
 
 So the token can only add files, never read anything, and a proxy or plain `http://` sees only
 ciphertext and cannot answer in UwUDocs' place. `http://` is therefore allowed (an internal
-address); `https://` checks certificates as usual. Limits: 100 MiB per file, 10 s to connect,
+address); `https://` checks certificates as usual. Addresses in the local network work without the
+admin's switch, but never the server itself or link-local addresses. Requests take the way out set for
+the assistant (`[egress] assist`), and errors do not say why an address could not be reached. Limits: 100 MiB per file, 10 s to connect,
 120 s per request.
 
 The crate `uwudocs-link` holds a copy of UwUDocs' crypto and wire format
@@ -47,7 +49,8 @@ Both take an address and a token, sealed like UwUDocs' and used against their of
 
 - **Addresses** follow the policy for people's own AI providers ([llm.md](llm.md#addresses-and-ssrf)):
   `https://` on the internet, and private networks or `http://` there only when the admin allows own
-  providers in the local network. Redirects are not followed, answers are read up to 1 MiB, and what
+  providers and document services in the local network (own AI providers need not be allowed for it).
+  UwUDocs itself may always be in the local network. Redirects are not followed, answers are read up to 1 MiB, and what
   a service answered never appears in an error.
 - **Whole mails** go to Paperless-ngx only when its mail parsing (Tika and Gotenberg) is on. Without it
   the refusal says so; attachments work either way. A mail that does not start with `Received:` gets an

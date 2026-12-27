@@ -83,6 +83,9 @@ has room for, with links to the guides.
   account → Fetched mail*; Outlook.com, Microsoft 365, Gmail and Google
   Workspace sign in with Microsoft or Google instead of a password, and answers
   go out from the fetched address ([fetch.md](fetch.md)).
+- **Filing documents.** Mails and attachments go to UwUDocs, Paperless-ngx or
+  Papra with a click. Paperless-ngx and Papra in the local network need the
+  admin's switch for it ([jmap-uwudocs.md](jmap-uwudocs.md)).
 - **Coming from mailcow?** [migrating-from-mailcow.md](migrating-from-mailcow.md).
 
 ## Spam, viruses and privacy

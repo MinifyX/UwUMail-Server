@@ -14,7 +14,8 @@
     "loadMore": "Charger plus",
     "remove": "Supprimer",
     "showPassword": "Afficher le mot de passe",
-    "hidePassword": "Masquer le mot de passe"
+    "hidePassword": "Masquer le mot de passe",
+    "copyFailed": "Impossible de copier. Sélectionnez le texte et copiez-le vous-même."
   },
   "discardChanges": {
     "title": "Abandonner vos modifications ?",
@@ -61,25 +62,19 @@
     "account": "Mon compte",
     "server": "Serveur",
     "overview": "Vue d'ensemble",
-    "openMenu": "Ouvrir le menu",
     "closeMenu": "Fermer le menu",
     "queue": "File d'attente",
-    "logs": "Journaux",
     "settings": "Paramètres",
     "security": "Sécurité",
     "mail": "Transfert et envoi",
     "fetch": "Courrier relevé",
     "addresses": "Adresses",
     "spamFilter": "Filtre antispam",
-    "collapse": "Replier {{group}}",
-    "expand": "Déplier {{group}}",
-    "mailbox": "Boîte mail",
     "directory": "Comptes et domaines",
     "calendars": "Agendas et contacts",
     "masked": "Adresses masquées",
     "moving": "Déménagement",
     "more": "Plus",
-    "updates": "Mises à jour",
     "assist": "Assistant IA",
     "groups": {
       "account": "Compte",
@@ -2919,7 +2914,8 @@
       "enabled": "Activée",
       "disabled": "Coupée, le courrier va à la corbeille",
       "deleted": "Supprimée, le courrier est refusé"
-    }
+    },
+    "createdNotCopied": "{{address}} est prête, mais n’a pas pu être copiée"
   },
   "storage": {
     "title": "Stockage",
@@ -3399,7 +3395,8 @@
       "paused": "Les sauvegardes nocturnes sont désactivées.",
       "runNow": "Sauvegarder maintenant",
       "refresh": "Actualiser",
-      "started": "La sauvegarde démarre"
+      "started": "La sauvegarde démarre",
+      "unreadable": "La liste des fichiers de ces anciennes sauvegardes est illisible : {{snapshots}}. Elles ne peuvent pas être restaurées entièrement et, tant qu’elles sont là, rien d’ancien n’est supprimé."
     },
     "target": {
       "title": "Destination des sauvegardes",
@@ -3453,7 +3450,8 @@
       "encryptedHint": "Recommandé : ainsi, personne ne peut lire le courrier sur le serveur de sauvegarde. Pour restaurer, vous avez besoin de la clé de récupération.",
       "encryptedFixed": "Il existe déjà des sauvegardes, cela reste donc tel quel.",
       "userSearch": "Les utilisateurs peuvent chercher dans les sauvegardes",
-      "userSearchHint": "Chacun peut retrouver ses propres messages supprimés dans les sauvegardes et les récupérer, dans le webmail et l'application. Seuls les en-têtes sont recherchés."
+      "userSearchHint": "Chacun peut retrouver ses propres messages supprimés dans les sauvegardes et les récupérer, dans le webmail et l'application. Seuls les en-têtes sont recherchés.",
+      "minute": "Minute"
     },
     "snapshots": {
       "title": "Instantanés",
@@ -4622,8 +4620,8 @@
       "policyIntro": "Une fonction désactivée ici l'est pour tout le monde, quel que soit le fournisseur.",
       "allowPersonal": "Les personnes peuvent ajouter leurs propres fournisseurs",
       "allowPersonalHint": "Avec leur propre clé API ou connexion ChatGPT. Elles seules l'utilisent, et vos limites quotidiennes ne s'y appliquent pas.",
-      "allowPrivate": "Les fournisseurs personnels peuvent être sur le réseau local",
-      "allowPrivateHint": "Pour un Ollama sur un réseau domestique, et pour Paperless-ngx et Papra au classement des documents. Désactivé : ils doivent être sur Internet et utiliser https.",
+      "allowPrivate": "Les fournisseurs personnels et services de documents peuvent être sur le réseau local",
+      "allowPrivateHint": "Pour un Ollama sur un réseau domestique, et pour Paperless-ngx et Papra au classement des documents, même si les fournisseurs d'IA personnels ne sont pas autorisés. Désactivé : ils doivent être sur Internet et utiliser https. UwUDocs n'a pas besoin de ce réglage.",
       "ssrfTitle": "Le serveur accédera à votre réseau",
       "ssrfWarning": "Toute personne ayant un compte peut alors faire envoyer par le serveur des requêtes vers des adresses de son réseau local. N'activez cela que si vous faites confiance à tous les comptes de ce serveur.",
       "providersTitle": "Fournisseurs du serveur",
@@ -5751,5 +5749,13 @@
       "updates": "Mises à jour",
       "backups": "Sauvegardes"
     }
+  },
+  "labels": {
+    "actions": "Actions",
+    "uploadIdle": "Déposez un fichier ou choisissez-en un",
+    "uploadRelease": "Relâchez pour envoyer",
+    "uploadStarted": "Envoi de {name}",
+    "uploadDone": "Envoyé",
+    "uploadFailed": "Échec de l’envoi"
   }
 }

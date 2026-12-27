@@ -279,16 +279,9 @@ impl Backups {
             (false, None) => None,
         };
         let repo = Repository::open_existing(storage, key).await?;
-        let found = async {
-            let mut found = Vec::new();
-            for name in repo.snapshots().await?.into_iter().rev() {
-                found.push((name.clone(), repo.manifest(&name).await?));
-            }
-            Ok::<_, Error>(found)
-        }
-        .await;
+        let found = repo.manifests().await;
         repo.storage.close().await;
-        look.snapshots = found?;
+        look.snapshots = found?.0.into_iter().rev().collect();
         Ok(look)
     }
 
@@ -610,21 +603,13 @@ impl Backups {
         result
     }
 
-    /// The snapshots in the repository, newest first.
+    /// The snapshots in the repository, newest first, without those that cannot be read.
     pub async fn snapshots(&self) -> Result<Vec<(String, Manifest)>, Error> {
         let mut settings = self.settings().await?;
         let repo = self.open(&mut settings).await?;
-        let mut found = Vec::new();
-        let result = async {
-            for name in repo.snapshots().await?.into_iter().rev() {
-                let manifest = repo.manifest(&name).await?;
-                found.push((name, manifest));
-            }
-            Ok(found)
-        }
-        .await;
+        let found = repo.manifests().await;
         repo.storage.close().await;
-        result
+        Ok(found?.0.into_iter().rev().collect())
     }
 
     /// Where taking a mailbox out of a snapshot stands.

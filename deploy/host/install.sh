@@ -8,8 +8,8 @@
 #   sudo bash install.sh --remove        # take it all back out
 #
 # Why this exists: the server's container is distroless, read-only, unprivileged and has every
-# capability dropped but the one it needs for the low mail ports. It cannot ask apt what is waiting
-# and it cannot recreate itself, and that is on purpose -- it is what makes a break-in worth little.
+# capability dropped. It cannot ask apt what is waiting and it cannot recreate itself, and that is on
+# purpose -- it is what makes a break-in worth little.
 # This installs a small helper beside it that can, and a directory the two share.
 #
 # What the container may ask for is a verb from a fixed list -- install the system's updates,
@@ -32,7 +32,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 compose_dir=""
 check=false
 remove=false
-service=uwumail
+service=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -41,7 +41,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --service)
-      service="${2:-uwumail}"
+      service="${2:-}"
       # It ends up in a YAML file root writes, so only what a compose service name can be.
       if ! [[ "$service" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
         echo "not a service name: $service" >&2
@@ -58,7 +58,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h | --help)
-      sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+      awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"
       exit 0
       ;;
     *)
@@ -72,6 +72,16 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "please run this as root (sudo bash install.sh ...)" >&2
   exit 1
 fi
+
+# What an earlier run wrote down counts until somebody says otherwise.
+saved() { (
+  # shellcheck source=/dev/null
+  [ -f "$config" ] && . "$config"
+  printf '%s' "${!1:-}"
+); }
+saved_dir=$(saved COMPOSE_DIR)
+service="${service:-$(saved SERVICE)}"
+service="${service:-uwumail}"
 
 notes=()
 warnings=()
@@ -115,7 +125,7 @@ remember() {
 # ── where the server lives ────────────────────────────────────────────────────────────────────
 find_compose() {
   local candidate
-  for candidate in "$compose_dir" "$here" /opt/uwumail; do
+  for candidate in "$compose_dir" "$here" "$saved_dir" /opt/uwumail; do
     [ -z "$candidate" ] && continue
     if [ -f "$candidate/compose.yaml" ] || [ -f "$candidate/docker-compose.yaml" ]; then
       printf '%s' "$(cd "$candidate" && pwd)"
@@ -233,14 +243,16 @@ else
 fi
 
 install -d -m 0755 "$config_dir"
-if [ ! -f "$config" ]; then
-  {
-    printf '# Where UwUMail runs, for the helper.\n'
-    printf 'COMPOSE_DIR=%s\n' "$compose_dir"
-    printf 'SERVICE=%s\n' "$service"
-  } >"$config"
-  chmod 0644 "$config"
-fi
+# Written every time, so a UwUMail that moved is found; other lines somebody added stay.
+# The helper sources this file, so the values are quoted for it.
+{
+  printf '# Where UwUMail runs, for the helper.\n'
+  printf 'COMPOSE_DIR=%q\n' "$compose_dir"
+  printf 'SERVICE=%q\n' "$service"
+  grep -vE '^(# Where UwUMail runs, for the helper\.$|COMPOSE_DIR=|SERVICE=)' "$config" 2>/dev/null
+} >"$config.tmp"
+chmod 0644 "$config.tmp"
+mv -f "$config.tmp" "$config"
 
 step "installing the units"
 for unit in "$here"/units/*; do

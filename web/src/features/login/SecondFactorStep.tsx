@@ -1,6 +1,7 @@
 import { Button, Field, TextInput, ICONS, Icon } from "@uwusuite/design";
 import { useState, type FormEvent } from "react";
 import { NyuScene } from "@/components/nyu/scenes";
+import { PageTitle } from "@/components/ui/PageTitle";
 import { useT } from "@/i18n";
 import { ApiError, type SecondFactorChallenge } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -39,7 +40,7 @@ export function SecondFactorStep({
   return (
     <div className="flex flex-col">
       <NyuScene name="pick" className="mx-auto block h-36 w-auto" />
-      <h1 className="mt-1 text-center text-[20px] font-bold">{t("secondFactor.title")}</h1>
+      <PageTitle className="mt-1 text-center text-[20px] font-bold">{t("secondFactor.title")}</PageTitle>
       <p className="mt-1 text-center text-[13px] text-muted">
         {recovery
           ? t("secondFactor.recoveryIntro")

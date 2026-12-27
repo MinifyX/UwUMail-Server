@@ -1,6 +1,6 @@
 import { Button, ICONS } from "@uwusuite/design";
-import { useEffect, useState } from "react";
 import { useT } from "@/i18n";
+import { useCopy } from "@/lib/copy";
 import type { SecurityEventInfo } from "@/lib/api";
 
 /** Draws a QR code from the server's modules ("1" = dark), with the quiet zone scanners need. */
@@ -29,20 +29,16 @@ export function QrCode({ size, modules, label }: { size: number; modules: string
 /** Copies text and says so for a moment. */
 export function CopyTextButton({ value, label }: { value: string; label: string }) {
   const { t } = useT();
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1800);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
+  const { copied, copy } = useCopy();
   return (
-    <Button
-      size="sm"
-      icon={copied ? ICONS.done : ICONS.copy}
-      onClick={() => void navigator.clipboard?.writeText(value).then(() => setCopied(true))}
-    >
-      {copied ? t("common.copied") : label}
-    </Button>
+    <>
+      <Button size="sm" icon={copied ? ICONS.done : ICONS.copy} onClick={() => void copy(value)}>
+        {copied ? t("common.copied") : label}
+      </Button>
+      <span role="status" className="sr-only">
+        {copied && t("common.copied")}
+      </span>
+    </>
   );
 }
 

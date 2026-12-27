@@ -17,13 +17,15 @@ pub struct Trust {
     /// `clean`, `warning` or `spam`.
     pub spam_level: &'static str,
     pub warning: Option<String>,
+    /// A draft here that may carry someone else's text: a reply, a forward or attachments.
+    pub quotes: bool,
 }
 
 impl Trust {
     /// Whether reading this mail's content locks the session for writing: anyone but the person
     /// and those they wrote to (an address book entry is no trust: the assistant can make one).
     pub fn locks(&self) -> bool {
-        !matches!(self.sender, "known" | "self") || !self.authenticated || self.spam_level != "clean"
+        self.quotes || !matches!(self.sender, "known" | "self") || !self.authenticated || self.spam_level != "clean"
     }
 
     pub fn to_json(&self) -> Value {
@@ -69,6 +71,13 @@ pub fn headers(raw: &[u8]) -> Vec<(String, String)> {
     out
 }
 
+/// Whether a message's text quotes or forwards another.
+fn quotes_text(raw: &[u8]) -> bool {
+    mail_parser::MessageParser::default().parse(raw).and_then(|m| m.body_text(0).map(|t| t.into_owned())).is_some_and(
+        |text| text.lines().any(|line| line.starts_with('>')) || text.contains(crate::tools::mail::FORWARDED),
+    )
+}
+
 /// Works out the trust facts of `record`, a mail of `mail_account` that the person (`person`)
 /// sees. `in_junk`: it lies in a Junk folder. `mismatched`: links whose text shows another host.
 pub async fn assess(
@@ -101,6 +110,9 @@ pub async fn assess(
     } else {
         "unknown"
     };
+    let quotes = sender == "self"
+        && record.keywords.iter().any(|k| k == "$draft")
+        && (record.has_attachment || !record.in_reply_to.is_empty() || quotes_text(raw));
     let required = required.unwrap_or(5.0);
     let spam_level = match score {
         _ if in_junk => "spam",
@@ -129,5 +141,6 @@ pub async fn assess(
         spam_score: score.map(|s| (s * 10.0).round() / 10.0),
         spam_level,
         warning: (!warnings.is_empty()).then(|| warnings.join(" ")),
+        quotes,
     }
 }

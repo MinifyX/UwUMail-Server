@@ -128,10 +128,10 @@ pub use bayes::{
     BayesJob, BayesTotals,
 };
 pub use bimi::{BimiUpdate, DomainBimi};
-pub use blobs::{BlobCleanupPause, BlobHash};
+pub use blobs::{BlobCleanupPause, BlobHash, snapshot_blobs};
 pub use blocks::{BLOCK_EXEMPT_LIMIT, exempt_host};
 pub use calendar::{CalendarEventRecord, CalendarEventWrite};
-pub use calendar_alerts::{CalendarAlertFired, DueAlert, PlannedAlert};
+pub use calendar_alerts::{AlertMark, CalendarAlertFired, DueAlert, PlannedAlert};
 pub use calendar_notifications::{
     Author, CalendarNotification, EventAuthor, KEPT_SECS as CALENDAR_NOTIFICATIONS_KEPT_SECS,
     MAX_NOTIFICATIONS as MAX_CALENDAR_NOTIFICATIONS,

@@ -14,7 +14,8 @@
     "loadMore": "加载更多",
     "remove": "移除",
     "showPassword": "显示密码",
-    "hidePassword": "隐藏密码"
+    "hidePassword": "隐藏密码",
+    "copyFailed": "无法复制。请选中文字后手动复制。"
   },
   "discardChanges": {
     "title": "放弃更改？",
@@ -61,25 +62,19 @@
     "account": "我的账户",
     "server": "服务器",
     "overview": "概览",
-    "openMenu": "打开菜单",
     "closeMenu": "关闭菜单",
     "queue": "队列",
-    "logs": "日志",
     "settings": "设置",
     "security": "安全",
     "mail": "转发与发送",
     "fetch": "收取的邮件",
     "addresses": "地址",
     "spamFilter": "垃圾邮件过滤器",
-    "collapse": "折叠{{group}}",
-    "expand": "展开{{group}}",
-    "mailbox": "邮箱",
     "directory": "账户与域名",
     "calendars": "日历和通讯录",
     "masked": "隐藏地址",
     "moving": "搬家",
     "more": "更多",
-    "updates": "更新",
     "assist": "AI 助手",
     "groups": {
       "account": "账户",
@@ -2799,7 +2794,8 @@
       "enabled": "已开启",
       "disabled": "已关闭，邮件进入废纸篓",
       "deleted": "已删除，邮件被拒收"
-    }
+    },
+    "createdNotCopied": "{{address}} 已就绪，但未能复制"
   },
   "storage": {
     "title": "存储空间",
@@ -3271,7 +3267,8 @@
       "paused": "每晚备份已关闭。",
       "runNow": "立即备份",
       "refresh": "刷新",
-      "started": "备份即将开始"
+      "started": "备份即将开始",
+      "unreadable": "无法读取这些旧备份的文件列表：{{snapshots}}。它们无法完整恢复，只要它们还在，就不会清理任何旧数据。"
     },
     "target": {
       "title": "备份位置",
@@ -3325,7 +3322,8 @@
       "encryptedHint": "推荐：这样任何人都无法在备份服务器上读取邮件。恢复时需要恢复密钥。",
       "encryptedFixed": "已有备份，因此此项保持不变。",
       "userSearch": "用户可以搜索备份",
-      "userSearchHint": "每个人都可以在网页邮箱和应用中从备份里找回自己已删除的邮件。只搜索邮件头。"
+      "userSearchHint": "每个人都可以在网页邮箱和应用中从备份里找回自己已删除的邮件。只搜索邮件头。",
+      "minute": "分钟"
     },
     "snapshots": {
       "title": "快照",
@@ -4446,8 +4444,8 @@
       "policyIntro": "在这里关闭的功能对所有人关闭，无论使用哪个服务商。",
       "allowPersonal": "用户可以添加自己的服务商",
       "allowPersonalHint": "使用他们自己的 API 密钥或 ChatGPT 登录。只有他们自己使用，你设置的每日上限不适用。",
-      "allowPrivate": "个人服务商可以位于本地网络",
-      "allowPrivateHint": "适用于家庭网络中的 Ollama，以及存放文档的 Paperless-ngx 和 Papra。关闭时，它们必须在互联网上并使用 https。",
+      "allowPrivate": "个人服务商和文档服务可以位于本地网络",
+      "allowPrivateHint": "适用于家庭网络中的 Ollama，以及存放文档的 Paperless-ngx 和 Papra，即使不允许个人 AI 服务商也有效。关闭时，它们必须在互联网上并使用 https。UwUDocs 不需要此开关。",
       "ssrfTitle": "服务器将访问你的内部网络",
       "ssrfWarning": "之后每个有账户的人都可以让服务器向其本地网络中的地址发送请求。只有在你信任此服务器上所有账户的情况下才开启。",
       "providersTitle": "服务器的服务商",
@@ -5539,5 +5537,13 @@
       "updates": "更新",
       "backups": "备份"
     }
+  },
+  "labels": {
+    "actions": "操作",
+    "uploadIdle": "拖入文件或选择文件",
+    "uploadRelease": "松开即可上传",
+    "uploadStarted": "正在上传 {name}",
+    "uploadDone": "已上传",
+    "uploadFailed": "上传失败"
   }
 }

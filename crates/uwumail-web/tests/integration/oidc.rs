@@ -22,7 +22,7 @@ use url::Url;
 use uwumail_dav::client::{Answer, BoxFuture, RemoteError, Transport};
 use uwumail_jmap::ClientInfo;
 use uwumail_smtp::{Smtp, SmtpSettings};
-use uwumail_store::{NewAccount, Role, Store};
+use uwumail_store::{AppScope, NewAccount, Role, Store};
 use uwumail_web::{AuthConfig, OidcConfig, Web, WebSettings};
 
 const ISSUER: &str = "https://idp.example.net/application/o/uwumail/";
@@ -206,13 +206,16 @@ struct Reply {
     body: String,
 }
 
+/// Where the browser of these tests is.
+const CLIENT_IP: &str = "198.51.100.7";
+
 async fn get_page(app: &Router, path: &str, cookie: Option<&str>) -> Reply {
     let mut request = Request::builder().uri(path);
     if let Some(cookie) = cookie {
         request = request.header(header::COOKIE, cookie);
     }
     let mut request = request.body(Body::empty()).unwrap();
-    request.extensions_mut().insert(ClientInfo { https: true, ..ClientInfo::default() });
+    request.extensions_mut().insert(ClientInfo { ip: CLIENT_IP.parse().unwrap(), https: true });
     let response = app.clone().oneshot(request).await.unwrap();
     let (status, headers) = (response.status(), response.headers().clone());
     let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
@@ -350,6 +353,17 @@ async fn logging_in_at_the_provider() {
     assert_eq!(setup.store.account("leni@example.org").await.unwrap().map(|a| a.shared_mailbox), Some(true));
 }
 
+#[tokio::test]
+async fn the_provider_opens_nothing_from_a_network_the_honeypot_shut() {
+    let setup = setup().await;
+    setup.store.add_honeypot_decoy("admin@example.org", "en").await.unwrap();
+    setup.store.authenticate_mail("admin@example.org", "x", AppScope::Mail, "imap", CLIENT_IP).await.unwrap();
+    assert!(setup.store.is_honeypot_blocked(CLIENT_IP));
+    let reply = finish(&setup, identity("sub-leni", "leni@example.org")).await;
+    assert_eq!(onward(&reply.body), "/login?oidcError=failed");
+    assert!(cookies(&reply.headers).iter().all(|c| !c.starts_with("__Host-uwumail=")), "no session");
+}
+
 fn totp(secret: &str) -> String {
     let secret = BASE32_NOPAD.decode(secret.as_bytes()).unwrap();
     let step = (now() / 30) as u64;
@@ -382,7 +396,7 @@ async fn an_existing_account_links_once_and_keeps_its_second_factor() {
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(body))
         .unwrap();
-    request.extensions_mut().insert(ClientInfo { https: true, ..ClientInfo::default() });
+    request.extensions_mut().insert(ClientInfo { ip: CLIENT_IP.parse().unwrap(), https: true });
     let response = setup.app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert!(response.headers().get(header::SET_COOKIE).is_some());

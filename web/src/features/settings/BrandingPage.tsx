@@ -74,27 +74,32 @@ function ColorField({ form }: { form: Form }) {
   return (
     <Field label={t("branding.color.label")} hint={locked ? <LockedHint /> : t("branding.color.hint")}>
       {(id) => (
-        <div className={cx("flex flex-col gap-3", locked && "pointer-events-none opacity-60")}>
+        <div className={cx("flex flex-col gap-3", locked && "opacity-60")}>
           <div role="radiogroup" aria-label={t("branding.color.presets")} className="flex flex-wrap gap-2">
             {PRESETS.map((preset) => {
               const selected = shown === preset.color;
               return (
-                <button
+                <label
                   key={preset.key}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={t(`branding.color.preset.${preset.key}`)}
                   title={t(`branding.color.preset.${preset.key}`)}
-                  onClick={() => choose(preset.color)}
                   className={cx(
-                    "flex size-9 items-center justify-center rounded-full ring-offset-2 ring-offset-surface transition-shadow",
-                    selected ? "ring-2 ring-ink" : "hover:ring-2 hover:ring-line",
+                    "relative flex size-9 items-center justify-center rounded-full ring-offset-2 ring-offset-surface transition-shadow",
+                    "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4 has-[:focus-visible]:outline-accent",
+                    selected ? "ring-2 ring-ink" : !locked && "hover:ring-2 hover:ring-line",
                   )}
                   style={{ backgroundColor: preset.color }}
                 >
+                  <input
+                    type="radio"
+                    name={`${id}-preset`}
+                    className="sr-only"
+                    aria-label={t(`branding.color.preset.${preset.key}`)}
+                    disabled={locked}
+                    checked={selected}
+                    onChange={() => choose(preset.color)}
+                  />
                   {selected && <Icon icon={ICONS.done} className="size-4 text-white" strokeWidth={3} aria-hidden />}
-                </button>
+                </label>
               );
             })}
           </div>
@@ -102,14 +107,16 @@ function ColorField({ form }: { form: Form }) {
             <input
               type="color"
               aria-label={t("branding.color.picker")}
+              disabled={locked}
               value={shown}
               onChange={(event) => choose(event.target.value)}
-              className="h-11 w-14 shrink-0 cursor-pointer rounded-control border border-line bg-surface p-1"
+              className="h-11 w-14 shrink-0 cursor-pointer rounded-control border border-line bg-surface p-1 disabled:cursor-default"
             />
             <TextInput
               id={id}
               className="max-w-40 font-mono"
               spellCheck={false}
+              disabled={locked}
               value={text}
               onChange={(event) => {
                 const value = event.target.value.trim();

@@ -18,9 +18,12 @@ fn already_there(kind: FilingKind) -> MethodError {
     MethodError::new("alreadyFiled", format!("Das liegt schon in {}.", kind.name()))
 }
 
-/// The way to Paperless-ngx and Papra: where the admin lets people's own AI providers be.
-async fn client(ctx: &Ctx<'_>) -> MethodResult<AssistClient> {
+/// The way to a service. Paperless-ngx and Papra: where the admin lets people's own AI providers be.
+/// UwUDocs: the local network too, whatever the admin set.
+async fn client(ctx: &Ctx<'_>, kind: FilingKind) -> MethodResult<AssistClient> {
     match &ctx.jmap.assist {
+        Some(assist) if kind == FilingKind::UwuDocs => Ok(assist.uwudocs_client()),
+        None if kind == FilingKind::UwuDocs => Ok(ctx.jmap.egress.sealed_client(Reach::Lan)),
         Some(assist) => assist.personal_client().await.map_err(|err| MethodError::server_fail(err.to_string())),
         None => Ok(ctx.jmap.egress.assist_client(Reach::Public)),
     }
@@ -96,7 +99,7 @@ pub async fn set(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
             _ => None,
         };
         let link = UwuDocsLink { kind, url, organization_id, token: token.to_owned(), ..Default::default() };
-        return match archive::check(&client(ctx).await?, &link).await {
+        return match archive::check(&client(ctx, kind).await?, &link).await {
             Ok(()) => {
                 store.connect_uwudocs(account, link).await?;
                 state(ctx).await
@@ -231,7 +234,7 @@ pub async fn send(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     if !again && store.uwudocs_sent(email_id, link.kind, &part).await? {
         return Err(already_there(link.kind));
     }
-    uwudocs::file(store, &client(ctx).await?, account, &link, email_id, &record.blob, &part, head, &bytes)
+    uwudocs::file(store, &client(ctx, link.kind).await?, account, &link, email_id, &record.blob, &part, head, &bytes)
         .await
         .map_err(|err| match err {
             FileError::AlreadyThere => already_there(link.kind),

@@ -14,7 +14,8 @@
     "loadMore": "Load more",
     "remove": "Remove",
     "showPassword": "Show password",
-    "hidePassword": "Hide password"
+    "hidePassword": "Hide password",
+    "copyFailed": "Could not copy. Please select the text and copy it yourself."
   },
   "discardChanges": {
     "title": "Discard your changes?",
@@ -61,25 +62,19 @@
     "account": "My account",
     "server": "Server",
     "overview": "Overview",
-    "openMenu": "Open menu",
     "closeMenu": "Close menu",
     "queue": "Queue",
-    "logs": "Logs",
     "settings": "Settings",
     "security": "Security",
     "mail": "Forwarding & sending",
     "fetch": "Fetched mail",
     "addresses": "Addresses",
     "spamFilter": "Spam filter",
-    "collapse": "Collapse {{group}}",
-    "expand": "Expand {{group}}",
-    "mailbox": "Mailbox",
     "directory": "Accounts & domains",
     "calendars": "Calendars & contacts",
     "masked": "Masked addresses",
     "moving": "Moving",
     "more": "More",
-    "updates": "Updates",
     "assist": "AI assistant",
     "groups": {
       "account": "Account",
@@ -2867,7 +2862,8 @@
       "enabled": "Turned on",
       "disabled": "Turned off, mail goes to the Trash",
       "deleted": "Deleted, mail is refused"
-    }
+    },
+    "createdNotCopied": "{{address}} is ready, but could not be copied"
   },
   "storage": {
     "title": "Storage",
@@ -3343,7 +3339,8 @@
       "paused": "Nightly backups are switched off.",
       "runNow": "Back up now",
       "refresh": "Refresh",
-      "started": "The backup is starting"
+      "started": "The backup is starting",
+      "unreadable": "The list of files in these older backups could not be read: {{snapshots}}. They cannot be restored completely, and nothing old is tidied up while they are there."
     },
     "target": {
       "title": "Where backups go",
@@ -3397,7 +3394,8 @@
       "encryptedHint": "Recommended: then nobody can read the mail on the backup server. To restore you need the recovery key.",
       "encryptedFixed": "There are backups already, so this stays as it is.",
       "userSearch": "People may search the backups",
-      "userSearchHint": "Everyone can find their own deleted mail in the backups and take it back, in the webmail and the app. Only the headers are searched."
+      "userSearchHint": "Everyone can find their own deleted mail in the backups and take it back, in the webmail and the app. Only the headers are searched.",
+      "minute": "Minute"
     },
     "snapshots": {
       "title": "Snapshots",
@@ -4542,8 +4540,8 @@
       "policyIntro": "A feature switched off here is off for everyone, whatever provider they use.",
       "allowPersonal": "People may add their own providers",
       "allowPersonalHint": "With their own API key or ChatGPT login. Only they use it, and your daily limits do not apply to it.",
-      "allowPrivate": "Own providers may be in the local network",
-      "allowPrivateHint": "For an Ollama on someone's home network, and for Paperless-ngx and Papra when filing documents. Off: they must be on the internet and use https.",
+      "allowPrivate": "Own providers and document services may be in the local network",
+      "allowPrivateHint": "For an Ollama on someone's home network, and for Paperless-ngx and Papra when filing documents, even when own AI providers are not allowed. Off: they must be on the internet and use https. UwUDocs does not need this switch.",
       "ssrfTitle": "The server will reach into your network",
       "ssrfWarning": "Everyone with an account can then make the server send requests to addresses in its local network. Only switch this on if you trust everyone with an account on this server.",
       "providersTitle": "Server providers",
@@ -5656,5 +5654,13 @@
       "updates": "Updates",
       "backups": "Backups"
     }
+  },
+  "labels": {
+    "actions": "Actions",
+    "uploadIdle": "Drop a file or choose one",
+    "uploadRelease": "Release to upload",
+    "uploadStarted": "Uploading {name}",
+    "uploadDone": "Uploaded",
+    "uploadFailed": "Upload failed"
   }
 }

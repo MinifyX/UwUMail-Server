@@ -770,7 +770,9 @@ sudo bash update.sh
 ```
 
 `sudo bash update.sh --help` lists every flag, among them `--no-backup`,
-`--version` for another tag, and `--keep-compose`.
+`--version` for another tag, and `--keep-compose`. That choice is remembered until a
+run with `--force`. A run that stops before the new version starts puts
+`compose.yaml` and `.env` back.
 
 **Ways 2 and 4:** a `compose.yaml` you edited is not walked over. What it can,
 `update.sh` moves into `.env` — any of the six ports, a pinned image tag, the

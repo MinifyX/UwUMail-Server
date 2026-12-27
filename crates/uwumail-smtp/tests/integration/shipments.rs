@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
-use uwumail_labels::ShipmentStatus;
+use uwumail_labels::{Carrier, ShipmentStatus};
 use uwumail_smtp::SpamConfig;
 use uwumail_smtp::parcels::{LookupConfig, ParcelRequest, ParcelTransport};
 use uwumail_smtp::provider_oauth::BoxFuture;
@@ -323,6 +323,33 @@ async fn parcels_are_asked_of_their_carrier_on_a_schedule_until_they_arrive() {
     parcels.run_due(store, start + 100_000).await;
     assert_eq!(fake.asked(), 3);
     assert_eq!(parcels.refresh(store, mini, id, start + 100_000).await.unwrap(), Err("notSupported"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_back_carrier_does_not_hold_back_the_others() {
+    let a = start("a.test", &["mini"], &[]).await;
+    let store = a.smtp.store();
+    let mini = store.account("mini@a.test").await.unwrap().unwrap().id;
+    let fake = with_carriers(&a);
+    let parcels = a.smtp.parcels();
+    parcels.configure(LookupConfig {
+        enabled: true,
+        dhl_key: "test-key".into(),
+        ups_client_id: "test-id".into(),
+        ups_client_secret: "test-secret".into(),
+        ..Default::default()
+    });
+    for (carrier, number) in [
+        (Carrier::Dhl, "00340434169999000011"),
+        (Carrier::Dhl, "00340434169999000012"),
+        (Carrier::Ups, "1Z999AA10123456784"),
+    ] {
+        store.create_shipment(mini, carrier, number.into(), None, None, None).await.unwrap();
+    }
+    fake.answer("oauth/token", 200, json!({ "access_token": "test-token", "expires_in": 3600 }));
+    assert!(parcels.run_due(store, now()).await, "the second DHL parcel waits for its gap");
+    let asked = fake.asked.lock().unwrap().clone();
+    assert!(asked.iter().any(|url| url.contains("1Z999AA10123456784")), "{asked:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

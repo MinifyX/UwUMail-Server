@@ -130,6 +130,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0121_space_journal_links.sql"),
     include_str!("migrations/0122_space_year_reviews.sql"),
     include_str!("migrations/0123_drop_prm_space_receipts.sql"),
+    include_str!("migrations/0124_calendar_alert_marks.sql"),
 ];
 const MAX_IDLE_READERS: usize = 8;
 
@@ -145,7 +146,8 @@ impl Database {
         writer.busy_timeout(Duration::from_secs(10))?;
         writer.execute_batch(
             "PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
+             -- NORMAL loses the last commits in a power cut: mail the sender was told we have.
+             PRAGMA synchronous = FULL;
              PRAGMA foreign_keys = ON;",
         )?;
         migrate(&mut writer)?;

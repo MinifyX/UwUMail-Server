@@ -189,6 +189,29 @@ impl Repository {
         Ok(names)
     }
 
+    /// The snapshots with what each holds, oldest first, and the names of those that are missing or
+    /// damaged. Fails when none of them can be read, or when the server does not answer.
+    pub async fn manifests(&self) -> Result<(Vec<(String, Manifest)>, Vec<String>), Error> {
+        let mut found = Vec::new();
+        let mut unreadable = Vec::new();
+        let mut first = None;
+        for name in self.snapshots().await? {
+            match self.manifest(&name).await {
+                Ok(manifest) => found.push((name, manifest)),
+                Err(err @ (Error::Damaged(_) | Error::Config(_))) => {
+                    tracing::warn!(%err, snapshot = %name, "a snapshot cannot be read");
+                    unreadable.push(name);
+                    first.get_or_insert(err);
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        match first {
+            Some(err) if found.is_empty() => Err(err),
+            _ => Ok((found, unreadable)),
+        }
+    }
+
     pub async fn manifest(&self, name: &str) -> Result<Manifest, Error> {
         let missing = || Error::Config(format!("there is no snapshot {}", name.escape_debug()));
         if !is_snapshot_name(name) {
@@ -215,6 +238,10 @@ pub struct BackupReport {
     pub total: u64,
     pub removed_snapshots: usize,
     pub removed_objects: usize,
+    /// Older snapshots nobody can read anymore. They stay, and while there are any, no stored data
+    /// is deleted: it might be theirs.
+    #[serde(default)]
+    pub unreadable: Vec<String>,
 }
 
 fn random_suffix() -> String {
@@ -324,6 +351,10 @@ pub async fn backup(
             tracing::warn!(%err, "the snapshot could not be added to the search index");
         }
     }
+    // From the copy, not the running database: mail deleted since is still in the copy, and its
+    // file stays on disk until the backup is done.
+    let reading = copy.clone();
+    let copied_blobs = tokio::task::spawn_blocking(move || uwumail_store::snapshot_blobs(&reading)).await;
     let _ = tokio::fs::remove_file(&copy).await;
     sent?;
     chunked.map_err(|err| Error::Storage(err.to_string()))?;
@@ -331,7 +362,7 @@ pub async fn backup(
     // Mail blobs, each on its own.
     let mut blobs = Vec::new();
     let mut blobs_size = 0;
-    for (hash, size) in store.blob_hashes().await? {
+    for (hash, size) in copied_blobs.map_err(|err| Error::Storage(err.to_string()))?? {
         blobs_size += size;
         let id = repo.codec.id_for_hash(hash.as_str());
         if !known.contains(&id) {
@@ -370,23 +401,29 @@ pub async fn backup(
     let encoded = repo.codec.encode(&serde_json::to_vec(&manifest).expect("manifests serialize"))?;
     repo.storage.write(&format!("snapshots/{name}"), &encoded).await?;
 
-    let (removed_snapshots, removed_objects) = prune(repo, retention).await?;
+    let Pruned { removed_snapshots, removed_objects, unreadable } = prune(repo, retention).await?;
     Ok(BackupReport {
         snapshot: name,
         uploaded,
         total: database_size + blobs_size + manifest.files.iter().map(|file| file.size).sum::<u64>(),
         removed_snapshots,
         removed_objects,
+        unreadable,
     })
 }
 
-/// Removes snapshots the retention rules let go, then objects no snapshot needs.
-pub async fn prune(repo: &Repository, retention: Retention) -> Result<(usize, usize), Error> {
-    let names = repo.snapshots().await?;
-    let mut manifests = Vec::new();
-    for name in &names {
-        manifests.push((name.clone(), repo.manifest(name).await?));
-    }
+/// What [`prune`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Pruned {
+    pub removed_snapshots: usize,
+    pub removed_objects: usize,
+    pub unreadable: Vec<String>,
+}
+
+/// Removes snapshots the retention rules let go, then objects no snapshot needs. With a snapshot it
+/// cannot read it keeps the objects, as it cannot know which ones that snapshot needs.
+pub async fn prune(repo: &Repository, retention: Retention) -> Result<Pruned, Error> {
+    let (manifests, unreadable) = repo.manifests().await?;
     let times: Vec<i64> = manifests.iter().map(|(_, manifest)| manifest.created_at).collect();
     let kept = retention::keep(&times, retention);
     let mut removed_snapshots = 0;
@@ -402,7 +439,7 @@ pub async fn prune(repo: &Repository, retention: Retention) -> Result<(usize, us
         }
     }
     let mut removed_objects = 0;
-    if !manifests.is_empty() {
+    if !manifests.is_empty() && unreadable.is_empty() {
         for id in repo.object_ids().await? {
             if !needed.contains(&id) {
                 repo.storage.remove(&object_path(&id)?).await?;
@@ -410,7 +447,7 @@ pub async fn prune(repo: &Repository, retention: Retention) -> Result<(usize, us
             }
         }
     }
-    Ok((removed_snapshots, removed_objects))
+    Ok(Pruned { removed_snapshots, removed_objects, unreadable })
 }
 
 /// Writes a snapshot into an empty data directory: the database, the blobs and the other files.

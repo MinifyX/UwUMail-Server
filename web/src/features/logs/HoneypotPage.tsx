@@ -1,6 +1,6 @@
 import { NyuScene } from "@/components/nyu/scenes";
 import { Button, IconButton, Field, TextInput, Select, EmptyState, Card, ICONS } from "@uwusuite/design";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton } from "@/components/ui/Page";
@@ -385,6 +385,7 @@ export function HoneypotPage() {
   const honeypot = useQuery({
     queryKey: ["admin", "honeypot", filter],
     queryFn: () => api<HoneypotView>(`/api/admin/honeypot?${new URLSearchParams(filter)}`),
+    placeholderData: keepPreviousData,
     refetchInterval: 15_000,
   });
 

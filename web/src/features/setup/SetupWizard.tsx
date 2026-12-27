@@ -5,6 +5,7 @@ import { NyuScene, type SceneName } from "@/components/nyu/scenes";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton } from "@/components/ui/Page";
 import { Wordmark } from "@/components/ui/Logo";
+import { PageTitle } from "@/components/ui/PageTitle";
 import { useT } from "@/i18n";
 import { api, ApiError, type DomainSummary, type Session } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -148,9 +149,13 @@ function Frame({
               <p className="text-[12px] font-semibold tracking-wide text-muted uppercase">
                 {t("setup.progress", { step: index + 1, count: STEPS.length })}
               </p>
-              <h1 ref={heading} tabIndex={-1} className="mt-1 text-[24px] font-bold tracking-[-0.01em] outline-none">
+              <PageTitle
+                ref={heading}
+                tabIndex={-1}
+                className="mt-1 text-[24px] font-bold tracking-[-0.01em] outline-none"
+              >
                 {title}
-              </h1>
+              </PageTitle>
               {body && <p className="mt-2 text-[15px] text-muted">{body}</p>}
             </div>
             <div className="rounded-[22px] border border-hairline bg-surface p-5 shadow-float sm:p-6">{children}</div>
@@ -386,12 +391,12 @@ function RestoreStep({ code, onBack }: { code: string; onBack: () => void }) {
         )}
 
         {look.isError && (
-          <p className="rounded-control bg-warning-tint px-3 py-2 text-[13px] text-warning-ink">
+          <p role="alert" className="rounded-control bg-warning-tint px-3 py-2 text-[13px] text-warning-ink">
             {errorText(look.error)}
           </p>
         )}
         {restore.isError && (
-          <p className="rounded-control bg-warning-tint px-3 py-2 text-[13px] text-warning-ink">
+          <p role="alert" className="rounded-control bg-warning-tint px-3 py-2 text-[13px] text-warning-ink">
             {errorText(restore.error)}
           </p>
         )}
@@ -705,6 +710,8 @@ function DnsStep({
               <CloudflarePanel domain={domain} report={report} explain />
               {!allOk && <p className="text-[13px] text-muted">{t("setup.dns.later")}</p>}
             </>
+          ) : check.isError ? (
+            <LoadError error={check.error} onRetry={() => check.mutate()} />
           ) : (
             <Checking />
           )}

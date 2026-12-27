@@ -421,7 +421,7 @@ function MailboxRow({ detail, mailbox }: { detail: MoveDetail; mailbox: MoveMail
           {(["addressbook", "calendar"] as const).map((kind) => (
             <label
               key={kind}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold hover:bg-accent-tint/60"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold hover:bg-accent-tint/60 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent"
             >
               <Icon icon={ICONS.import} className="size-4" aria-hidden />
               {t(`moves.actions.upload.${kind}`)}

@@ -482,6 +482,9 @@ pub async fn backup(config: &Config, store: &Store, command: BackupCommand) -> a
                 report.removed_snapshots,
                 report.removed_objects
             );
+            if !report.unreadable.is_empty() {
+                println!("Damaged and kept as they are: {}", report.unreadable.join(", "));
+            }
         }
         BackupCommand::List => {
             let snapshots = backups.snapshots().await?;

@@ -44,7 +44,7 @@ pub struct AssistPolicy {
     pub features: AssistFeatures,
     /// People may add providers with their own keys.
     pub allow_personal: bool,
-    /// Such providers may point into the local network.
+    /// Such providers, and the Paperless-ngx or Papra people file to, may be in the local network.
     pub allow_personal_private: bool,
     /// The assistant may be used for mail of people's other accounts, which the UwUMail app sends
     /// along (docs/jmap-assist.md, "Foreign mail"). Off by default.

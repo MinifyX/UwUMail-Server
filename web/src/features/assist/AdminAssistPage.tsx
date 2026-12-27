@@ -68,20 +68,17 @@ function PolicyCard({ policy }: { policy: AssistPolicy }) {
         <div className="flex flex-col gap-4 border-t border-hairline pt-4">
           <Toggle
             checked={shown.allowPersonal}
-            onChange={(value) =>
-              setDraft({ ...shown, allowPersonal: value, allowPersonalPrivate: value && shown.allowPersonalPrivate })
-            }
+            onChange={(value) => setDraft({ ...shown, allowPersonal: value })}
             label={t("assist.admin.allowPersonal")}
             description={t("assist.admin.allowPersonalHint")}
           />
           <Toggle
             checked={shown.allowPersonalPrivate}
-            disabled={!shown.allowPersonal}
             onChange={(value) => setDraft({ ...shown, allowPersonalPrivate: value })}
             label={t("assist.admin.allowPrivate")}
             description={t("assist.admin.allowPrivateHint")}
           />
-          {shown.allowPersonal && shown.allowPersonalPrivate && (
+          {shown.allowPersonalPrivate && (
             <Notice tone="danger" title={t("assist.admin.ssrfTitle")}>
               {t("assist.admin.ssrfWarning")}
             </Notice>

@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { NyuScene } from "@/components/nyu/scenes";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { Wordmark } from "@/components/ui/Logo";
+import { PageTitle } from "@/components/ui/PageTitle";
 import { useT } from "@/i18n";
 import { api, ApiError, needsSecondFactor, type LoginResult, type PasswordLinkInfo } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
@@ -93,9 +94,9 @@ export function PasswordPage({ token }: { token: string }) {
   return wrapper(
     <div className="rounded-[22px] border border-hairline bg-surface px-6 pt-4 pb-7 shadow-float sm:px-8">
       <NyuScene name={info.purpose === "invite" ? "welcome" : "pick"} className="mx-auto block h-36 w-auto" />
-      <h1 className="mt-1 text-center text-[20px] font-bold">
+      <PageTitle className="mt-1 text-center text-[20px] font-bold">
         {info.purpose === "invite" ? t("password.inviteTitle", { name }) : t("password.resetTitle")}
-      </h1>
+      </PageTitle>
       <p className="mt-1 text-center text-[13px] text-muted">
         {t(info.purpose === "invite" ? "password.inviteBody" : "password.resetBody", { login: info.login })}
       </p>

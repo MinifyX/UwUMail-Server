@@ -70,7 +70,7 @@ impl Assist {
         let store = self.store();
         // Switched off for the account: nothing to read, the look back is done.
         if !store.shipments_enabled(job.account_id).await.unwrap_or(true) {
-            if let Err(err) = store.shipment_rescan_progress(job.account_id, job.after_id, 0, true).await {
+            if let Err(err) = store.shipment_rescan_progress(job, job.after_id, 0, true).await {
                 tracing::warn!(account = job.account_id, %err, "ending a look back for parcels failed");
             }
             return;
@@ -85,7 +85,7 @@ impl Assist {
         for record in batch {
             found += i64::from(self.shipment_one(job.account_id, record).await);
         }
-        if let Err(err) = store.shipment_rescan_progress(job.account_id, after, found, done).await {
+        if let Err(err) = store.shipment_rescan_progress(job, after, found, done).await {
             tracing::warn!(account = job.account_id, %err, "noting how far the look back for parcels got failed");
         }
     }

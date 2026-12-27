@@ -253,14 +253,19 @@ async fn shared_folders_are_accounts_of_their_own() {
         .await;
     assert!(set["updated"].get(format!("e{first}")).is_some(), "{set}");
     assert_eq!(set["notDestroyed"][format!("e{first}")]["type"], "forbidden");
-    let flagged = server
-        .call(
-            NYU,
-            "Email/set",
-            json!({ "accountId": mini_account, "update": { format!("e{first}"): { "keywords/$flagged": true } } }),
-        )
-        .await;
-    assert_eq!(flagged["notUpdated"][format!("e{first}")]["type"], "forbidden");
+    // However a client spells them.
+    for (keyword, allowed) in [("$flagged", false), ("$FLAGGED", false), ("$Seen", true)] {
+        let set = server
+            .call(
+                NYU,
+                "Email/set",
+                json!({ "accountId": mini_account,
+                        "update": { format!("e{first}"): { format!("keywords/{keyword}"): true } } }),
+            )
+            .await;
+        let key = if allowed { "updated" } else { "notUpdated" };
+        assert!(set[key].get(format!("e{first}")).is_some(), "{keyword}: {set}");
+    }
     let moved = server
         .call(
             NYU,

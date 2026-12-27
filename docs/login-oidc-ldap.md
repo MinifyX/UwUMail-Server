@@ -138,7 +138,8 @@ it into the container's certificate folder).
    service account's search when the person may not read their own entry).
    **When the directory has addresses for the person, the login has to be one
    of them**, so a filter or template that only looks at `{user}` cannot let
-   `leni@` of one domain into `leni@` of another.
+   `leni@` of one domain into `leni@` of another. When it has none, the filter
+   or template has to look at `{email}`; an entry nobody can read is no login.
 
 A right password is remembered for five minutes, only in memory and only as a
 salted hash, so a mail app that logs in often does not ask the directory each

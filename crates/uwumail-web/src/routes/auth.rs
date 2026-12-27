@@ -185,6 +185,11 @@ pub(crate) async fn start_session(
     headers: &HeaderMap,
     method: &str,
 ) -> ApiResult<(HeaderValue, String)> {
+    // Every way in ends here: passkeys and other providers too (docs/honeypot.md).
+    if web.store().is_honeypot_blocked(&client.ip.to_string()) {
+        tracing::warn!(login = %account.login, ip = %client.ip, "login from a honeypot-blocked network");
+        return Err(ApiError::InvalidCredentials);
+    }
     let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
     let created =
         web.store().create_web_session(account.id, SESSION_LIFETIME_SECS, &client.ip.to_string(), user_agent).await?;
@@ -209,11 +214,6 @@ pub(crate) async fn complete_login(
     headers: &HeaderMap,
     method: &str,
 ) -> ApiResult<Response> {
-    // Every way in ends here: passkeys and other providers too.
-    if web.store().is_honeypot_blocked(&client.ip.to_string()) {
-        tracing::warn!(login = %account.login, ip = %client.ip, "login from a honeypot-blocked network");
-        return Err(ApiError::InvalidCredentials);
-    }
     let (cookie, csrf_token) = start_session(web, account, client, headers, method).await?;
     let preferences = web.store().preferences(account.id).await?;
     let body = session_body(web, account, &csrf_token, Value::Object(preferences)).await;

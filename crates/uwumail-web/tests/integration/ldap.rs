@@ -495,6 +495,9 @@ async fn what_is_typed_stays_a_value_in_filters_and_names() {
     };
     assert!(ldap::authenticate(&template, "leni@example.org", LENI_PASSWORD).await.unwrap().is_some());
     assert_eq!(ldap::authenticate(&template, "nyu,ou=people@example.org", NYU_PASSWORD).await, Ok(None));
+    // Without addresses in the directory, the part before the @ alone opens nobody's mailbox.
+    let nameless = LdapConfig { mail_attribute: "otherMailbox".into(), ..template };
+    assert!(ldap::authenticate(&nameless, "leni@example.net", LENI_PASSWORD).await.is_err());
     let binds = directory.seen.lock().unwrap().binds.clone();
     assert!(binds.iter().any(|(name, _)| name == "uid=nyu\\2cou\\3dpeople,ou=people,dc=example,dc=org"), "{binds:?}");
     assert!(binds.iter().all(|(_, password)| *password), "never a bind without a password: {binds:?}");

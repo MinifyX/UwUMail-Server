@@ -36,10 +36,17 @@ fn is_unknown_user(error: &str) -> bool {
     matches!(dsn::status_code(error).as_str(), "5.1.0" | "5.1.1" | "5.1.10")
 }
 
-/// Runs until `shutdown` changes.
+/// Runs until `shutdown` changes, and then until the deliveries under way are done.
 pub async fn run_queue(smtp: Smtp, mut shutdown: watch::Receiver<bool>) {
     let ctx = smtp.inner.clone();
+    match ctx.store.release_queue_leases().await {
+        Ok(0) => {}
+        Ok(count) => tracing::info!(count, "trying the deliveries again the last stop cut off"),
+        Err(err) => tracing::error!(%err, "releasing the deliveries of the last run failed"),
+    }
+    let mut deliveries = tokio::task::JoinSet::new();
     loop {
+        while deliveries.try_join_next().is_some() {}
         match ctx.store.claim_due_deliveries(200, LEASE_SECS).await {
             Ok(entries) => {
                 for entry in entries {
@@ -54,10 +61,15 @@ pub async fn run_queue(smtp: Smtp, mut shutdown: watch::Receiver<bool>) {
                     for (domain, group) in by_domain {
                         let smtp = smtp.clone();
                         let message = entry.message.clone();
-                        tokio::spawn(async move {
+                        let stopping = shutdown.clone();
+                        deliveries.spawn(async move {
                             let Ok(_permit) = smtp.inner.delivery_permits.clone().acquire_owned().await else {
                                 return;
                             };
+                            // Not started any more; the next start takes it up again.
+                            if *stopping.borrow() {
+                                return;
+                            }
                             deliver_group(&smtp.inner, message, domain, group).await;
                         });
                     }
@@ -76,6 +88,8 @@ pub async fn run_queue(smtp: Smtp, mut shutdown: watch::Receiver<bool>) {
             _ = shutdown.changed() => break,
         }
     }
+    // Those on their way finish as long as the server waits for them, or they would go out twice.
+    while deliveries.join_next().await.is_some() {}
 }
 
 #[derive(Debug, Clone)]

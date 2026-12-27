@@ -446,6 +446,7 @@ async fn clean_up_verifications(store: Store, mut shutdown: watch::Receiver<bool
 }
 
 async fn collect_garbage(store: Store, smtp: uwumail_smtp::Smtp, mut shutdown: watch::Receiver<bool>) {
+    let mut rounds = 0u32;
     loop {
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(3600)) => {}
@@ -550,6 +551,15 @@ async fn collect_garbage(store: Store, smtp: uwumail_smtp::Smtp, mut shutdown: w
             Ok(removed) => tracing::info!(removed, "removed unused message files"),
             Err(err) => tracing::warn!(%err, "cleaning up message files failed"),
         }
+        // Reads the whole folder, so an hour after the start and then once a day.
+        if rounds.is_multiple_of(24) {
+            match store.sweep_orphan_blobs().await {
+                Ok(0) => {}
+                Ok(removed) => tracing::info!(removed, "removed message files nothing knows about"),
+                Err(err) => tracing::warn!(%err, "looking for stray message files failed"),
+            }
+        }
+        rounds = rounds.wrapping_add(1);
     }
 }
 

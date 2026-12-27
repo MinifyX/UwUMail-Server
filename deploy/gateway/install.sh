@@ -44,7 +44,7 @@ for argument in "$@"; do
     --no-harden) harden=false ;;
     --check) check=true ;;
     -h | --help)
-      sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
+      awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"
       exit 0
       ;;
     -*)
@@ -192,11 +192,11 @@ wait_for_gateway() {
 # ── the machine around it ─────────────────────────────────────────────────────────────────────
 # The port SSH really listens on, asked of sshd rather than guessed: locking yourself out of a VPS
 # that has no console is the one mistake this script must not make.
-ssh_port() {
-  local port
-  port=$(sshd -T 2>/dev/null | awk '/^port /{ print $2 }' | head -1)
-  [[ "$port" =~ ^[0-9]+$ ]] || port=22
-  printf '%s' "$port"
+# sshd may listen on several; closing any of them could cut the connection this runs over.
+ssh_ports() {
+  local ports
+  ports=$(sshd -T 2>/dev/null | awk '/^port [0-9]+$/ { print $2 }' | sort -un)
+  printf '%s\n' "${ports:-22}"
 }
 
 # The tunnel's UDP port from the configuration, so a gateway that moved it still gets let through.
@@ -226,12 +226,12 @@ set_up_firewall() {
     }
   fi
 
-  local ssh tunnel
-  ssh=$(ssh_port)
+  local ssh tunnel port
+  ssh=$(ssh_ports | xargs)
   tunnel=$(tunnel_port)
 
   # SSH first and always, before anything is switched on.
-  ufw allow "$ssh/tcp" comment "ssh" >/dev/null
+  for port in $ssh; do ufw allow "$port/tcp" comment "ssh" >/dev/null; done
   ufw allow 25/tcp comment "mail from other servers" >/dev/null
   ufw allow 80/tcp comment "certificate challenges" >/dev/null
   ufw allow 443/tcp comment "portal, web mail, JMAP" >/dev/null
@@ -248,11 +248,13 @@ set_up_firewall() {
   # Asked of `show added`, not of `status`: while ufw is off — which is exactly when this matters,
   # because that is when it is about to be switched on — `status` prints "Status: inactive" and no
   # rules at all, so looking there would find nothing and give up on every first install.
-  if ! ufw show added 2>/dev/null | grep -qE "allow $ssh/tcp( |$)"; then
-    warn "ufw has no rule for SSH on port $ssh; leaving the firewall off"
-    note "Firewall|off|no SSH rule, not switched on"
-    return 1
-  fi
+  for port in $ssh; do
+    if ! ufw show added 2>/dev/null | grep -E "allow $port/tcp( |$)" >/dev/null; then
+      warn "ufw has no rule for SSH on port $port; leaving the firewall off"
+      note "Firewall|off|no SSH rule, not switched on"
+      return 1
+    fi
+  done
 
   # ufw goes on first, so there is never a moment with no firewall at all: for the few seconds that
   # both are up they allow the same ports, which is harmless.
@@ -522,7 +524,6 @@ if $check; then
   else
     note "fail2ban|not running|"
   fi
-  [ -x "$helper_dir/helper" ] && "$helper_dir/helper" machine >/dev/null 2>&1
   look_for_company
   report
   exit 0

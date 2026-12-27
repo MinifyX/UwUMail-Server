@@ -199,8 +199,8 @@ export function useSetSendAsDomains(login: string) {
   return useMutation({
     mutationFn: (domains: string[]) =>
       api<{ domains: string[] }>(`${personPath(login)}/send-as-domains`, { method: "PUT", body: { domains } }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["admin", "people", login] });
+    onSuccess: ({ domains }) => {
+      queryClient.setQueryData<Person>(["admin", "people", login], (old) => old && { ...old, sendAsDomains: domains });
       void queryClient.invalidateQueries({ queryKey: ["admin", "audit"] });
     },
   });

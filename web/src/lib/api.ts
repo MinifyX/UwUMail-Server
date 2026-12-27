@@ -898,6 +898,8 @@ export interface BackupReport {
   total: number;
   removedSnapshots: number;
   removedObjects: number;
+  /** Older backups whose list of files could not be read; nothing is tidied up while there are any. */
+  unreadable?: string[];
 }
 
 export interface BackupsView {

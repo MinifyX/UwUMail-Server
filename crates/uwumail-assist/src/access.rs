@@ -712,7 +712,7 @@ impl Assist {
     }
 
     /// A client for services people set up themselves other than AI providers (docs/jmap-uwudocs.md): it
-    /// reaches what their own providers may.
+    /// reaches the local network with the same switch as their own providers, allowed themselves or not.
     pub async fn personal_client(&self) -> Result<AssistClient> {
         let reach = if self.inner.reach_anything {
             Reach::Any
@@ -722,6 +722,11 @@ impl Assist {
             Reach::Public
         };
         Ok(self.inner.egress.assist_client(reach))
+    }
+
+    /// The way to people's own UwUDocs: the local network always, never this machine itself.
+    pub fn uwudocs_client(&self) -> AssistClient {
+        self.inner.egress.sealed_client(if self.inner.reach_anything { Reach::Any } else { Reach::Lan })
     }
 
     pub async fn capability(&self, account: &Account) -> Result<Capability> {

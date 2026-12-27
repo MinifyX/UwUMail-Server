@@ -135,6 +135,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 # Sieve mail rules (RFC 5228 and extensions), compiled and run in-process; AGPL-3.0-only like this server.
+# Every 0.8 and 1.0 release is yanked on crates.io (its development moved into Stalwart's repository), so
+# cargo audit warns. No advisory names it, and the lockfile still builds. 0.7.3, the last one that is not
+# yanked, is no way back: a string test with several keys only matches the last of them there.
 sieve-rs = "1.0.2"
 smtp-proto = "0.2"
 tempfile = "3"
