@@ -16,7 +16,8 @@ export function LoginPage() {
   const { t } = useT();
   const info = useInfo();
   const login = useLogin();
-  const [address, setAddress] = useState("");
+  // An app that signs in for a known address names it (OpenID Connect, docs/oauth.md).
+  const [address, setAddress] = useState(() => new URLSearchParams(window.location.search).get("login_hint") ?? "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   // What the server handed over after a login at the provider, read once when the page opens.

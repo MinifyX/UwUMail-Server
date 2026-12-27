@@ -62,6 +62,7 @@ backup made before the update. Update the webmail and the apps too: older ones l
   phones is a real dialog, every page names itself in the browser tab, the rule scope works by keyboard
   and closes with Escape, and copying says when it did not work. Error messages are read aloud, file
   buttons and choices show the keyboard focus, and a failed DNS check in the setup can be repeated.
+- Signing in from an app fills in the address the app names (`login_hint`, docs/oauth.md).
 - Webmail, filing: it says when something is already filed and offers *File again*. The address of a
   connected document service can be changed in place, and disconnecting asks first.
 - Webmail, writing: an address still being typed is taken along when sending, and one that is not
@@ -83,7 +84,7 @@ backup made before the update. Update the webmail and the apps too: older ones l
   Inbox, not to the Trash.
 - Vacation replies and "seen before" count only what was really sent.
 - Spam filter: the text and the HTML version of a mail are both read, and links in unusual spellings are
-  recognized. Learning goes on after a database error.
+  recognized, also when tags or hidden text split the name a link shows. Learning goes on after a database error.
 - A mail or calendar file made to cost much work is read within limits: many parts, deep nesting, long
   repeat rules, HTML that grows while it is cleaned. A mail whose HTML cannot be cleaned within them
   shows its text.

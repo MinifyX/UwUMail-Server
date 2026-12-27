@@ -13,6 +13,47 @@ const MAX_ANCHORS: usize = 200;
 const VOID: &[&str] =
     &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 
+/// Elements that stand apart from the text around them. Any other tag leaves a word in one piece, so
+/// `bank.<b>example</b>` on a link still names a site.
+const APART: &[&str] = &[
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "br",
+    "center",
+    "dd",
+    "div",
+    "dl",
+    "dt",
+    "figure",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hr",
+    "li",
+    "main",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "section",
+    "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "tr",
+    "ul",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Anchor {
     pub href: String,
@@ -78,6 +119,9 @@ pub(crate) fn read(html: &str) -> Html {
         let name = rest[name_start..name_start + name_len].to_ascii_lowercase();
         let (attributes, tag_len, self_closing) = attributes(&rest[name_start + name_len..]);
         pos += name_start + name_len + tag_len;
+        if APART.contains(&name.as_str()) {
+            text(" ", false, anchor, &mut out);
+        }
 
         if closing {
             if open_names.get(&name).is_some_and(|count| *count > 0)
@@ -144,12 +188,10 @@ fn text(raw: &str, hidden: bool, anchor: Option<usize>, out: &mut Html) {
     let decoded = decode_entities(raw);
     if hidden {
         out.hidden_chars += decoded.chars().filter(|c| !c.is_whitespace()).count();
-    }
-    if let Some(index) = anchor {
+    } else if let Some(index) = anchor {
         let text = &mut out.anchors[index].text;
         if text.len() < 1000 {
             text.push_str(&decoded);
-            text.push(' ');
         }
     }
 }
@@ -285,10 +327,9 @@ mod tests {
     /// Runs `read` on HTML built to make it slow, and checks it stays fast
     /// (security-audit-0.16.0 SMTP-2).
     fn quick(html: &str) -> Html {
-        // A quadratic scan over these inputs takes minutes; the generous bound keeps a loaded
-        // machine running unoptimised tests from failing a linear one.
         let started = std::time::Instant::now();
         let read = read(html);
+        // Generous for slow, busy test machines: a quadratic scan takes minutes.
         assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
         read
     }
@@ -336,6 +377,21 @@ mod tests {
                 ("https://shop.example/".into(), "Zum Shop".into()),
             ]
         );
+    }
+
+    #[test]
+    fn a_link_text_stays_in_one_piece_across_inline_tags() {
+        for inner in [
+            "bank.<b>example</b>",
+            "bank<!-- x -->.example",
+            "<span>b</span>ank<i>.</i>example",
+            "bank<span hidden>x</span>.example",
+        ] {
+            let html = format!(r#"<a href="https://a.example">{inner}</a>"#);
+            assert_eq!(anchors(&html)[0].1, "bank.example", "{inner}");
+        }
+        let cells = r#"<a href="https://a.example"><div>Zum</div><div>Shop</div>jetzt<br>los</a>"#;
+        assert_eq!(anchors(cells)[0].1, "Zum Shop jetzt los");
     }
 
     #[test]
