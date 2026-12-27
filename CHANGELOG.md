@@ -3,11 +3,13 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.63.0
 
 **This update deletes data for good.** The PRM, Space and the receipts are gone from the server, and
 migration 0123 deletes everything stored in them. There is no export and no way back except a
 backup made before the update. Update the webmail and the apps too: older ones lose these areas.
+Migrations 0123 to 0126. The webmail moves to 0.58.0. Findings and fixes of the audit before this
+release: docs/security-audit-0.63.0.md.
 
 - PRM removed: notes, activities and reminders about people, chats, call and photo sources,
   suggestions, the "today" page, its calendars (one with events of your own in it stays, without
