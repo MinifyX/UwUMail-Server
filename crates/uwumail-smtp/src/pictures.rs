@@ -34,6 +34,11 @@ const MAX_PAGE: usize = 512 * 1024;
 const MAX_IMAGE: usize = 256 * 1024;
 const MAX_BIMI_SVG: usize = 64 * 1024;
 const PARALLEL_LOOKUPS: usize = 4;
+/// How long a lookup waits for one of the [`PARALLEL_LOOKUPS`], as for people's pictures.
+const WAIT_FOR_A_TURN: Duration = Duration::from_secs(5);
+/// How long everything asked for one domain may take together: each step has its own limit, and a
+/// slow site made them add up while it held one of the few places.
+const LOOKUP_LIMIT: Duration = Duration::from_secs(30);
 /// All pictures together; the oldest go first.
 const MAX_CACHED_BYTES: usize = 32 * 1024 * 1024;
 const MAX_CACHED_DOMAINS: usize = 20_000;
@@ -450,8 +455,10 @@ impl SenderPictures {
         let domain = picture_domain(email)?;
         let lock = self.locks.lock().unwrap_or_else(|e| e.into_inner()).entry(domain.clone()).or_default().clone();
         let picture = {
-            let _guard = lock.lock().await;
-            self.get_locked(domain.clone()).await
+            match tokio::time::timeout(LOOKUP_LIMIT, lock.lock()).await {
+                Ok(_guard) => self.get_locked(domain.clone()).await,
+                Err(_) => self.cached(email),
+            }
         };
         // Whoever still waits for the domain holds the lock itself; the map only has to find it for
         // those who come later. Left behind on every answer from the cache, one entry per domain ever
@@ -489,8 +496,10 @@ impl SenderPictures {
             return stale;
         }
         let lookup = {
-            let _permit = self.permits.acquire().await.ok()?;
-            self.lookup(&domain).await
+            let Ok(Ok(_permit)) = tokio::time::timeout(WAIT_FOR_A_TURN, self.permits.acquire()).await else {
+                return stale;
+            };
+            tokio::time::timeout(LOOKUP_LIMIT, self.lookup(&domain)).await.unwrap_or(Lookup::Unreachable)
         };
         let picture = match lookup {
             Lookup::Unreachable => {
@@ -849,6 +858,21 @@ mod tests {
         assert!(!on_domain(&url("https://example.org.evil.example/"), "example.org"));
         assert!(!on_domain(&url("https://notexample.org/"), "example.org"));
         assert!(!on_domain(&url("https://www.nutella.example:8443/"), "example.org"));
+    }
+
+    /// Slow sites hold every place: the next picture is left out instead of waiting for them, and is
+    /// not remembered as unreachable.
+    #[tokio::test(start_paused = true)]
+    async fn a_lookup_does_not_wait_for_ever_for_its_turn() {
+        let certificate = rcgen::generate_simple_self_signed(vec!["example.org".into()]).unwrap().cert.der().clone();
+        let address = "127.0.0.1:9".parse().unwrap();
+        let pictures = SenderPictures::with_resolver(Egress::pinned_trusting(address, certificate), None);
+        let _busy = pictures.permits.acquire_many(PARALLEL_LOOKUPS as u32).await.unwrap();
+        let started = tokio::time::Instant::now();
+        assert!(pictures.get("news@example.org").await.is_none());
+        assert_eq!(started.elapsed().as_secs(), WAIT_FOR_A_TURN.as_secs());
+        assert!(pictures.unreachable.lock().unwrap().is_empty());
+        assert!(pictures.locks.lock().unwrap().is_empty());
     }
 
     /// security-audit-0.8.0 P-1: domains nothing answered for are remembered for as long as they

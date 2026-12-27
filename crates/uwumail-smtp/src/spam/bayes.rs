@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use mail_parser::{Message, MimeHeaders};
 use tokio::sync::watch;
-use uwumail_store::{BAYES_MIN_LEARNED as MIN_LEARNED, BayesJob, BayesTotals, Store};
+use uwumail_store::{BAYES_MIN_LEARNED as MIN_LEARNED, BayesJob, BayesTotals, Store, StoreError};
 
 use crate::{Context, Smtp};
 
@@ -227,6 +227,9 @@ pub(crate) async fn context_key(ctx: &Context) -> Option<[u8; 32]> {
     ctx.bayes_key.get_or_try_init(|| async { key(&ctx.store).await.ok_or(()) }).await.ok().copied()
 }
 
+/// Between two looks into an empty queue, and after a round in which something failed.
+const PAUSE: Duration = Duration::from_secs(5);
+
 /// Learns queued messages in the background: reads each message once, splits it into tokens and counts
 /// them for every scope that asked. A message that is gone by then is simply dropped.
 pub async fn run_learning(smtp: Smtp, mut shutdown: watch::Receiver<bool>) {
@@ -240,9 +243,10 @@ pub async fn run_learning(smtp: Smtp, mut shutdown: watch::Receiver<bool>) {
             }
         };
         let key = if jobs.is_empty() { None } else { context_key(&ctx).await };
+        let mut failed = false;
         let Some(key) = key else {
             tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(5)) => continue,
+                _ = tokio::time::sleep(PAUSE) => continue,
                 _ = shutdown.changed() => return,
             }
         };
@@ -253,26 +257,53 @@ pub async fn run_learning(smtp: Smtp, mut shutdown: watch::Receiver<bool>) {
         for jobs in by_message.into_values() {
             let raw = match ctx.store.blob(&jobs[0].blob).await {
                 Ok(raw) => raw,
-                Err(_) => {
-                    for job in jobs {
-                        let _ = ctx.store.drop_bayes_job(job.id).await;
-                    }
+                Err(StoreError::NotFound(_)) => {
+                    failed |= !drop_jobs(&ctx.store, jobs).await;
+                    continue;
+                }
+                // The message is still there; the jobs stay for the next round.
+                Err(err) => {
+                    tracing::warn!(%err, "reading a message for the Bayes filter failed");
+                    failed = true;
                     continue;
                 }
             };
-            let tokens = tokio::task::spawn_blocking(move || super::content::learning_tokens(&raw, &key))
-                .await
-                .unwrap_or_default();
+            let tokens = match tokio::task::spawn_blocking(move || super::content::learning_tokens(&raw, &key)).await {
+                Ok(tokens) => tokens,
+                // Learned without its words it would only shift the totals, and trying again would end the same.
+                Err(err) => {
+                    tracing::warn!(%err, "taking a message apart for the Bayes filter failed");
+                    failed |= !drop_jobs(&ctx.store, jobs).await;
+                    continue;
+                }
+            };
             for job in jobs {
                 if let Err(err) = ctx.store.learn_bayes(job, tokens.clone()).await {
                     tracing::warn!(%err, "learning a message for the Bayes filter failed");
+                    failed = true;
                 }
             }
         }
         if *shutdown.borrow() {
             return;
         }
+        // What failed is still in the queue: without a pause a full disk kept this loop spinning.
+        if failed {
+            tokio::select! {
+                _ = tokio::time::sleep(PAUSE) => {}
+                _ = shutdown.changed() => return,
+            }
+        }
     }
+}
+
+/// Whether all of them are gone from the queue.
+async fn drop_jobs(store: &Store, jobs: Vec<BayesJob>) -> bool {
+    let mut dropped = true;
+    for job in jobs {
+        dropped &= store.drop_bayes_job(job.id).await.is_ok();
+    }
+    dropped
 }
 
 #[cfg(test)]

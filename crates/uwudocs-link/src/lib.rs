@@ -98,7 +98,8 @@ pub fn check_url(url: &str) -> Result<String, &'static str> {
     {
         return Err(BAD);
     }
-    Ok(url.to_owned())
+    // As the parser read it: `https:docs.example.com` passes the checks too, but nothing may be put behind it.
+    Ok(parsed.as_str().trim_end_matches('/').to_owned())
 }
 
 /// A 32-byte key as hex.
@@ -254,6 +255,8 @@ mod tests {
         let token = encode_code("https://docs.example.com", &[1; 32], "a b", &[2; 32]);
         assert!(parse_code(&token).is_err());
         assert_eq!(check_url("http://192.0.2.7:8080/").unwrap(), "http://192.0.2.7:8080");
+        assert_eq!(check_url("https:Docs.example.com/a/").unwrap(), "https://docs.example.com/a");
+        assert_eq!(check_url("https:\\\\docs.example.com").unwrap(), "https://docs.example.com");
     }
 
     async fn send(link: &Link, head: IntakeHead, bytes: &[u8]) -> Result<(), SendError> {
