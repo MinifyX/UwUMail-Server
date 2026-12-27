@@ -1867,8 +1867,9 @@ impl Store {
                     // With the archive, the tracking mail goes to Archive/Pakete; without, to the
                     // Trash, which keeps it a while longer. An invoice is archived either way.
                     let archive = preference_on(tx, account_id, ARCHIVE_PREFERENCE)?;
-                    let (trash, keep): (Vec<i64>, Vec<i64>) =
-                        tracking_mails(tx, id, false)?.into_iter().partition(|mail| !archive && for_trash.contains(mail));
+                    let (trash, keep): (Vec<i64>, Vec<i64>) = tracking_mails(tx, id, false)?
+                        .into_iter()
+                        .partition(|mail| !archive && for_trash.contains(mail));
                     if !keep.is_empty() {
                         let (folder, made) = archive_folder(tx, account_id)?;
                         moved.extend(made.map(|modseq| (account_id, modseq)));

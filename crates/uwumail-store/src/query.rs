@@ -333,6 +333,10 @@ mod tests {
         assert_eq!(q(Some(EmailFilter::InMailbox(inbox)), vec![], true).await, vec![ids[1]]);
         assert_eq!(q(Some(EmailFilter::NotKeyword("$SEEN".into())), vec![], false).await, vec![ids[2], ids[1]]);
         assert_eq!(q(Some(EmailFilter::From("SHOP".into())), vec![], false).await, vec![ids[2]]);
+        // In quotes it is the whole address or name (RFC 8621 section 4.4.1), as the webmail lists a contact's mail.
+        assert_eq!(q(Some(EmailFilter::From("yu@x.example".into())), vec![], false).await, vec![ids[0]]);
+        assert_eq!(q(Some(EmailFilter::From("\"yu@x.example\"".into())), vec![], false).await, Vec::<i64>::new());
+        assert_eq!(q(Some(EmailFilter::From("\"Nyu@x.example\"".into())), vec![], false).await, vec![ids[0]]);
         assert_eq!(q(Some(EmailFilter::Text("thunfisch".into())), vec![], false).await.len(), 3);
         assert_eq!(q(Some(EmailFilter::Body("\"\" OR".into())), vec![], false).await.len(), 0);
         let not_in_inbox = EmailFilter::Not(vec![EmailFilter::InMailbox(inbox)]);

@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Json, Response};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::auth::ClientInfo;
+use crate::auth::{ClientInfo, Login};
 use crate::{Jmap, MAX_UPLOAD_BYTES, email, ids};
 
 fn problem(status: StatusCode, detail: &str) -> Response {
@@ -90,6 +90,9 @@ pub async fn download(
         Ok(login) => login,
         Err(err) => return err.into_response(),
     };
+    if let Some(cards) = blob_id.strip_prefix('V') {
+        return contacts_file(&jmap, &login, &account, cards, &name).await;
+    }
     let owner = login.account;
     let Some(reference) = ids::parse_blob(&blob_id) else {
         return problem(StatusCode::NOT_FOUND, "Unknown blob.");
@@ -151,6 +154,33 @@ pub async fn download(
     };
     let content_type = query.accept.filter(|t| t.contains('/')).unwrap_or(detected);
     blob_response(bytes, content_type, &name)
+}
+
+/// Contacts as they are stored, one vCard file (docs/jmap-contacts.md): `k<id>` one card, `b<id>` an
+/// address book, `all` every card the account sees.
+async fn contacts_file(jmap: &Jmap, login: &Login, account: &str, cards: &str, name: &str) -> Response {
+    let book = ids::parse('b', cards);
+    let wanted = match ids::parse('k', cards) {
+        Some(card) => Some(vec![card]),
+        None if book.is_some() || cards == "all" => None,
+        None => return problem(StatusCode::NOT_FOUND, "Unknown blob."),
+    };
+    let owner = &login.account;
+    if account != ids::account(owner.id) || !login.may_use_dav() || !owner.protocols.carddav {
+        return problem(StatusCode::NOT_FOUND, "Unknown blob.");
+    }
+    let Ok(found) = jmap.inner.store.contact_cards(owner.id, wanted).await else {
+        return problem(StatusCode::INTERNAL_SERVER_ERROR, "The contacts could not be read.");
+    };
+    let mut file = String::new();
+    for card in found.iter().filter(|card| book.is_none_or(|book| card.address_book_id == book)) {
+        file.push_str(card.content.trim_end());
+        file.push_str("\r\n");
+    }
+    if file.is_empty() {
+        return problem(StatusCode::NOT_FOUND, "Unknown blob.");
+    }
+    blob_response(file.into_bytes(), "text/vcard; charset=utf-8".to_owned(), name)
 }
 
 /// A part of a stored message, a winmail.dat's included: parsing the message and decoding the

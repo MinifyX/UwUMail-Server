@@ -602,3 +602,35 @@ async fn huge_filters_sorts_and_patches_are_turned_away() {
     assert!(set["updated"][&nyu].is_object(), "nothing overlaps: {set}");
     assert!(started.elapsed() < std::time::Duration::from_secs(30), "{:?}", started.elapsed());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cards_books_and_everything_download_as_vcards() {
+    let server = server().await;
+    let account = server.account_id(MINI).await;
+    let nyu = server.create_card(MINI, person("Nyu", "Katze", "nyu@example.net")).await;
+    let made = server
+        .call(MINI, "AddressBook/set", json!({ "accountId": account, "create": { "b": { "name": "Work" } } }))
+        .await;
+    let work = made["created"]["b"]["id"].as_str().unwrap().to_owned();
+    let mut lena = person("Lena", "Example", "lena@example.com");
+    lena["addressBookIds"] = json!({ &work: true });
+    server.create_card(MINI, lena).await;
+
+    let get = async |login: &str, blob: &str| {
+        server.send(login, "GET", &format!("/jmap/download/{account}/V{blob}/x.vcf"), &[], String::new()).await
+    };
+    let one = get(MINI, &nyu).await;
+    assert_eq!(one.status, StatusCode::OK, "{}", one.body);
+    assert!(one.body.starts_with("BEGIN:VCARD\r\n") && one.body.ends_with("END:VCARD\r\n"), "{}", one.body);
+    assert!(one.body.contains("nyu@example.net") && !one.body.contains("lena@"), "{}", one.body);
+    let book = get(MINI, &work).await.body;
+    assert!(book.contains("lena@example.com") && !book.contains("nyu@"), "{book}");
+    assert_eq!(get(MINI, "all").await.body.matches("BEGIN:VCARD\r\n").count(), 2);
+
+    for blob in [nyu.as_str(), work.as_str(), "all"] {
+        assert_eq!(get(NYU, blob).await.status, StatusCode::NOT_FOUND, "someone else's {blob}");
+    }
+    for blob in ["k999999", "b999999", "", "x"] {
+        assert_eq!(get(MINI, blob).await.status, StatusCode::NOT_FOUND, "{blob}");
+    }
+}

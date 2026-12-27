@@ -19,6 +19,8 @@ backup made before the update. Update the webmail and the apps too: older ones l
   reminders of events do.
 - Receipts removed: the recognition, the receipts stored so far, the mails kept for them after their
   deletion, and the link to parcels. The label for invoices stays.
+- Contacts: one contact, an address book or all of them download as vCard, exactly as stored
+  (docs/jmap-contacts.md), and in the webmail a contact shows the mail from and to its addresses.
 - UwUDocs: filing a mail or an attachment by hand works as before; `autoReceipts` and `serverKey` are
   gone from `UwUDocs/get` and `UwUDocs/set`, and nothing is filed by itself any more.
 - New: mails and attachments can go to Paperless-ngx or Papra instead of UwUDocs, one of them per
