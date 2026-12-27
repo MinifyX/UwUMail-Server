@@ -408,8 +408,6 @@ fn base64_plain(login: &str, password: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(format!("\0{login}\0{password}"))
 }
 
-/// Before a login, a literal may not be bigger than a command.
-///
 #[tokio::test]
 async fn the_day_sent_is_the_senders_own() {
     // Half past midnight in Vienna is still the day before in UTC.
@@ -454,6 +452,8 @@ async fn a_client_that_reads_nothing_is_let_go() {
     tokio::time::timeout(Duration::from_secs(600), session).await.expect("the connection is closed");
 }
 
+/// Before a login, a literal may not be bigger than a command.
+///
 /// `APPEND` is allowed a whole message, and the reader sets that much aside the moment the size is
 /// announced — before the bytes arrive and before anyone has said who they are. A stranger could
 /// send one short line per connection and make the server hold a message's worth of memory for as

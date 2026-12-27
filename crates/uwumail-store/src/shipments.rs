@@ -309,18 +309,19 @@ fn role_mailbox(conn: &Connection, account_id: i64, role: MailboxRole) -> Result
 }
 
 /// The mails of a shipment (and of those merged into it) in the tracking mailbox, without those
-/// another shipment still needs: they leave with the last one.
-fn tracking_mails(conn: &Connection, id: i64) -> Result<Vec<i64>> {
+/// another shipment still needs: they leave with the last one. `shared` takes those along too.
+fn tracking_mails(conn: &Connection, id: i64, shared: bool) -> Result<Vec<i64>> {
     let mut stmt = conn.prepare_cached(
         "SELECT DISTINCT e.email_id FROM shipment_events e
          JOIN shipments s ON s.id = e.shipment_id
          JOIN email_mailboxes em ON em.email_id = e.email_id
          JOIN mailboxes mb ON mb.id = em.mailbox_id AND mb.role = 'shipments'
          WHERE (s.id = ?1 OR s.merged_into = ?1)
-           AND NOT EXISTS (SELECT 1 FROM shipment_events o JOIN shipments os ON os.id = o.shipment_id
-                           WHERE o.email_id = e.email_id AND os.id != ?1 AND coalesce(os.merged_into, 0) != ?1)",
+           AND (?2 OR NOT EXISTS (
+                SELECT 1 FROM shipment_events o JOIN shipments os ON os.id = o.shipment_id
+                WHERE o.email_id = e.email_id AND os.id != ?1 AND coalesce(os.merged_into, 0) != ?1))",
     )?;
-    Ok(stmt.query_map([id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(stmt.query_map(params![id, shared], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Moves tracking mails ([`tracking_mails`]) out of the tracking mailbox into `to`. Returns the
@@ -1603,7 +1604,7 @@ impl Store {
                 }
                 // No parcel after all: its mail is the person's again.
                 let inbox = role_mailbox(tx, account_id, MailboxRole::Inbox)?;
-                let moved = move_tracking_mails(tx, account_id, tracking_mails(tx, id)?, inbox)?;
+                let moved = move_tracking_mails(tx, account_id, tracking_mails(tx, id, false)?, inbox)?;
                 Ok((moved, destroy(tx, account_id, id)?))
             })
             .await?;
@@ -1840,7 +1841,8 @@ impl Store {
                 let mut mails = Vec::new();
                 for (id, account_id) in stale_shipments(conn, now)? {
                     if !preference_on(conn, account_id, ARCHIVE_PREFERENCE)? {
-                        mails.extend(tracking_mails(conn, id)?);
+                        // Shared ones too: the other shipment may go in this run as well.
+                        mails.extend(tracking_mails(conn, id, true)?);
                     }
                 }
                 Ok(mails)
@@ -1866,7 +1868,7 @@ impl Store {
                     // Trash, which keeps it a while longer. An invoice is archived either way.
                     let archive = preference_on(tx, account_id, ARCHIVE_PREFERENCE)?;
                     let (trash, keep): (Vec<i64>, Vec<i64>) =
-                        tracking_mails(tx, id)?.into_iter().partition(|mail| !archive && for_trash.contains(mail));
+                        tracking_mails(tx, id, false)?.into_iter().partition(|mail| !archive && for_trash.contains(mail));
                     if !keep.is_empty() {
                         let (folder, made) = archive_folder(tx, account_id)?;
                         moved.extend(made.map(|modseq| (account_id, modseq)));
@@ -2754,6 +2756,14 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         let left = store.shipments(account, None).await.unwrap()[0].id;
         store.destroy_shipment(account, left, false).await.unwrap();
         assert_eq!(store.email(account, both).await.unwrap().mailbox_ids, vec![inbox]);
+
+        // Both parcels go in the same run: the mail still goes to the Trash.
+        let both = mail(&store, account).await;
+        let two = facts(&["00340434000000000004", "00340434000000000005"], Some(ShipmentStatus::Delivered), None);
+        store.record_shipment_mail(account, both, old, "Zugestellt".into(), two, true).await.unwrap();
+        assert_eq!(store.email(account, both).await.unwrap().mailbox_ids, vec![tracking]);
+        assert_eq!(store.prune_shipments().await.unwrap(), 2);
+        assert_eq!(store.email(account, both).await.unwrap().mailbox_ids, vec![role(MailboxRole::Trash).await]);
     }
 
     #[tokio::test]
