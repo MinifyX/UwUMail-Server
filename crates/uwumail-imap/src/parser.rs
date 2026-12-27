@@ -38,6 +38,8 @@ pub fn literal_announcement(line: &[u8]) -> Option<(usize, bool)> {
 ///
 /// Real clients nest two or three levels. Thunderbird's widest saved search is nowhere near this.
 const MAX_SEARCH_DEPTH: usize = 32;
+/// Every pattern is checked against every mailbox.
+const MAX_LIST_PATTERNS: usize = 100;
 /// Keys in one SEARCH, all levels together. Each is checked against every message of the mailbox,
 /// so thousands of them made one command take the server's time (security-audit-0.16.0 PANIC-4);
 /// mail apps send a handful.
@@ -639,6 +641,9 @@ impl<'a> Parser<'a> {
         if self.eat(b'(') {
             list.extended = true;
             loop {
+                if list.patterns.len() >= MAX_LIST_PATTERNS {
+                    return Err("too many LIST patterns".to_owned());
+                }
                 list.patterns.push(self.list_pattern()?);
                 if self.eat(b')') {
                     break;

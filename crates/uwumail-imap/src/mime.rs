@@ -41,6 +41,8 @@ impl Part {
         for (depth, number) in path.iter().enumerate() {
             let container = match (&current.message, depth) {
                 (Some(message), d) if d > 0 => message,
+                // Only a multipart and an enclosed message have parts of their own.
+                (None, d) if d > 0 && !current.is_multipart() => return None,
                 _ => current,
             };
             current = if container.is_multipart() {
@@ -123,7 +125,7 @@ pub fn fields<'a>(raw: &'a [u8], header: &Range<usize>) -> Vec<Field<'a>> {
     fields
 }
 
-fn field<'a>(fields: &'a [Field<'_>], name: &str) -> Option<&'a str> {
+pub(crate) fn field<'a>(fields: &'a [Field<'_>], name: &str) -> Option<&'a str> {
     fields.iter().find(|field| field.name.eq_ignore_ascii_case(name)).map(|field| field.value.as_str())
 }
 
@@ -270,7 +272,14 @@ impl Parser<'_> {
             params,
         };
         let deep_enough = depth >= MAX_DEPTH || self.parts >= MAX_PARTS;
-        if part.media_type == "multipart" && !deep_enough {
+        if deep_enough && (part.is_multipart() || (part.media_type == "message" && part.subtype == "rfc822")) {
+            // Not looked into any further, so it is shown as a plain file: a multipart without parts
+            // or a message without its envelope is no valid BODYSTRUCTURE.
+            part.media_type = "application".into();
+            part.subtype = "octet-stream".into();
+            part.params.clear();
+        }
+        if part.media_type == "multipart" {
             let boundary = part.params.iter().find(|(name, _)| name == "boundary").map(|(_, value)| value.clone());
             if let Some(boundary) = boundary.filter(|b| !b.is_empty()) {
                 let child_default = if part.subtype == "digest" { ("message", "rfc822") } else { ("text", "plain") };
@@ -301,7 +310,7 @@ impl Parser<'_> {
                     lines: count_lines(&self.raw[body.clone()]),
                 });
             }
-        } else if part.media_type == "message" && part.subtype == "rfc822" && !deep_enough {
+        } else if part.media_type == "message" && part.subtype == "rfc822" {
             part.message = Some(Box::new(self.part(body.clone(), ("text", "plain"), depth + 1)));
             part.lines = count_lines(&self.raw[body]);
         } else if part.media_type == "text" {
@@ -396,6 +405,8 @@ Epilog\r\n";
         assert_eq!(image.disposition, Some(("attachment".into(), vec![("filename".into(), "nyu.png".into())])));
         assert_eq!(text(raw, &image.body), "iVBORw0KGgo=");
         assert!(root.find(&[4]).is_none());
+        assert!(root.find(&[1, 1, 1]).is_none(), "a text part has no parts of its own");
+        assert!(root.find(&[3, 1]).is_none());
     }
 
     #[test]
@@ -403,6 +414,7 @@ Epilog\r\n";
         let raw = b"Subject: Hi\r\n\r\nNur Text\r\n";
         let root = parse(raw);
         assert_eq!(root.find(&[1]), Some(&root));
+        assert!(root.find(&[1, 1]).is_none());
         assert_eq!(text(raw, &root.body), "Nur Text\r\n");
         assert_eq!((root.media_type.as_str(), root.lines), ("text", 1));
     }
@@ -427,6 +439,17 @@ Epilog\r\n";
         for i in 0..100 {
             deep.push_str(&format!("Content-Type: multipart/mixed; boundary=b{i}\r\n\r\n--b{i}\r\n"));
         }
-        parse(deep.as_bytes());
+        let root = parse(deep.as_bytes());
+        let mut innermost = &root;
+        while let Some(child) = innermost.children.first() {
+            innermost = child;
+        }
+        assert_eq!((innermost.media_type.as_str(), innermost.subtype.as_str()), ("application", "octet-stream"));
+        let root = parse("Content-Type: message/rfc822\r\n\r\n".repeat(100).as_bytes());
+        let mut innermost = &root;
+        while let Some(message) = &innermost.message {
+            innermost = message;
+        }
+        assert_eq!((innermost.media_type.as_str(), innermost.subtype.as_str()), ("application", "octet-stream"));
     }
 }

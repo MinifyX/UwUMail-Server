@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use mail_parser::DateTime;
 use uwumail_store::{EmailAddress, ImapEmail, Store};
 
 use crate::command::SearchKey;
@@ -17,6 +18,16 @@ pub struct Prepared {
     /// for them. Read once per message, not once per key and message (security-audit-0.16.0
     /// PANIC-4).
     headers: HashMap<i64, Vec<(String, String)>>,
+    /// The day in the Date header as the sender wrote it, per email id, only where a SENT* key asks
+    /// for a day so close that the sender's time zone decides.
+    sent_days: HashMap<i64, i64>,
+}
+
+impl Prepared {
+    /// The day a message was sent. RFC 3501, 6.4.4: "disregarding time and timezone".
+    fn sent_day(&self, email: &ImapEmail) -> i64 {
+        self.sent_days.get(&email.email_id).copied().unwrap_or_else(|| day(email.sent_at.unwrap_or(email.received_at)))
+    }
 }
 
 fn walk<'a>(key: &'a SearchKey, visit: &mut impl FnMut(&'a SearchKey)) {
@@ -41,10 +52,14 @@ pub async fn prepare(
 ) -> uwumail_store::Result<Prepared> {
     let mut terms = Vec::new();
     let mut names = HashSet::new();
+    let mut sent = HashSet::new();
     walk(key, &mut |key| match key {
         SearchKey::Body(term) | SearchKey::Text(term) => terms.push(term.clone()),
         SearchKey::Header(name, _) => {
             names.insert(name.to_ascii_lowercase());
+        }
+        SearchKey::SentBefore(day) | SearchKey::SentOn(day) | SearchKey::SentSince(day) => {
+            sent.insert(*day);
         }
         _ => {}
     });
@@ -56,13 +71,25 @@ pub async fn prepare(
         let ids = store.search_emails(account_id, &term).await?.into_iter().collect();
         prepared.text.insert(term, ids);
     }
-    if !names.is_empty() {
-        for email in emails {
+    for email in emails {
+        // No time zone is further than a day away.
+        let near = email.sent_at.map(day).filter(|at| (at - 1..=at + 1).any(|day| sent.contains(&day)));
+        if !names.is_empty() || near.is_some() {
             let raw = store.blob(&email.blob).await?;
             // Only the top header and only the asked fields: the bodies and the other fields of a
             // whole mailbox would be held in memory at once.
             let header = 0..mime::header_end(&raw, &(0..raw.len()));
-            let fields = mime::fields(&raw, &header)
+            let fields = mime::fields(&raw, &header);
+            if near.is_some()
+                && let Some(date) = mime::field(&fields, "Date").and_then(DateTime::parse_rfc822)
+                && date.is_valid()
+            {
+                prepared.sent_days.insert(email.email_id, day(date.to_timestamp_local()));
+            }
+            if names.is_empty() {
+                continue;
+            }
+            let fields = fields
                 .into_iter()
                 .map(|field| (field.name.to_ascii_lowercase(), field.value.to_lowercase()))
                 .filter(|(name, _)| names.contains(name))
@@ -129,9 +156,9 @@ pub fn matches(key: &SearchKey, target: &Target<'_>, scope: &Scope, prepared: &P
         SearchKey::Before(d) => day(email.received_at) < *d,
         SearchKey::On(d) => day(email.received_at) == *d,
         SearchKey::Since(d) => day(email.received_at) >= *d,
-        SearchKey::SentBefore(d) => day(email.sent_at.unwrap_or(email.received_at)) < *d,
-        SearchKey::SentOn(d) => day(email.sent_at.unwrap_or(email.received_at)) == *d,
-        SearchKey::SentSince(d) => day(email.sent_at.unwrap_or(email.received_at)) >= *d,
+        SearchKey::SentBefore(d) => prepared.sent_day(email) < *d,
+        SearchKey::SentOn(d) => prepared.sent_day(email) == *d,
+        SearchKey::SentSince(d) => prepared.sent_day(email) >= *d,
         SearchKey::Larger(size) => email.size > *size,
         SearchKey::Smaller(size) => email.size < *size,
         SearchKey::ModSeq(modseq) => email.modseq >= *modseq,
