@@ -34,7 +34,7 @@ backup made before the update. Update the webmail and the apps too: older ones l
 - Shared mailboxes: the right to change a flag counts however a client spells the keyword.
 - Honeypot: a blocked network gets in through an OpenID Connect provider no more either.
 - Honeypot: the log shows the mail a decoy login tried to send, with recipients, text and source as plain
-  text. Kept are the newest 500, up to 64 KB each, for 90 days (migration 0126, docs/honeypot.md).
+  text. Kept are the newest 500, at most 50 per network, up to 64 KB each, for 90 days (migration 0126, docs/honeypot.md).
 - LDAP: an entry that cannot be read is a refused login. When the directory has no address for a person,
   the filter or DN template has to look at `{email}`; one with only `{user}` refuses the login now
   (docs/login-oidc-ldap.md).

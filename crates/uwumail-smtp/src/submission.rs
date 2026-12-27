@@ -607,7 +607,8 @@ impl Smtp {
                         Err(error) => failed.push(FailedRecipient { address, error }),
                     }
                 }
-                None if looked_up!(ctx.store.is_local_domain(&domain)) => {
+                // In the honeypot's fake store nothing is refused, so it can log what was tried.
+                None if !ctx.store.is_honeypot_fake() && looked_up!(ctx.store.is_local_domain(&domain)) => {
                     match looked_up!(ctx.store.forward_address_targets(&address)) {
                         Some(mut targets) => {
                             // An internal-only sender's mail does not leave through a forwarding

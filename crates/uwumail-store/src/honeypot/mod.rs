@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
+use crate::db::{next_modseq, record_change};
 use crate::directory::login_key;
 use crate::{
     Account, CalendarEventWrite, ContactCardWrite, DavKind, IngestRequest, Inner, MailboxRole, MailboxTarget,
@@ -42,6 +43,12 @@ const LOG_NETWORKS_COUNTED: usize = 100_000;
 const EVENTS_KEPT: i64 = 50_000;
 /// The newest mails a decoy tried to send are kept, each up to [`MAIL_KEPT_BYTES`]: 32 MB at most.
 const MAILS_KEPT: i64 = 500;
+/// Of these at most so many from one network, so no single one pushes out what others tried.
+const MAILS_KEPT_PER_NETWORK: i64 = 50;
+/// Sends have their own share of log lines: other lines do not use it up, and it is small enough
+/// that a network or an IPv6 /48 cannot replace all kept mails within an hour.
+const SENDS_PER_NETWORK_HOUR: i64 = 50;
+const SENDS_PER_WIDE_NETWORK_HOUR: i64 = 100;
 const MAIL_KEPT_BYTES: usize = 64 * 1024;
 const MAIL_RECIPIENTS_KEPT: usize = 100;
 /// How long the log and expired blocks are kept (docs/honeypot.md).
@@ -60,8 +67,8 @@ const WEB_SESSION_SECS: i64 = 86_400;
 const LOGINS_REMEMBERED: usize = 10_000;
 pub const HONEYPOT_LANGUAGES: [&str; 2] = ["de", "en"];
 
-/// Log lines per (network, whether it is the narrow key) in the current hour.
-type LogCounts = HashMap<(IpAddr, bool), i64>;
+/// Log lines per (network, whether it is the narrow key, whether they are sends) in the current hour.
+type LogCounts = HashMap<(IpAddr, bool, bool), i64>;
 
 /// The honeypot's part of a store.
 #[derive(Default)]
@@ -213,7 +220,7 @@ pub struct HoneypotAlert {
     pub last_ip: String,
 }
 
-/// Cuts `text` to [`TEXT_MAX`] characters without control or direction-changing characters, so
+/// Cuts `text` to [`TEXT_MAX`] characters without control, direction-changing or invisible characters, so
 /// whatever an attacker typed shows as the text it is.
 pub(crate) fn clean(text: &str) -> String {
     text.chars().filter(|c| harmless(*c)).take(TEXT_MAX).collect()
@@ -225,7 +232,8 @@ fn clean_lines(text: &str) -> String {
 }
 
 fn harmless(c: char) -> bool {
-    !c.is_control() && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}')
+    !c.is_control()
+        && !matches!(c, '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
 }
 
 fn network_of(ip: &str) -> Option<IpAddr> {
@@ -235,6 +243,14 @@ fn network_of(ip: &str) -> Option<IpAddr> {
 /// The address in `ip`: IMAP, SMTP and ManageSieve hand over the peer with its port.
 fn address_of(ip: &str) -> Option<IpAddr> {
     ip.parse::<IpAddr>().ok().or_else(|| ip.parse::<std::net::SocketAddr>().ok().map(|peer| peer.ip()))
+}
+
+/// The beginning of a message file of the fake store, and its full size.
+async fn kept_part(decoy: &Store, blob: &str) -> Result<(Vec<u8>, usize)> {
+    let blob = crate::BlobHash::parse(blob)?;
+    let raw = decoy.blob_prefix(&blob, MAIL_KEPT_BYTES).await?;
+    let size = decoy.blob_size(&blob).await?.map_or(raw.len(), |size| size as usize);
+    Ok((raw, size))
 }
 
 /// Whether `login` is a real account or an address of ours: then it is never a trap.
@@ -583,7 +599,8 @@ impl Store {
     }
 
     /// Writes one line of the log. Strings are cleaned and cut; a network gets at most
-    /// [`EVENTS_PER_NETWORK_HOUR`] lines an hour (an IPv6 /48 [`EVENTS_PER_WIDE_NETWORK_HOUR`]),
+    /// [`EVENTS_PER_NETWORK_HOUR`] lines an hour (an IPv6 /48 [`EVENTS_PER_WIDE_NETWORK_HOUR`]), and
+    /// [`SENDS_PER_NETWORK_HOUR`] sends ([`SENDS_PER_WIDE_NETWORK_HOUR`]) besides,
     /// counted in memory so a flood takes no write lock. Past [`EVENTS_KEPT`] the oldest go,
     /// except logins and blocks: a flood cannot wipe out how someone got in.
     pub async fn honeypot_log(
@@ -655,6 +672,12 @@ impl Store {
                     params![id, recipients, count, size, raw],
                 )?;
                 tx.execute(
+                    "DELETE FROM honeypot_mails WHERE event_id IN
+                         (SELECT m.event_id FROM honeypot_mails m JOIN honeypot_events e ON e.id = m.event_id
+                          WHERE e.network = ?1 ORDER BY m.event_id DESC LIMIT -1 OFFSET ?2)",
+                    params![row[1], MAILS_KEPT_PER_NETWORK],
+                )?;
+                tx.execute(
                     "DELETE FROM honeypot_mails WHERE event_id <=
                          (SELECT event_id FROM honeypot_mails ORDER BY event_id DESC LIMIT 1 OFFSET ?1)",
                     [MAILS_KEPT],
@@ -663,6 +686,44 @@ impl Store {
             Ok(())
         })
         .await
+    }
+
+    /// Whether this is the fake store: nothing in it is ever sent, so any address may look accepted.
+    pub fn is_honeypot_fake(&self) -> bool {
+        self.inner.honeypot.main.is_some()
+    }
+
+    /// Marks the held sends of `login` in the fake store as sent once their time has come, as the
+    /// queue worker does for real ones.
+    pub async fn honeypot_finish_held(&self, login: &str) -> Result<()> {
+        let Some(decoy) = self.inner.honeypot.decoy.get() else { return Ok(()) };
+        let wanted = login_key(login)?;
+        let changed = decoy
+            .write(move |tx| {
+                let due = tx
+                    .prepare(
+                        "SELECT s.id, s.account_id FROM email_submissions s JOIN accounts a ON a.id = s.account_id
+                         WHERE a.login = ?1 AND s.undo_status = 'pending' AND s.send_at <= ?2",
+                    )?
+                    .query_map(params![wanted, now()], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<rusqlite::Result<Vec<(i64, i64)>>>()?;
+                let mut changed = None;
+                for (id, account_id) in due {
+                    let modseq = next_modseq(tx, account_id)?;
+                    tx.execute(
+                        "UPDATE email_submissions SET undo_status = 'final', updated_modseq = ?1 WHERE id = ?2",
+                        [modseq, id],
+                    )?;
+                    record_change(tx, account_id, modseq, "EmailSubmission", id, "updated")?;
+                    changed = Some((account_id, modseq));
+                }
+                Ok(changed)
+            })
+            .await?;
+        if let Some((account_id, modseq)) = changed {
+            decoy.notify_change(account_id, modseq);
+        }
+        Ok(())
     }
 
     /// Logs what `login` queued over the fake JMAP, held sends included, and takes it off the fake
@@ -700,11 +761,18 @@ impl Store {
             })
             .await?;
         for (blob, recipients) in queued {
-            let blob = crate::BlobHash::parse(&blob)?;
             let recipients: Vec<String> = serde_json::from_str(&recipients).unwrap_or_default();
-            let raw = decoy.blob_prefix(&blob, MAIL_KEPT_BYTES).await?;
-            let size = decoy.blob_size(&blob).await?.map_or(raw.len(), |size| size as usize);
-            self.honeypot_log_mail(ip, [login, "jmap", client], &recipients, &raw, size).await?;
+            // One mail that cannot be read or logged must not cost the ones after it.
+            let (raw, size) = match kept_part(decoy, &blob).await {
+                Ok(read) => read,
+                Err(err) => {
+                    tracing::warn!(%err, "reading a mail sent in the honeypot failed");
+                    (Vec::new(), 0)
+                }
+            };
+            if let Err(err) = self.honeypot_log_mail(ip, [login, "jmap", client], &recipients, &raw, size).await {
+                tracing::warn!(%err, "keeping a mail sent in the honeypot failed");
+            }
         }
         Ok(())
     }
@@ -756,9 +824,15 @@ impl Store {
         }
         let counts = &mut logged.1;
         let evidence = matches!(kind, "login" | "block");
-        let mut keys = vec![((crate::limiter::key(address), true), EVENTS_PER_NETWORK_HOUR)];
+        let send = kind == "send";
+        let (narrow_cap, wide_cap) = if send {
+            (SENDS_PER_NETWORK_HOUR, SENDS_PER_WIDE_NETWORK_HOUR)
+        } else {
+            (EVENTS_PER_NETWORK_HOUR, EVENTS_PER_WIDE_NETWORK_HOUR)
+        };
+        let mut keys = vec![((crate::limiter::key(address), true, send), narrow_cap)];
         if let Some(wide) = crate::limiter::wide_key(address).filter(|_| !evidence) {
-            keys.push(((wide, false), EVENTS_PER_WIDE_NETWORK_HOUR));
+            keys.push(((wide, false, send), wide_cap));
         }
         let fits = keys.iter().all(|(key, cap)| match counts.get(key) {
             Some(count) => count < cap,
@@ -1222,6 +1296,55 @@ mod tests {
         assert!(events.iter().any(|event| event.id == first && !event.mail));
     }
 
+    #[tokio::test]
+    async fn held_sends_look_sent_once_they_are_due() {
+        let (_dir, store, _) = server().await;
+        store.add_honeypot_decoy("admin@example.org", "en").await.unwrap();
+        let MailAuth::Decoy(decoy) = login(&store, "admin@example.org", "x", "imap", ATTACKER).await else {
+            panic!("a decoy");
+        };
+        let fake = decoy.store;
+        for send_at in [now() - 1, now() + 600] {
+            let insert = "INSERT INTO email_submissions (account_id, identity_id, email_id, thread_id, envelope, send_at,
+                                                         undo_status, created_modseq, updated_modseq)
+                          SELECT id, 1, 1, 1, '{}', ?1, 'pending', 1, 1 FROM accounts WHERE login = 'admin@example.org'";
+            assert_eq!(fake.write(move |tx| Ok(tx.execute(insert, [send_at])?)).await.unwrap(), 1);
+        }
+        store.honeypot_finish_held("admin@example.org").await.unwrap();
+        let left = "SELECT group_concat(undo_status) FROM (SELECT undo_status FROM email_submissions ORDER BY send_at)";
+        let left: String = fake.read(move |conn| Ok(conn.query_row(left, [], |row| row.get(0))?)).await.unwrap();
+        assert_eq!(left, "final,pending");
+    }
+
+    #[tokio::test]
+    async fn one_network_neither_loses_its_sends_to_other_lines_nor_pushes_out_the_mail_of_others() {
+        let (_dir, store, _) = server().await;
+        let send = async |ip: &str| {
+            let who = ["admin@example.org", "smtp", ""];
+            store.honeypot_log_mail(ip, who, &[], b"Subject: x\r\n\r\n", 14).await.unwrap();
+        };
+        let kept = async |ip: &str| {
+            let events = store.honeypot_events(Some(ip.into()), None, 1000).await.unwrap();
+            (
+                events.iter().filter(|event| event.mail).count() as i64,
+                events.iter().filter(|e| e.kind == "send").count() as i64,
+            )
+        };
+        send("198.51.100.1").await;
+        for _ in 0..EVENTS_PER_NETWORK_HOUR {
+            store.honeypot_log(ATTACKER, "x@example.org", "imap", "", "command", "NOOP").await.unwrap();
+        }
+        for _ in 0..SENDS_PER_NETWORK_HOUR + 5 {
+            send(ATTACKER).await;
+        }
+        assert_eq!(kept(ATTACKER).await, (MAILS_KEPT_PER_NETWORK, SENDS_PER_NETWORK_HOUR));
+        // The next hour: its own oldest go, not those of others.
+        store.inner.honeypot.logged.lock().unwrap().1.clear();
+        send(ATTACKER).await;
+        assert_eq!(kept(ATTACKER).await, (MAILS_KEPT_PER_NETWORK, SENDS_PER_NETWORK_HOUR + 1));
+        assert_eq!(kept("198.51.100.1").await, (1, 1));
+    }
+
     async fn inbox_count(store: &Store, account_id: i64) -> i64 {
         let boxes = store.mailboxes(account_id).await.unwrap();
         boxes.iter().find(|b| b.role == Some(MailboxRole::Inbox)).map(|b| b.total_emails).unwrap_or_default()
@@ -1229,7 +1352,7 @@ mod tests {
 
     #[test]
     fn clean_drops_controls_and_direction_marks() {
-        assert_eq!(clean("a\u{1b}[31mb\u{202E}c\r\nd"), "a[31mbcd");
+        assert_eq!(clean("a\u{1b}[31mb\u{202E}c\r\nd\u{200B}\u{061C}e"), "a[31mbcde");
         assert_eq!(clean(&"x".repeat(1000)).len(), TEXT_MAX);
     }
 

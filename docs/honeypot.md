@@ -87,7 +87,10 @@ lands in a decoy. Every login, real or not, costs exactly one password hash.
   database with its log line and shown in the portal under *What was done*:
   envelope recipients, text and source, as plain text only. Nothing of it is
   rendered or loaded. Mail that goes only to addresses inside the fake store is
-  not kept.
+  not kept. Unknown addresses on the decoy's own domain look accepted and are
+  logged like any other. A backup of the main database holds these mails as long
+  as the backup itself is kept, also past the 90 days below. Opening one is
+  noted in the audit log.
 - Fake account ids follow the real ones with a small random gap, so an id does
   not give the fake mailbox away.
 - Limits: 50 decoys, 50 baits, 10 MB per fake account (also the largest IMAP
@@ -98,8 +101,10 @@ lands in a decoy. Every login, real or not, costs exactly one password hash.
   Past the cap a line costs no write. Logins and blocks count only against
   their own network, not the /48, and are never pushed out by newer lines. Attacker text is cut to 300 characters and stripped of control
   characters before it is stored; the portal shows it as plain text. Of the mails
-  a decoy tried to send the newest 500 are kept, each with its first 64 KB and
-  its first 100 recipients.
+  a decoy tried to send the newest 500 are kept, at most 50 per network, each
+  with its first 64 KB and its first 100 recipients. Sends have their own share
+  of the log: 50 per network and hour, 100 per IPv6 /48; what goes past it is
+  not logged.
 - Retention: log entries and the mails kept with them are deleted after 90 days, blocks once they ran out.
   The admin overview lists the newest 500 blocks.
 
