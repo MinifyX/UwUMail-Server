@@ -285,7 +285,10 @@ async fn report(ctx: &Context, egress: &Egress, item: &TlsRptDue, local: &HashSe
     let report_id = item.report_id.clone().unwrap_or_else(|| {
         format!("{}.{}.{}@{}", date.get(..10).unwrap_or_default(), domain, random_id(), ctx.hostname)
     });
-    let sessions = ctx.store.tls_rpt_sessions(item.day, &domain).await.unwrap_or_default();
+    let (sessions, unread) = match ctx.store.tls_rpt_sessions(item.day, &domain).await {
+        Ok(sessions) => (sessions, None),
+        Err(err) => (Vec::new(), Some(err)),
+    };
     let successful = sessions.iter().filter(|row| row.session.result_type.is_none()).map(|row| row.count).sum();
     let failed = sessions.iter().filter(|row| row.session.result_type.is_some()).map(|row| row.count).sum();
     let outcome = |status: &str, destinations: Vec<String>, error: String| TlsRptOutcome {
@@ -298,6 +301,9 @@ async fn report(ctx: &Context, egress: &Egress, item: &TlsRptDue, local: &HashSe
         successful,
         failed,
     };
+    if let Some(err) = unread {
+        return outcome("failed", Vec::new(), format!("reading the sessions: {err}"));
+    }
     if sessions.is_empty() || is_local(&domain, local) {
         return outcome("skipped", Vec::new(), String::new());
     }

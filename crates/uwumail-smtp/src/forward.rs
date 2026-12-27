@@ -144,9 +144,17 @@ pub(crate) async fn send(
             // People on this server get it directly; their own forwarding does not apply again.
             // A target without a mailbox of its own passes it on once more, or takes nothing.
             Some(target_account) => {
-                let Some(target_account) = ctx.store.delivery_target(*target_account).await.ok().flatten() else {
-                    tracing::warn!(forwarder = %forwarder.name, to = %address, "the target takes no mail");
-                    continue;
+                let target_account = match ctx.store.delivery_target(*target_account).await {
+                    Ok(Some(target)) => target,
+                    Ok(None) => {
+                        tracing::warn!(forwarder = %forwarder.name, to = %address, "the target takes no mail");
+                        continue;
+                    }
+                    Err(err) => {
+                        failed = true;
+                        tracing::warn!(%err, forwarder = %forwarder.name, to = %address, "looking up a forwarding target failed");
+                        continue;
+                    }
                 };
                 let request = IngestRequest {
                     account_id: target_account,
@@ -200,15 +208,22 @@ pub(crate) async fn send(
         let sender_domain = envelope_from.rsplit_once('@').map(|(_, domain)| domain).unwrap_or_default();
         // Our own sender keeps its address only when the checks proved it; otherwise it is
         // rewritten like anybody else's.
-        let own_sender = forwarder.proof.envelope && ctx.store.is_local_domain(sender_domain).await.unwrap_or(false);
+        let own_sender = forwarder.proof.envelope
+            && match ctx.store.is_local_domain(sender_domain).await {
+                Ok(local) => local,
+                Err(err) => {
+                    tracing::error!(%err, forwarder = %forwarder.name, "looking up the sender's domain failed");
+                    return outcome(reached, true);
+                }
+            };
         let return_path = if envelope_from.is_empty() || own_sender {
             envelope_from.to_owned()
         } else {
             match srs::secret(&ctx.store).await {
-                Some(secret) => srs::rewrite(&secret, envelope_from, our_domain),
-                None => {
-                    tracing::error!(forwarder = %forwarder.name, "no SRS secret, not forwarding to other servers");
-                    return outcome(reached, failed);
+                Ok(secret) => srs::rewrite(&secret, envelope_from, our_domain),
+                Err(err) => {
+                    tracing::error!(%err, forwarder = %forwarder.name, "no SRS secret, not forwarding to other servers");
+                    return outcome(reached, true);
                 }
             }
         };

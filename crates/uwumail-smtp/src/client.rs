@@ -12,7 +12,7 @@ use rustls::ClientConfig;
 use rustls_pki_types::ServerName;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 use tokio_rustls::TlsConnector;
 
 use crate::Context;
@@ -70,14 +70,16 @@ pub struct Capabilities {
     pub size: Option<usize>,
     pub smtputf8: bool,
     pub eight_bit_mime: bool,
-    pub auth_plain: bool,
-    pub auth_login: bool,
 }
 
 pub struct Client {
     stream: Stream,
     pending: Vec<u8>,
     command_timeout: Duration,
+    /// When the commands of the whole session have to be done; the message itself has its own limit.
+    deadline: Option<Instant>,
+    /// The last EHLO offered `AUTH LOGIN` but not `PLAIN`.
+    login_only: bool,
     /// The address the connection leaves from, when it starts on this machine.
     local_ip: Option<IpAddr>,
 }
@@ -98,7 +100,27 @@ impl Client {
                 (Box::new(socket) as BoxIo, local_ip)
             }
         };
-        Ok(Client { stream: Stream::Plain(stream), pending: Vec::new(), command_timeout, local_ip })
+        Ok(Client {
+            stream: Stream::Plain(stream),
+            pending: Vec::new(),
+            command_timeout,
+            deadline: None,
+            login_only: false,
+            local_ip,
+        })
+    }
+
+    /// Ends the session at `deadline`, however busy the other side keeps it.
+    pub fn until(mut self, deadline: Instant) -> Client {
+        self.deadline = Some(deadline);
+        self
+    }
+
+    /// How long the next command may take.
+    fn command_limit(&self) -> Duration {
+        self.deadline.map_or(self.command_timeout, |deadline| {
+            self.command_timeout.min(deadline.saturating_duration_since(Instant::now()))
+        })
     }
 
     /// The address the connection leaves from, if it starts on this machine.
@@ -112,9 +134,9 @@ impl Client {
 
     /// Upgrades the connection to TLS (after STARTTLS, or right away for implicit TLS).
     pub async fn tls_handshake(self, config: Arc<ClientConfig>, host: &str) -> std::io::Result<Client> {
-        let Client { stream, pending, command_timeout, local_ip } = self;
+        let Client { stream, pending, command_timeout, deadline, login_only, local_ip } = self;
         let Stream::Plain(socket) = stream else {
-            return Ok(Client { stream, pending, command_timeout, local_ip });
+            return Ok(Client { stream, pending, command_timeout, deadline, login_only, local_ip });
         };
         let name = ServerName::try_from(host.trim_end_matches('.').to_owned())
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidInput, err))?;
@@ -122,15 +144,23 @@ impl Client {
             .await
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "TLS handshake timed out"))??;
         // Nothing the server sent before the handshake may be trusted afterwards.
-        Ok(Client { stream: Stream::Client(Box::new(tls)), pending: Vec::new(), command_timeout, local_ip })
+        let (stream, pending) = (Stream::Client(Box::new(tls)), Vec::new());
+        Ok(Client { stream, pending, command_timeout, deadline, login_only, local_ip })
     }
 
     /// Reads one complete (possibly multi-line) reply.
     pub async fn read_reply(&mut self) -> std::io::Result<Reply> {
-        self.read_reply_with(self.command_timeout).await
+        self.read_reply_with(self.command_limit()).await
     }
 
+    /// `limit` is for the whole reply: one that comes a few bytes at a time does not start it anew.
     pub async fn read_reply_with(&mut self, limit: Duration) -> std::io::Result<Reply> {
+        timeout(limit, self.next_reply())
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "the server did not answer in time"))?
+    }
+
+    async fn next_reply(&mut self) -> std::io::Result<Reply> {
         let mut lines: Vec<String> = Vec::new();
         let mut buf = [0u8; 4096];
         loop {
@@ -157,9 +187,7 @@ impl Client {
             if self.pending.len() > 64 * 1024 {
                 return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "SMTP reply line too long"));
             }
-            let read = timeout(limit, self.stream.read(&mut buf)).await.map_err(|_| {
-                std::io::Error::new(std::io::ErrorKind::TimedOut, "the server did not answer in time")
-            })??;
+            let read = self.stream.read(&mut buf).await?;
             if read == 0 {
                 return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the server closed the connection"));
             }
@@ -173,7 +201,7 @@ impl Client {
     }
 
     async fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
-        timeout(self.command_timeout, async {
+        timeout(self.command_limit(), async {
             self.stream.write_all(bytes).await?;
             self.stream.flush().await
         })
@@ -184,6 +212,7 @@ impl Client {
     pub async fn ehlo(&mut self, hostname: &str) -> std::io::Result<(Reply, Capabilities)> {
         let reply = self.send(&format!("EHLO {hostname}\r\n")).await?;
         let mut caps = Capabilities::default();
+        let (mut plain, mut login) = (false, false);
         if reply.is_positive() {
             for line in reply.text.lines().skip(1) {
                 let upper = line.to_ascii_uppercase();
@@ -195,18 +224,30 @@ impl Client {
                     Some("SIZE") => caps.size = words.next().and_then(|s| s.parse().ok()).filter(|&s| s > 0),
                     Some("AUTH") => {
                         for mechanism in words {
-                            caps.auth_plain |= mechanism == "PLAIN";
-                            caps.auth_login |= mechanism == "LOGIN";
+                            plain |= mechanism == "PLAIN";
+                            login |= mechanism == "LOGIN";
                         }
                     }
                     _ => {}
                 }
             }
         }
+        self.login_only = login && !plain;
         Ok((reply, caps))
     }
 
-    pub async fn auth_plain(&mut self, username: &str, password: &str) -> std::io::Result<Reply> {
+    /// Logs in with a password: `AUTH PLAIN`, or `LOGIN` at a server that offers only that.
+    pub async fn auth_password(&mut self, username: &str, password: &str) -> std::io::Result<Reply> {
+        if self.login_only {
+            let mut reply = self.send("AUTH LOGIN\r\n").await?;
+            for answer in [username, password] {
+                if reply.code != 334 {
+                    return Ok(reply);
+                }
+                reply = self.send(&format!("{}\r\n", BASE64.encode(answer))).await?;
+            }
+            return Ok(reply);
+        }
         let mut token = Vec::with_capacity(username.len() + password.len() + 2);
         token.push(0);
         token.extend_from_slice(username.as_bytes());
@@ -283,6 +324,64 @@ mod tests {
 
     use super::*;
 
+    fn client_on(stream: tokio::io::DuplexStream) -> Client {
+        Client {
+            stream: Stream::Plain(Box::new(stream)),
+            pending: Vec::new(),
+            command_timeout: Duration::from_secs(5),
+            local_ip: None,
+            deadline: None,
+            login_only: false,
+        }
+    }
+
+    /// A server that sends a byte now and then stays inside no timeout for ever: the limit counts
+    /// for the whole reply, and the deadline for the whole attempt.
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_that_drips_in_runs_out_of_time() {
+        async fn drip(limit: impl FnOnce(Client) -> Client) -> Duration {
+            let (ours, mut theirs) = tokio::io::duplex(4096);
+            let server = tokio::spawn(async move {
+                while theirs.write_all(b"2").await.is_ok() {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            });
+            let begun = tokio::time::Instant::now();
+            assert!(limit(client_on(ours)).send("NOOP").await.is_err());
+            server.abort();
+            begun.elapsed()
+        }
+        assert_eq!(drip(|client| client).await.as_secs(), 5);
+        let soon = Instant::now() + Duration::from_secs(2);
+        assert!(drip(move |client| client.until(soon)).await.as_secs() <= 2);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_only_offers_login_gets_login() {
+        let (ours, theirs) = tokio::io::duplex(4096);
+        let server = tokio::spawn(async move {
+            let mut theirs = BufReader::new(theirs);
+            let mut heard = Vec::new();
+            for reply in [
+                "250-mx.example.net\r\n250 AUTH LOGIN\r\n",
+                "334 VXNlcm5hbWU6\r\n",
+                "334 UGFzc3dvcmQ6\r\n",
+                "235 2.7.0 Accepted\r\n",
+            ] {
+                let mut line = String::new();
+                theirs.read_line(&mut line).await.unwrap();
+                heard.push(line);
+                theirs.get_mut().write_all(reply.as_bytes()).await.unwrap();
+            }
+            heard
+        });
+        let mut client = client_on(ours);
+        client.ehlo("mx.example.org").await.unwrap();
+        assert_eq!(client.auth_password("mini", "secret").await.unwrap().code, 235);
+        let heard = server.await.unwrap();
+        assert_eq!(heard[1..], ["AUTH LOGIN\r\n", "bWluaQ==\r\n", "c2VjcmV0\r\n"]);
+    }
+
     /// XOAUTH2 as Microsoft and Google answer it: 235 for a good token; for a bad one a 334 with the
     /// reason, the empty line the client owes it, and then the no.
     #[tokio::test]
@@ -303,12 +402,7 @@ mod tests {
             }
             heard
         });
-        let mut client = Client {
-            stream: Stream::Plain(Box::new(ours)),
-            pending: Vec::new(),
-            command_timeout: Duration::from_secs(5),
-            local_ip: None,
-        };
+        let mut client = client_on(ours);
         assert_eq!(client.auth_xoauth2("mini@example.org", "good").await.unwrap().code, 235);
         assert_eq!(client.auth_xoauth2("mini@example.org", "bad").await.unwrap().code, 535);
         let heard = server.await.unwrap();

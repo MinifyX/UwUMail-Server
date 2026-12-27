@@ -22,6 +22,9 @@ use crate::{Context, Smtp, abuse, now};
 /// How long claimed recipients stay reserved for one delivery attempt.
 const LEASE_SECS: i64 = 3600;
 const MAX_HOSTS: usize = 5;
+/// How long the commands to all servers of a domain may take together in one attempt. The message
+/// itself has its own limit on top.
+const ATTEMPT_LIMIT: Duration = Duration::from_secs(15 * 60);
 const MAX_ADDRESSES_PER_HOST: usize = 3;
 /// How long mail Microsoft blocks is kept to try again (docs/microsoft.md): getting an address off
 /// its list takes a day or two, and the mail can go then instead of coming back.
@@ -219,12 +222,9 @@ async fn deliver_group(ctx: &Context, message: QueuedMessage, domain: String, re
         }
     }
 
-    if !failed.is_empty() && !raw.is_empty() {
-        dsn::bounce(ctx, &message.return_path, &raw, &failed).await;
-    }
-    if !delayed.is_empty() && !raw.is_empty() {
-        dsn::delayed(ctx, &message.return_path, &raw, &delayed).await;
-    }
+    // Without the content (it was lost) the notice just has no headers of the message.
+    dsn::bounce(ctx, &message.return_path, &raw, message.created_at, &failed).await;
+    dsn::delayed(ctx, &message.return_path, &raw, message.created_at, &delayed).await;
     // Many addresses that do not exist is what sending to a bought list looks like. Only mail the
     // person sent counts (their own return path, not a forward or a vacation reply, which go out
     // with somebody else's or none), and one strike per message and domain, however many
@@ -432,8 +432,9 @@ async fn sender_route(ctx: &Context, account_id: Option<i64>, return_path: &str)
         Ok(Some(sender)) => sender,
         Ok(None) => return Ok(None),
         Err(err) => {
+            // Going out another way is what the provider's DMARC policy refuses, so it waits.
             tracing::warn!(%err, "looking up the outgoing server of a fetched address failed");
-            return Ok(None);
+            return Err(Outcome::Deferred(format!("451 4.3.0 {err}")));
         }
     };
     // A mailbox that signs in at Microsoft or Google sends with an access token. Without one the
@@ -619,7 +620,8 @@ async fn deliver_domain(
         Err(outcome) => return everyone(outcome),
     };
     let mut last_error = format!("no mail server for {domain} could be reached");
-    for target in &targets {
+    let deadline = tokio::time::Instant::now() + ATTEMPT_LIMIT;
+    'targets: for target in &targets {
         if target.dane == Dane::Bogus {
             // RFC 7672, section 2.2: an MX host whose TLSA records do not validate is not used.
             if let Some(report) = &target.report {
@@ -629,7 +631,10 @@ async fn deliver_domain(
             continue;
         }
         for addr in &target.addrs {
-            match session(ctx, target, *addr, message, raw, recipients).await {
+            if tokio::time::Instant::now() >= deadline {
+                break 'targets;
+            }
+            match session(ctx, target, *addr, deadline, message, raw, recipients).await {
                 Ok(outcomes) => return outcomes,
                 Err(error) => {
                     tracing::debug!(host = %target.host, %addr, %error, "delivery attempt failed");
@@ -651,6 +656,7 @@ async fn session(
     ctx: &Context,
     target: &Target,
     addr: SocketAddr,
+    deadline: tokio::time::Instant,
     message: &QueuedMessage,
     raw: &[u8],
     recipients: &[QueueRecipient],
@@ -671,7 +677,8 @@ async fn session(
         Duration::from_secs(settings.command_timeout_secs),
     )
     .await
-    .map_err(io)?;
+    .map_err(io)?
+    .until(deadline);
     if relay.is_some_and(|r| r.security == RelaySecurity::Tls) {
         client = client.tls_handshake(ctx.client_tls.verified.clone(), &target.host).await.map_err(io)?;
     }
@@ -763,7 +770,7 @@ async fn session(
         let reply = if relay.oauth {
             client.auth_xoauth2(username, password).await
         } else {
-            client.auth_plain(username, password).await
+            client.auth_password(username, password).await
         }
         .map_err(io)?;
         if !reply.is_positive() {
@@ -798,7 +805,10 @@ async fn session(
     if caps.eight_bit_mime && !raw.is_ascii() {
         mail_from.push_str(" BODY=8BITMIME");
     }
-    if needs_utf8 {
+    // Headers in UTF-8 need the extension too (RFC 6531). A server without it still gets such a
+    // message, as from everybody else; most take it.
+    let utf8_headers = std::str::from_utf8(crate::headers::header_block(raw)).is_ok_and(|block| !block.is_ascii());
+    if needs_utf8 || (utf8_headers && caps.smtputf8) {
         mail_from.push_str(" SMTPUTF8");
     }
     mail_from.push_str("\r\n");

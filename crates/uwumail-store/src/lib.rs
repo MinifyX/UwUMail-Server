@@ -466,6 +466,17 @@ impl Store {
         self.write(move |tx| db::set_setting(tx, &key, &value)).await
     }
 
+    /// The setting's value, stored as `value` first when there is none yet. Two callers at once
+    /// get the same one.
+    pub async fn setting_or_insert(&self, key: &str, value: &str) -> Result<String> {
+        let (key, value) = (key.to_owned(), value.to_owned());
+        self.write(move |tx| match db::get_setting(tx, &key)? {
+            Some(known) => Ok(known),
+            None => db::set_setting(tx, &key, &value).map(|()| value),
+        })
+        .await
+    }
+
     /// Returns whether the setting existed.
     pub async fn delete_setting(&self, key: &str) -> Result<bool> {
         let key = key.to_owned();
