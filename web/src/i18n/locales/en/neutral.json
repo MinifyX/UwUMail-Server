@@ -1749,6 +1749,19 @@
         "empty": {
           "title": "Nothing yet",
           "body": "As soon as someone uses a trap, it shows up here."
+        },
+        "mail": {
+          "open": "View mail",
+          "title": "Withheld mail",
+          "from": "From",
+          "to": "To",
+          "more": "and {{count}} more",
+          "subject": "Subject",
+          "size": "Size",
+          "cut": "Only the start of the mail is kept.",
+          "text": "Text of the mail",
+          "noText": "The mail has no readable text.",
+          "source": "Source"
         }
       },
       "kinds": {

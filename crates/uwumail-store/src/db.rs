@@ -132,6 +132,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0123_drop_prm_space_receipts.sql"),
     include_str!("migrations/0124_calendar_alert_marks.sql"),
     include_str!("migrations/0125_filing_private.sql"),
+    include_str!("migrations/0126_honeypot_mails.sql"),
 ];
 const MAX_IDLE_READERS: usize = 8;
 

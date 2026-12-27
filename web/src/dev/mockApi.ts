@@ -113,6 +113,7 @@ import type {
   MicrosoftIssue,
   MicrosoftIssues,
   RefusedMail,
+  HoneypotMail,
   HoneypotView,
 } from "@/lib/api";
 import { guessSenderKind } from "@/features/spam/senders";
@@ -923,11 +924,33 @@ function log(action: string, target: string, details: Record<string, unknown> = 
 const problem = (status: number, code: string): [number, unknown] => [status, { code, detail: code }];
 const link = () => ({ path: `/password/mock-${Math.random().toString(36).slice(2)}`, expiresAt: now + 7 * 86_400 });
 
+const mockHoneypotMail: HoneypotMail = {
+  recipients: ["collector@example.net"],
+  recipientCount: 1,
+  size: 211,
+  cut: false,
+  from: "admin@example.com",
+  subject: "SMTP Verification Test",
+  text: "SMTP test: mail.example.com:587 works.",
+  raw: "From: admin@example.com\nTo: collector@example.net\nSubject: SMTP Verification Test\n\nSMTP test: mail.example.com:587 works.",
+};
+
 const mockHoneypot: HoneypotView = {
   decoys: [{ login: "admin@example.com", language: "en", createdAt: now - 86400 * 9, hidden: false }],
   baits: [{ login: "backup@example.com", language: "de", createdAt: now - 86400 * 30, hidden: false }],
   suggestions: ["test@example.com", "admin@example.com"],
   events: [
+    {
+      id: 4,
+      at: now - 540,
+      ip: "203.0.113.7",
+      login: "admin@example.com",
+      protocol: "smtp",
+      client: "scanner.example.net",
+      kind: "send",
+      detail: "1 recipients, 211 bytes, SMTP Verification Test",
+      mail: true,
+    },
     {
       id: 3,
       at: now - 600,
@@ -937,6 +960,7 @@ const mockHoneypot: HoneypotView = {
       client: "python-requests/2.32",
       kind: "request",
       detail: "Email/query, Email/get",
+      mail: false,
     },
     {
       id: 2,
@@ -947,6 +971,7 @@ const mockHoneypot: HoneypotView = {
       client: "",
       kind: "command",
       detail: "FETCH 1:* (BODY[])",
+      mail: false,
     },
     {
       id: 1,
@@ -957,6 +982,7 @@ const mockHoneypot: HoneypotView = {
       client: "",
       kind: "login",
       detail: "",
+      mail: false,
     },
   ],
   blocks: [
@@ -3368,6 +3394,7 @@ const routes: [string, RegExp, Handler][] = [
     },
   ],
   ["GET", /^\/api\/admin\/honeypot$/, () => [200, mockHoneypot]],
+  ["GET", /^\/api\/admin\/honeypot\/mails\/\d+$/, () => [200, mockHoneypotMail]],
   [
     "POST",
     /^\/api\/admin\/honeypot\/(decoys|baits)$/,

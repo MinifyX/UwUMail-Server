@@ -1781,6 +1781,19 @@
         "empty": {
           "title": "Rien pour l'instant",
           "body": "Dès que quelqu'un utilise un piège, cela apparaît ici."
+        },
+        "mail": {
+          "open": "Voir le mail",
+          "title": "Mail retenu",
+          "from": "De",
+          "to": "À",
+          "more": "et {{count}} de plus",
+          "subject": "Objet",
+          "size": "Taille",
+          "cut": "Seul le début du mail est conservé.",
+          "text": "Texte du mail",
+          "noText": "Le mail ne contient aucun texte lisible.",
+          "source": "Source"
         }
       },
       "kinds": {

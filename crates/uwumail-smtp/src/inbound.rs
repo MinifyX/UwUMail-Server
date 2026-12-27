@@ -659,7 +659,7 @@ struct Session {
     account: Option<Account>,
     /// Logged in to the honeypot (docs/honeypot.md): everything looks fine, nothing is sent.
     decoy: Option<Box<uwumail_store::Decoy>>,
-    decoy_recipients: usize,
+    decoy_recipients: Vec<String>,
     envelope: Option<Envelope>,
     recipients: Vec<Recipient>,
     message: Vec<u8>,
@@ -680,7 +680,7 @@ impl Session {
             helo: None,
             account: None,
             decoy: None,
-            decoy_recipients: 0,
+            decoy_recipients: Vec::new(),
             envelope: None,
             recipients: Vec::new(),
             message: Vec::new(),
@@ -923,7 +923,7 @@ impl Session {
     fn reset_transaction(&mut self) {
         self.envelope = None;
         self.recipients.clear();
-        self.decoy_recipients = 0;
+        self.decoy_recipients.clear();
         self.message.clear();
         self.message_too_big = false;
     }
@@ -944,7 +944,7 @@ impl Session {
             Request::Mail { from } => self.mail(from).await,
             Request::Rcpt { to } => self.rcpt(to).await,
             Request::Data => {
-                if self.recipients.is_empty() && self.decoy_recipients == 0 {
+                if self.recipients.is_empty() && self.decoy_recipients.is_empty() {
                     self.error("503 5.5.1 Send MAIL and RCPT first\r\n").await?;
                     return Ok(Next::Continue);
                 }
@@ -952,7 +952,7 @@ impl Session {
                 Ok(Next::Data)
             }
             Request::Bdat { chunk_size, is_last } => {
-                if self.recipients.is_empty() && self.decoy_recipients == 0 {
+                if self.recipients.is_empty() && self.decoy_recipients.is_empty() {
                     return Ok(Next::BdatDiscard(chunk_size));
                 }
                 Ok(Next::Bdat { size: chunk_size, last: is_last })
@@ -1352,11 +1352,11 @@ impl Session {
             return Ok(Next::Continue);
         };
         if self.decoy.is_some() {
-            if self.recipients.len() + self.decoy_recipients >= ctx.live().smtp.max_recipients {
+            if self.recipients.len() + self.decoy_recipients.len() >= ctx.live().smtp.max_recipients {
                 self.reply("452 4.5.3 Too many recipients\r\n").await?;
                 return Ok(Next::Continue);
             }
-            self.decoy_recipients += 1;
+            self.decoy_recipients.push(format!("{local}@{domain}"));
             self.reply("250 2.1.5 Recipient OK\r\n").await?;
             return Ok(Next::Continue);
         }
@@ -1610,12 +1610,11 @@ impl Session {
             return self.reply("503 5.5.1 Send MAIL first\r\n").await;
         };
         if let Some(decoy) = &self.decoy {
-            // Looks queued, goes nowhere: only noted in the honeypot's log.
+            // Looks queued, goes nowhere: only kept in the honeypot's log.
             let recipients = std::mem::take(&mut self.decoy_recipients);
-            let subject = headers::first_value(&raw, "Subject").unwrap_or_default();
-            let detail = format!("{recipients} recipients, {} bytes, {subject}", raw.len());
             let peer = self.peer.to_string();
-            if let Err(err) = decoy.store.honeypot_log(&peer, &decoy.account.login, "smtp", "", "send", &detail).await {
+            let who = [decoy.account.login.as_str(), "smtp", ""];
+            if let Err(err) = decoy.store.honeypot_log_mail(&peer, who, &recipients, &raw, raw.len()).await {
                 tracing::warn!(%err, "honeypot log failed");
             }
             return self.reply(&format!("250 2.0.0 Message queued as {}\r\n", crate::random_id())).await;

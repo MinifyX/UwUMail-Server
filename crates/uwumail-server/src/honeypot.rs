@@ -133,12 +133,14 @@ async fn switch(State(honeypot): State<Arc<Honeypot>>, request: Request, next: N
     let path = request.uri().path().to_owned();
     let protocol = if path.starts_with("/jmap") || path.starts_with("/.well-known/jmap") { "jmap" } else { "dav" };
     let client = user_agent(request.headers());
+    let mut sends = false;
     let (request, detail) = if request.method() == Method::POST && path.starts_with("/jmap/api") {
         let (parts, body) = request.into_parts();
         let Ok(bytes) = axum::body::to_bytes(body, uwumail_jmap::MAX_REQUEST_BYTES).await else {
             return StatusCode::PAYLOAD_TOO_LARGE.into_response();
         };
         let detail = method_names(&bytes);
+        sends = detail.contains("EmailSubmission/set");
         (Request::from_parts(parts, Body::from(bytes)), detail)
     } else {
         let detail = format!("{} {path}", request.method());
@@ -155,6 +157,9 @@ async fn switch(State(honeypot): State<Arc<Honeypot>>, request: Request, next: N
         Ok(response) => response,
         Err(never) => match never {},
     };
+    if sends && let Err(err) = honeypot.store.honeypot_log_queued(&ip, &login, &client).await {
+        tracing::warn!(%err, "keeping a mail sent in the honeypot failed");
+    }
     if !path.starts_with("/jmap/eventsource") {
         return response;
     }

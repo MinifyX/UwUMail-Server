@@ -1749,6 +1749,19 @@
         "empty": {
           "title": "Nog niets",
           "body": "Zodra iemand een val gebruikt, verschijnt het hier."
+        },
+        "mail": {
+          "open": "Mail bekijken",
+          "title": "Tegengehouden mail",
+          "from": "Van",
+          "to": "Aan",
+          "more": "en nog {{count}}",
+          "subject": "Onderwerp",
+          "size": "Grootte",
+          "cut": "Alleen het begin van de mail is bewaard.",
+          "text": "Tekst van de mail",
+          "noText": "De mail heeft geen leesbare tekst.",
+          "source": "Bron"
         }
       },
       "kinds": {

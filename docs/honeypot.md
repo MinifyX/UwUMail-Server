@@ -62,7 +62,7 @@ lands in a decoy. Every login, real or not, costs exactly one password hash.
 | Protocol | Behaviour |
 |---|---|
 | IMAP | login works, the session sees only the fake mailbox |
-| SMTP submission | login works, every message gets `250` and a made-up queue id, and is dropped |
+| SMTP submission | login works, every message gets `250` and a made-up queue id, goes nowhere and is kept for the admin |
 | JMAP, CalDAV, CardDAV | Basic auth with a decoy login goes to a separate router over the fake store |
 | Portal login, webmail | the login works and gets a fake session: the webmail shows the fake mailbox over the fake JMAP router, the portal answers only the few calls the webmail needs (session, preferences, webmail flag, logout), nothing of the admin area or the account pages |
 | ManageSieve | refused like an unknown login |
@@ -83,6 +83,11 @@ lands in a decoy. Every login, real or not, costs exactly one password hash.
   backups only run on the main store. What the fake JMAP queues
   (`EmailSubmission`) is deleted within the hour, together with held sends and
   every message file nothing refers to any more.
+- What a decoy login tried to send, over SMTP or JMAP, is kept in the main
+  database with its log line and shown in the portal under *What was done*:
+  envelope recipients, text and source, as plain text only. Nothing of it is
+  rendered or loaded. Mail that goes only to addresses inside the fake store is
+  not kept.
 - Fake account ids follow the real ones with a small random gap, so an id does
   not give the fake mailbox away.
 - Limits: 50 decoys, 50 baits, 10 MB per fake account (also the largest IMAP
@@ -92,8 +97,10 @@ lands in a decoy. Every login, real or not, costs exactly one password hash.
   log entries per network and hour, 1,000 per IPv6 /48, and 50,000 in all.
   Past the cap a line costs no write. Logins and blocks count only against
   their own network, not the /48, and are never pushed out by newer lines. Attacker text is cut to 300 characters and stripped of control
-  characters before it is stored; the portal shows it as plain text.
-- Retention: log entries are deleted after 90 days, blocks once they ran out.
+  characters before it is stored; the portal shows it as plain text. Of the mails
+  a decoy tried to send the newest 500 are kept, each with its first 64 KB and
+  its first 100 recipients.
+- Retention: log entries and the mails kept with them are deleted after 90 days, blocks once they ran out.
   The admin overview lists the newest 500 blocks.
 
 ### Content

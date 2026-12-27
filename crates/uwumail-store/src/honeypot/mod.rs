@@ -40,6 +40,10 @@ const EVENTS_PER_WIDE_NETWORK_HOUR: i64 = 1_000;
 /// Networks the log counts in memory per hour; past that, new networks are not logged until the hour turns.
 const LOG_NETWORKS_COUNTED: usize = 100_000;
 const EVENTS_KEPT: i64 = 50_000;
+/// The newest mails a decoy tried to send are kept, each up to [`MAIL_KEPT_BYTES`]: 32 MB at most.
+const MAILS_KEPT: i64 = 500;
+const MAIL_KEPT_BYTES: usize = 64 * 1024;
+const MAIL_RECIPIENTS_KEPT: usize = 100;
 /// How long the log and expired blocks are kept (docs/honeypot.md).
 pub const HONEYPOT_RETENTION_SECS: i64 = 90 * 86_400;
 /// At most this many blocks in the admin overview.
@@ -170,6 +174,25 @@ pub struct HoneypotEvent {
     pub client: String,
     pub kind: String,
     pub detail: String,
+    /// The mail of this line is kept: [`Store::honeypot_mail`].
+    pub mail: bool,
+}
+
+/// A mail someone tried to send through a decoy, as text to look at.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HoneypotMail {
+    /// The first [`MAIL_RECIPIENTS_KEPT`] of `recipient_count`.
+    pub recipients: Vec<String>,
+    pub recipient_count: i64,
+    /// Bytes of the whole message.
+    pub size: i64,
+    /// Only the beginning was kept.
+    pub cut: bool,
+    pub from: String,
+    pub subject: String,
+    pub text: String,
+    pub raw: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -193,12 +216,16 @@ pub struct HoneypotAlert {
 /// Cuts `text` to [`TEXT_MAX`] characters without control or direction-changing characters, so
 /// whatever an attacker typed shows as the text it is.
 pub(crate) fn clean(text: &str) -> String {
-    text.chars()
-        .filter(|c| {
-            !c.is_control() && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}')
-        })
-        .take(TEXT_MAX)
-        .collect()
+    text.chars().filter(|c| harmless(*c)).take(TEXT_MAX).collect()
+}
+
+/// The same for a whole mail: uncut, with its lines and tabs.
+fn clean_lines(text: &str) -> String {
+    text.chars().filter(|c| matches!(c, '\n' | '\t') || harmless(*c)).collect()
+}
+
+fn harmless(c: char) -> bool {
+    !c.is_control() && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}')
 }
 
 fn network_of(ip: &str) -> Option<IpAddr> {
@@ -568,6 +595,40 @@ impl Store {
         kind: &str,
         detail: &str,
     ) -> Result<()> {
+        self.honeypot_log_with(ip, [login, protocol, client, kind, detail], None).await
+    }
+
+    /// Logs a mail a decoy tried to send, and keeps it for the admin to read. `raw` may be only the
+    /// beginning of its `size` bytes.
+    pub async fn honeypot_log_mail(
+        &self,
+        ip: &str,
+        [login, protocol, client]: [&str; 3],
+        recipients: &[String],
+        raw: &[u8],
+        size: usize,
+    ) -> Result<()> {
+        let subject = mail_parser::MessageParser::new()
+            .parse_headers(&raw[..raw.len().min(MAIL_KEPT_BYTES)])
+            .and_then(|mail| mail.subject().map(str::to_owned))
+            .unwrap_or_default();
+        let detail = format!("{} recipients, {size} bytes, {subject}", recipients.len());
+        let kept: Vec<String> = recipients.iter().take(MAIL_RECIPIENTS_KEPT).map(|address| clean(address)).collect();
+        let mail = (
+            serde_json::json!(kept).to_string(),
+            recipients.len() as i64,
+            size as i64,
+            raw[..raw.len().min(MAIL_KEPT_BYTES)].to_vec(),
+        );
+        self.honeypot_log_with(ip, [login, protocol, client, "send", &detail], Some(mail)).await
+    }
+
+    async fn honeypot_log_with(
+        &self,
+        ip: &str,
+        [login, protocol, client, kind, detail]: [&str; 5],
+        mail: Option<(String, i64, i64, Vec<u8>)>,
+    ) -> Result<()> {
         let home = self.honeypot_home();
         let at = now();
         if !home.may_log(address_of(ip), kind, at) {
@@ -587,9 +648,100 @@ impl Store {
                 "DELETE FROM honeypot_events WHERE id <= ?1 AND kind NOT IN ('login', 'block')",
                 [id - EVENTS_KEPT],
             )?;
+            if let Some((recipients, count, size, raw)) = mail {
+                tx.execute(
+                    "INSERT INTO honeypot_mails (event_id, recipients, recipient_count, size, raw)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![id, recipients, count, size, raw],
+                )?;
+                tx.execute(
+                    "DELETE FROM honeypot_mails WHERE event_id <=
+                         (SELECT event_id FROM honeypot_mails ORDER BY event_id DESC LIMIT 1 OFFSET ?1)",
+                    [MAILS_KEPT],
+                )?;
+            }
             Ok(())
         })
         .await
+    }
+
+    /// Logs what `login` queued over the fake JMAP, held sends included, and takes it off the fake
+    /// queue. What went only to addresses inside the fake store is never queued.
+    pub async fn honeypot_log_queued(&self, ip: &str, login: &str, client: &str) -> Result<()> {
+        let Some(decoy) = self.inner.honeypot.decoy.get() else { return Ok(()) };
+        let wanted = login_key(login)?;
+        let queued: Vec<(String, String)> = decoy
+            .write(move |tx| {
+                let account = "(SELECT id FROM accounts WHERE login = ?1)";
+                let mut found = tx
+                    .prepare(&format!(
+                        "SELECT blob_hash, (SELECT json_group_array(address) FROM queue_recipients WHERE message_id = m.id)
+                         FROM queue_messages m WHERE account_id = {account} ORDER BY id"
+                    ))?
+                    .query_map([&wanted], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let held = tx
+                    .prepare(&format!(
+                        "SELECT held_blob, (SELECT json_group_array(value ->> 'email') FROM json_each(envelope, '$.rcptTo'))
+                         FROM email_submissions WHERE account_id = {account} AND held_blob IS NOT NULL ORDER BY id"
+                    ))?
+                    .query_map([&wanted], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                found.extend(held);
+                tx.execute(&format!("DELETE FROM queue_messages WHERE account_id = {account}"), [&wanted])?;
+                tx.execute(
+                    &format!(
+                        "UPDATE email_submissions SET held_blob = NULL
+                         WHERE account_id = {account} AND held_blob IS NOT NULL"
+                    ),
+                    [&wanted],
+                )?;
+                Ok(found)
+            })
+            .await?;
+        for (blob, recipients) in queued {
+            let blob = crate::BlobHash::parse(&blob)?;
+            let recipients: Vec<String> = serde_json::from_str(&recipients).unwrap_or_default();
+            let raw = decoy.blob_prefix(&blob, MAIL_KEPT_BYTES).await?;
+            let size = decoy.blob_size(&blob).await?.map_or(raw.len(), |size| size as usize);
+            self.honeypot_log_mail(ip, [login, "jmap", client], &recipients, &raw, size).await?;
+        }
+        Ok(())
+    }
+
+    /// The mail kept with the log line `event_id`, as text: nothing in it is rendered or fetched.
+    pub async fn honeypot_mail(&self, event_id: i64) -> Result<Option<HoneypotMail>> {
+        let row: Option<(String, i64, i64, Vec<u8>)> = self
+            .read(move |conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT recipients, recipient_count, size, raw FROM honeypot_mails WHERE event_id = ?1",
+                        [event_id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    )
+                    .optional()?)
+            })
+            .await?;
+        let Some((recipients, recipient_count, size, raw)) = row else { return Ok(None) };
+        // Over the MIME limits it stays unread; the source below still shows it.
+        let mail = crate::mime_limits::parse_message(&raw);
+        let mail = mail.as_ref();
+        let from = mail.and_then(|mail| mail.from()).and_then(|from| from.first());
+        Ok(Some(HoneypotMail {
+            recipients: serde_json::from_str(&recipients).unwrap_or_default(),
+            recipient_count,
+            size,
+            cut: size > raw.len() as i64,
+            from: from
+                .map(|from| match (from.name(), from.address().unwrap_or_default()) {
+                    (Some(name), address) => clean(&format!("{name} <{address}>")),
+                    (None, address) => clean(address),
+                })
+                .unwrap_or_default(),
+            subject: clean(mail.and_then(|mail| mail.subject()).unwrap_or_default()),
+            text: clean_lines(&mail.and_then(|mail| mail.body_text(0)).unwrap_or_default()),
+            raw: clean_lines(&String::from_utf8_lossy(&raw)),
+        }))
     }
 
     /// Counts one log line for the network of `address` this hour; false once it or its /48 is
@@ -656,7 +808,9 @@ impl Store {
     ) -> Result<Vec<HoneypotEvent>> {
         self.read(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT id, at, ip, login, protocol, client, kind, detail FROM honeypot_events
+                "SELECT id, at, ip, login, protocol, client, kind, detail,
+                        EXISTS (SELECT 1 FROM honeypot_mails WHERE event_id = honeypot_events.id)
+                 FROM honeypot_events
                  WHERE (?1 IS NULL OR ip = ?1 OR network = ?1) AND (?2 IS NULL OR login = ?2)
                  ORDER BY id DESC LIMIT ?3",
             )?;
@@ -670,6 +824,7 @@ impl Store {
                     client: row.get(5)?,
                     kind: row.get(6)?,
                     detail: row.get(7)?,
+                    mail: row.get(8)?,
                 })
             })?;
             Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -1001,6 +1156,70 @@ mod tests {
 
     async fn login(store: &Store, login: &str, password: &str, protocol: &str, ip: &str) -> MailAuth {
         store.authenticate_mail(login, password, AppScope::Mail, protocol, ip).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn keeps_what_a_decoy_tried_to_send_cut_cleaned_and_only_the_newest() {
+        let (_dir, store, _) = server().await;
+        store.add_honeypot_decoy("admin@example.org", "en").await.unwrap();
+        let MailAuth::Decoy(decoy) = login(&store, "admin@example.org", "x", "imap", ATTACKER).await else {
+            panic!("a decoy");
+        };
+
+        // Over the fake JMAP: what it queued is logged once, with the mail.
+        let raw = "From: Boss <boss@example.com>\r\nSubject: Rechnung\r\n\r\nzahl\u{202E}en\r\nbitte\r\n";
+        let to = |address: &str| crate::NewQueueRecipient { address: address.into(), notify_flags: 0, orcpt: None };
+        let queue = vec![to("a@example.net"), to("b@example.net")];
+        decoy
+            .store
+            .enqueue("admin@example.org", queue, raw.as_bytes(), Some(decoy.account.id), None, 3600)
+            .await
+            .unwrap();
+        store.honeypot_log_queued(ATTACKER, "admin@example.org", "curl").await.unwrap();
+        store.honeypot_log_queued(ATTACKER, "admin@example.org", "curl").await.unwrap();
+        let events = store.honeypot_events(None, None, 100).await.unwrap();
+        let sent: Vec<_> = events.iter().filter(|event| event.kind == "send").collect();
+        assert_eq!(sent.len(), 1, "{events:?}");
+        assert!(sent[0].mail && sent[0].protocol == "jmap" && sent[0].detail.ends_with("Rechnung"), "{sent:?}");
+        assert!(events.iter().filter(|event| event.kind != "send").all(|event| !event.mail));
+        let mail = store.honeypot_mail(sent[0].id).await.unwrap().unwrap();
+        assert_eq!(mail.recipients, ["a@example.net", "b@example.net"]);
+        assert_eq!((mail.from.as_str(), mail.subject.as_str()), ("Boss <boss@example.com>", "Rechnung"));
+        assert_eq!((mail.text.trim_end(), mail.cut), ("zahlen\nbitte", false));
+
+        // A big one keeps its beginning, and past the cap the oldest mail goes while its line stays.
+        let first = sent[0].id;
+        let big = format!("Subject: big\r\n\r\n{}", "x".repeat(MAIL_KEPT_BYTES));
+        let many = vec!["c@example.net".to_owned(); MAIL_RECIPIENTS_KEPT + 1];
+        store
+            .honeypot_log_mail(ATTACKER, ["admin@example.org", "smtp", ""], &many, big.as_bytes(), big.len())
+            .await
+            .unwrap();
+        let newest = store.honeypot_events(None, None, 1).await.unwrap().remove(0).id;
+        let mail = store.honeypot_mail(newest).await.unwrap().unwrap();
+        assert!(mail.cut && mail.raw.len() <= MAIL_KEPT_BYTES && mail.size == big.len() as i64);
+        assert_eq!((mail.recipients.len(), mail.recipient_count), (MAIL_RECIPIENTS_KEPT, many.len() as i64));
+        store
+            .write(|tx| {
+                for id in 0..MAILS_KEPT {
+                    tx.execute(
+                        "INSERT INTO honeypot_events (id, at, ip, network, kind) VALUES (?1, 1, '', '', 'send')",
+                        [10_000 + id],
+                    )?;
+                    tx.execute("INSERT INTO honeypot_mails VALUES (?1, '[]', 0, 0, x'')", [10_000 + id])?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        store
+            .honeypot_log_mail(ATTACKER, ["admin@example.org", "smtp", ""], &many, b"Subject: last\r\n\r\n", 17)
+            .await
+            .unwrap();
+        assert!(store.honeypot_mail(first).await.unwrap().is_none());
+        let events = store.honeypot_events(None, None, 1000).await.unwrap();
+        assert_eq!(events.iter().filter(|event| event.mail).count() as i64, MAILS_KEPT);
+        assert!(events.iter().any(|event| event.id == first && !event.mail));
     }
 
     async fn inbox_count(store: &Store, account_id: i64) -> i64 {

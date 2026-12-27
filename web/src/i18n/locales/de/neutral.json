@@ -1749,6 +1749,19 @@
         "empty": {
           "title": "Noch nichts",
           "body": "Sobald jemand eine Falle benutzt, erscheint es hier."
+        },
+        "mail": {
+          "open": "Mail ansehen",
+          "title": "Zurückgehaltene Mail",
+          "from": "Von",
+          "to": "An",
+          "more": "und {{count}} weitere",
+          "subject": "Betreff",
+          "size": "Größe",
+          "cut": "Nur der Anfang der Mail ist aufgehoben.",
+          "text": "Text der Mail",
+          "noText": "Die Mail hat keinen lesbaren Text.",
+          "source": "Quelltext"
         }
       },
       "kinds": {
