@@ -107,7 +107,7 @@ pub fn needs_raw(properties: &[String]) -> bool {
     })
 }
 
-/// The cleaned HTML body of a message, or nothing when it has none.
+/// The cleaned HTML body of a message, or nothing when it has none or cleaning it costs too much.
 fn safe_html_of(message: &Message<'_>, tnef: &[Decoded], bodies: &Bodies) -> Option<String> {
     let html = match *bodies.html.first()? {
         PartRef::Mime(index) => match &message.parts.get(index)?.body {
@@ -117,7 +117,7 @@ fn safe_html_of(message: &Message<'_>, tnef: &[Decoded], bodies: &Bodies) -> Opt
         PartRef::Tnef(k, Sub::Html) => tnef.get(k)?.message.body.html.as_deref()?,
         PartRef::Tnef(..) => return None,
     };
-    Some(crate::safe_html::sanitize(html))
+    crate::safe_html::sanitize(html)
 }
 
 /// A body part: one of the MIME structure, or one made of a winmail.dat part (the position in

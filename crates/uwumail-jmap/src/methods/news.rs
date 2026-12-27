@@ -667,8 +667,8 @@ fn item_json(ctx: &Ctx<'_>, item: &NewsItem, properties: &[String]) -> Value {
             "isRead" => json!(item.read),
             "isStarred" => json!(item.starred_at.is_some()),
             "starredAt" => json!(item.starred_at.map(dates::format)),
-            "contentHtml" => json!(sanitize_news(&item.content, &account)),
-            "fullTextHtml" => json!(item.fulltext.as_deref().map(|html| sanitize_news(html, &account))),
+            "contentHtml" => json!(sanitize_news(&item.content, &account).unwrap_or_default()),
+            "fullTextHtml" => json!(item.fulltext.as_deref().and_then(|html| sanitize_news(html, &account))),
             _ => continue,
         };
         map.insert(property.clone(), value);
