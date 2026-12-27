@@ -2732,12 +2732,13 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         assert_eq!(folder.parent_id, Some(role(MailboxRole::Archive).await), "Archive/Pakete, not the Trash");
 
         let both = mail(&store, account).await;
+        let two = facts(&["00340434000000000002", "00340434000000000003"], None, None);
+        store.record_shipment_mail(account, both, old - 60, "Versandt".into(), two, true).await.unwrap();
+        let arrived = mail(&store, account).await;
         store
-            .record_shipment_mail(account, both, old, "Zugestellt".into(), delivered("00340434000000000002"), true)
+            .record_shipment_mail(account, arrived, old, "Zugestellt".into(), delivered("00340434000000000002"), true)
             .await
             .unwrap();
-        let second = facts(&["00340434000000000003"], None, None);
-        store.record_shipment_mail(account, both, now(), "Versandt".into(), second, true).await.unwrap();
         assert_eq!(store.prune_shipments().await.unwrap(), 1);
         assert_eq!(store.email(account, both).await.unwrap().mailbox_ids, vec![tracking], "the second still runs");
         let left = store.shipments(account, None).await.unwrap()[0].id;
