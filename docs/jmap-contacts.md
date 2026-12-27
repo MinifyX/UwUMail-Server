@@ -65,6 +65,20 @@ into JSContact when read and back into vCard when written, with the
 | AddressBook | `b12` |
 | ContactCard | `k34` |
 
+## Download as vCard
+
+`GET /jmap/download/{accountId}/{blobId}/{name}` (the session's `downloadUrl`)
+answers with the cards exactly as they are stored, as one `text/vcard` file:
+
+| `blobId` | What |
+| --- | --- |
+| `Vk34` | one card |
+| `Vb12` | every card of an address book |
+| `Vall` | every card of the account, shared address books included |
+
+Like the methods it needs a login that may use CardDAV. Nothing to download is
+a 404.
+
 ## AddressBook
 
 | Property | |
@@ -196,13 +210,6 @@ calendars.
 
 `AddressBook` and `ContactCard` are push types of the EventSource, next to the
 mail and calendar types.
-
-## Private notes (PRM)
-
-With `urn:uwumail:jmap:prm`, cards also carry private per-account properties
-(`uwuFavorite`, `uwuTags`, ...) and the `ContactEntry` type keeps notes,
-activities and reminders about people. They are never in the vCard. See
-[jmap-prm.md](jmap-prm.md).
 
 ## Not supported
 

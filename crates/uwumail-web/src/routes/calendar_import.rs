@@ -16,8 +16,8 @@ use serde_json::{Value, json};
 use uwumail_dav::client::{self, Remote, RemoteError};
 use uwumail_store::{
     CalendarSubscriptionUpdate, DavCollection, DavCollectionUpdate, DavImportMode, DavImportReport, DavKind,
-    NewCalendarSubscription, NewDavCollection, NewImportCollection, Split, dav_color, decode_text, split_ics,
-    split_vcf,
+    ImportProblem, NewCalendarSubscription, NewDavCollection, NewImportCollection, Split, dav_color, decode_text,
+    split_file,
 };
 
 use crate::Web;
@@ -95,11 +95,8 @@ async fn target(
     }
 }
 
-fn split_of(kind: DavKind, text: &str, strip_alarms: bool) -> ApiResult<Split> {
-    let split = match kind {
-        DavKind::Calendar => split_ics(text, strip_alarms),
-        DavKind::Addressbook => split_vcf(text),
-    };
+async fn split_of(kind: DavKind, text: String, strip_alarms: bool) -> ApiResult<Split> {
+    let split = split_file(kind, text, strip_alarms).await?;
     if !split.recognized {
         return Err(match kind {
             DavKind::Calendar => ApiError::Rule("notICalendar", "this is not an iCalendar file".into()),
@@ -168,7 +165,7 @@ pub async fn import_file(
     if body.is_empty() {
         return Err(ApiError::Rule("importEmpty", "the file is empty".into()));
     }
-    let split = split_of(kind, &decode_text(&body), false)?;
+    let split = split_of(kind, decode_text(&body), false).await?;
     let name = [query.name.clone(), split.meta.name.clone(), query.file_name.clone()]
         .into_iter()
         .flatten()
@@ -206,7 +203,7 @@ pub async fn import_url(
         .await
         .map_err(|_| remote_error(RemoteError::Timeout))?
         .map_err(remote_error)?;
-    let split = split_of(DavKind::Calendar, fetched.text.as_deref().unwrap_or_default(), false)?;
+    let split = split_of(DavKind::Calendar, fetched.text.unwrap_or_default(), false).await?;
     let name = request.name.clone().filter(|name| !name.trim().is_empty()).or_else(|| split.meta.name.clone());
     let new = NewImportCollection {
         name: name.unwrap_or_else(|| uwumail_store::shown_url(&url).trim_end_matches("/…").to_owned()),
@@ -251,7 +248,7 @@ pub async fn subscribe(
         .map_err(|_| remote_error(RemoteError::Timeout))?
         .map_err(remote_error)?;
     let keep_alarms = request.keep_alarms.unwrap_or(false);
-    let split = split_of(DavKind::Calendar, fetched.text.as_deref().unwrap_or_default(), !keep_alarms)?;
+    let split = split_of(DavKind::Calendar, fetched.text.unwrap_or_default(), !keep_alarms).await?;
     let interval = request
         .interval_secs
         .or(split.meta.refresh_secs)
@@ -419,20 +416,20 @@ pub async fn import_remote(
         .map_err(|_| remote_error(RemoteError::Timeout))?
         .map_err(remote_error)?;
     let mut results = Vec::new();
-    for (remote_collection, texts) in found.collections.iter().zip(fetched) {
+    for (kind, err) in &found.failed {
+        results.push(json!({ "kind": kind, "name": default_of(&web, *kind).display_name, "error": err.code() }));
+    }
+    for (remote_collection, fetched) in found.collections.iter().zip(fetched) {
         let kind = remote_collection.kind;
-        let texts = match texts {
-            Ok(texts) => texts,
+        let fetched = match fetched {
+            Ok(fetched) => fetched,
             Err(err) => {
                 results.push(json!({ "kind": kind, "name": remote_collection.name, "error": err.code() }));
                 continue;
             }
         };
-        let joined = texts.concat();
-        let split = match kind {
-            DavKind::Calendar => split_ics(&joined, false),
-            DavKind::Addressbook => split_vcf(&joined),
-        };
+        let mut split = split_file(kind, fetched.texts.concat(), false).await?;
+        split.problems.extend(fetched.skipped.into_iter().map(|item| ImportProblem { item, reason: "notFetched" }));
         let new = NewImportCollection {
             name: remote_collection.name.clone(),
             description: remote_collection.description.clone(),

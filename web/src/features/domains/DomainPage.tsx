@@ -1,5 +1,6 @@
 import { Button, IconButton, Field, Select, Toggle, Card, ICONS, Icon } from "@uwusuite/design";
 import { LoadError, Loading } from "@/components/StatusViews";
+import { PageTitle } from "@/components/ui/PageTitle";
 import { useT } from "@/i18n";
 import { ApiError, type DomainDetail } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -220,7 +221,7 @@ export function DomainPage({ name }: { name: string }) {
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="min-w-0 truncate text-[22px] font-bold tracking-[-0.01em]">{domain.name}</h1>
+            <PageTitle className="min-w-0 truncate text-[22px] font-bold tracking-[-0.01em]">{domain.name}</PageTitle>
             {maskedOnly && <MaskedOnlyPill />}
           </div>
           <p className="text-sm text-muted">

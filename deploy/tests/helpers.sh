@@ -82,6 +82,45 @@ fail2ban-client() {
   carry_out_bans
   check "gateway: waiting bans are not moved through a symlink" test -z "$(ls -A "$work/elsewhere")"
 
+  # Steps are chained: a dist-upgrade that failed is not made good by the autoremove after it.
+  real_run_apt=$(declare -f run_apt)
+  os_kind() { printf 'debian'; }
+  run_apt() { [ "$1" != dist-upgrade ]; }
+  run_job aptf os-update ""
+  check "gateway: an update apt could not finish is not reported as done" \
+    test "$(jq -r .state "$state/job-aptf.json")" = failed
+  eval "$real_run_apt"
+
+  # A job that reads its input must not eat the ones behind it.
+  do_reboot() { cat >/dev/null; job_state "$1" "done"; }
+  printf '{"id":"eat1","verb":"reboot","at":%s}\n{"id":"eat2","verb":"reboot","at":%s}\n' \
+    "$(date +%s)" "$(date +%s)" >"$jobs_file"
+  UWUMAIL_HELPER_COPY=1 cmd_task
+  check "gateway: a job cannot swallow the job after it" test "$(jq -r .state "$state/job-eat2.json")" = "done"
+
+  # Of a chatty job the end is kept, and only that.
+  do_reboot() { { head -c 200000 /dev/zero | tr '\0' x; printf 'the end\n'; } | job_log "$1"; }
+  run_job long reboot ""
+  capped() { [ "$(stat -c %s "$1")" -le "$LOG_MAX_BYTES" ] && tail -c 8 "$1" | grep -qx 'the end'; }
+  check "gateway: a chatty job's log is cut to its end" capped "$state/job-long.log"
+
+  # A new gateway that does not come up is taken back, also when install.sh is what noticed.
+  gateway_binary="$work/uwumail-gateway"
+  printf '#!/bin/sh\necho uwumail-gateway 0.1.0\n' >"$gateway_binary"
+  chmod 0755 "$gateway_binary"
+  dpkg() { printf 'amd64\n'; }
+  curl() { :; }
+  sha256sum() { :; }
+  journalctl() { :; }
+  sleep() { :; }
+  tar() { mkdir -p "$4/uwumail-gateway" && printf '#!/bin/sh\n' >"$4/uwumail-gateway/uwumail-gateway" && chmod 0755 "$4/uwumail-gateway/uwumail-gateway"; }
+  bash() { cp "$2" "$gateway_binary"; return 1; }
+  systemctl() { grep -q 0.1.0 "$gateway_binary"; }
+  run_job back gateway-update 0.2.0
+  taken_back() { grep -q 0.1.0 "$gateway_binary" && jq -r .error "$state/job-back.json" | grep -q 'the one before is running again'; }
+  check "gateway: a new gateway that does not come up makes way for the one before" taken_back
+  unset -f dpkg curl sha256sum journalctl sleep tar bash systemctl
+
   losing_every_race
   new_canary
   job_state abcd running
@@ -159,6 +198,11 @@ fail2ban-client() {
       ! printf '%s\n' "$shown" | grep -q -e root: -e owned -e $'\033'
   }
   check "installer: the report shows addresses from the trusted file and nothing else" only_addresses
+
+  sshd() { printf 'port 2222\nport 22\naddressfamily any\n'; }
+  check "installer: every port sshd listens on is kept open" test "$(ssh_ports | xargs)" = "22 2222"
+  sshd() { return 1; }
+  check "installer: without an answer from sshd it is port 22" test "$(ssh_ports)" = 22
   exit "$failed"
 ) || failed=1
 
@@ -279,6 +323,29 @@ fail2ban-client() {
   check "host: an update takes its channel and compose choice from a list, and says when compose.yaml is in the way" options_passed
   eval "$real_fetch_checked"
   unset -f compose fetch
+
+  # Steps are chained: a dist-upgrade that failed is not made good by the autoremove after it.
+  real_run_apt=$(declare -f run_apt)
+  os_kind() { printf 'debian'; }
+  run_apt() { [ "$1" != dist-upgrade ]; }
+  run_job aptf os-update ""
+  check "host: an update apt could not finish is not reported as done" \
+    test "$(jq -r .state "$bridge/job-aptf.json")" = failed
+  eval "$real_run_apt"
+
+  # A job that reads its input must not eat the ones behind it.
+  do_reboot() { cat >/dev/null; job_state "$1" "done"; }
+  printf '{"id":"eat1","verb":"reboot","at":%s}\n{"id":"eat2","verb":"reboot","at":%s}\n' \
+    "$(date +%s)" "$(date +%s)" >"$jobs_file"
+  UWUMAIL_HELPER_COPY=1 cmd_task
+  check "host: a job cannot swallow the job after it" test "$(jq -r .state "$bridge/job-eat2.json")" = "done"
+
+  # Of a chatty job the end is kept, and only that.
+  do_reboot() { { head -c 200000 /dev/zero | tr '\0' x; printf 'the end\n'; } | job_log "$1"; }
+  run_job long reboot ""
+  capped() { [ "$(stat -c %s "$1")" -le "$LOG_MAX_BYTES" ] && tail -c 8 "$1" | grep -qx 'the end'; }
+  check "host: a chatty job's log is cut to its end" capped "$bridge/job-long.log"
+  os_kind() { printf 'unknown'; }
 
   losing_every_race
   new_canary

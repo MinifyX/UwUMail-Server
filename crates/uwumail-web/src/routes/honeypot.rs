@@ -51,6 +51,18 @@ pub async fn overview(
     })))
 }
 
+/// The mail behind a log line: what a decoy login tried to send.
+pub async fn mail(
+    State(web): State<Web>,
+    Admin(session): Admin,
+    Path(event_id): Path<i64>,
+) -> ApiResult<Json<uwumail_store::HoneypotMail>> {
+    let mail = web.store().honeypot_mail(event_id).await?;
+    let mail = mail.ok_or_else(|| ApiError::NotFound("this mail is no longer kept".into()))?;
+    audit(&web, &session, "honeypot.readMail", &event_id.to_string(), json!({})).await;
+    Ok(Json(mail))
+}
+
 /// Whether `login` may be a person of the directory who has not logged in yet: their first login
 /// makes the account, so a trap there would catch them instead (docs/honeypot.md).
 fn directory_may_own(web: &Web, login: &str) -> bool {

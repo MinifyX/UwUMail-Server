@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use uwumail_labels::similar::{self, Neighbour};
 use uwumail_labels::{
-    AiVerdict, Base, Decision, Detector, Facts, Label, Likeness, MAIN_THRESHOLD, Mail, Rules, ai_candidates, ask_about,
+    AiVerdict, Base, Decision, Detector, Facts, Label, Likeness, MAIN_THRESHOLD, Rules, ai_candidates, ask_about,
     choose, merge,
 };
 use uwumail_store::{Account, AssistLabel, EmailRecord, KeywordsChange, LabelLogWrite, mime_limits};
@@ -118,9 +118,7 @@ impl Assist {
         let mail_text = MailText::read(&record, &raw, LABEL_MAIL_CHARS);
         let cut = raw[..raw.len().min(MAX_PARSE_BYTES)].to_vec();
         let (mut mail, tokens) = tokio::task::spawn_blocking(move || {
-            // `uwumail-labels` depends on no other crate of ours: the MIME limits are checked here
-            // (security audit 2026-11 N-09).
-            let mail = if mime_limits::check(&cut).is_ok() { Mail::parse(&cut) } else { Mail::default() };
+            let mail = mime_limits::label_mail(&cut, MAX_PARSE_BYTES);
             let tokens: Vec<i64> =
                 uwumail_labels::tokens(&mail).iter().map(|token| uwumail_labels::token_hash(token)).collect();
             (mail, tokens)

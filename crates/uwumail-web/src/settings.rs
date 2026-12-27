@@ -175,6 +175,8 @@ pub const SETTINGS: &[SettingSpec] = &[
     spec("shipments.lookup.ups_client_secret", SettingKind::Secret),
     spec("shipments.lookup.fedex_client_id", SettingKind::Text),
     spec("shipments.lookup.fedex_client_secret", SettingKind::Secret),
+    // Paperless-ngx and Papra in the local network (docs/jmap-uwudocs.md).
+    spec("filing.allow_private", SettingKind::Bool),
     // News: feeds fetched by the server (docs/news.md).
     spec("news.enabled", SettingKind::Bool),
     spec("news.min_interval_minutes", SettingKind::Integer { min: 5, max: 1440 }),

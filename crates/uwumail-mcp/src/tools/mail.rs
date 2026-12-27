@@ -366,6 +366,22 @@ fn labels_of(record: &EmailRecord, names: &HashMap<String, String>) -> Vec<Strin
     record.keywords.iter().filter_map(|k| names.get(k).cloned()).collect()
 }
 
+/// What starts a forwarded mail in a draft.
+pub(crate) const FORWARDED: &str = "---------- Forwarded message ----------";
+
+/// Locks the session when a mail whose content goes into a draft would lock it on reading.
+async fn lock_for_quote(
+    call: &mut Call<'_>,
+    record: &EmailRecord,
+    mismatched: &[(String, String)],
+) -> Result<(), ToolError> {
+    let raw = call.store().blob(&record.blob).await?;
+    if trust_of(call, record, &raw, mismatched).await.locks() {
+        call.lock();
+    }
+    Ok(())
+}
+
 /// The trust facts of a mail, from its raw message.
 pub(crate) async fn trust_of(
     call: &mut Call<'_>,
@@ -1126,6 +1142,7 @@ async fn create_draft(call: &mut Call<'_>, args: &Value) -> ToolResult {
         let (account, record) =
             view.email(call.store(), id).await.ok_or_else(|| ToolError::not_found("The original mail"))?;
         let (body, email) = body(call, account, id).await?;
+        lock_for_quote(call, &record, &body.mismatched).await?;
         let date = call.time(record.sent_at.unwrap_or(record.received_at)).await;
         if reply.is_some() {
             if to.is_empty() {
@@ -1152,7 +1169,7 @@ async fn create_draft(call: &mut Call<'_>, args: &Value) -> ToolResult {
                 subject = format!("Fwd: {}", record.subject);
             }
             text.push_str(&format!(
-                "\n\n---------- Forwarded message ----------\nFrom: {}\nDate: {date}\nSubject: {}\nTo: {}\n\n{}",
+                "\n\n{FORWARDED}\nFrom: {}\nDate: {date}\nSubject: {}\nTo: {}\n\n{}",
                 address_text(&record.from),
                 record.subject,
                 address_text(&record.to),
@@ -1168,9 +1185,10 @@ async fn create_draft(call: &mut Call<'_>, args: &Value) -> ToolResult {
             .ok_or_else(|| ToolError::invalid("attachments", "emailId is missing"))?;
         let part = item["partId"].as_str().ok_or_else(|| ToolError::invalid("attachments", "partId is missing"))?;
         let view = call.view().await.clone();
-        let (account, _) =
+        let (account, record) =
             view.email(call.store(), email).await.ok_or_else(|| ToolError::not_found("The attachment's mail"))?;
-        let (_, original) = body(call, account, email).await?;
+        let (body, original) = body(call, account, email).await?;
+        lock_for_quote(call, &record, &body.mismatched).await?;
         let found = original["attachments"]
             .as_array()
             .into_iter()

@@ -91,6 +91,11 @@ function StatusCard({ view }: { view: BackupsView }) {
             {t("backups.status.failed", { error: status.lastError })}
           </p>
         )}
+        {report?.unreadable && report.unreadable.length > 0 && (
+          <p role="alert" className="rounded-control bg-warning-tint px-3 py-2 text-[13px] text-warning-ink">
+            {t("backups.status.unreadable", { snapshots: report.unreadable.join(", ") })}
+          </p>
+        )}
         {!view.enabled && view.target && <p className="text-[13px] text-muted">{t("backups.status.paused")}</p>}
         <div className="flex flex-wrap gap-2">
           <Button
@@ -478,7 +483,7 @@ function SettingsCard({ view, onRecoveryKey }: { view: BackupsView; onRecoveryKe
                     :
                   </span>
                   <Select
-                    aria-label={t("backups.schedule.hour")}
+                    aria-label={t("backups.schedule.minute")}
                     value={time % 60}
                     onChange={(event) => setTime(Math.floor(time / 60) * 60 + Number(event.target.value))}
                   >

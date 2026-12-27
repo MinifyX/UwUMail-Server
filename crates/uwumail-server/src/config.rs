@@ -44,6 +44,8 @@ pub struct Config {
     pub fetch: FetchConfig,
     /// Parcels found in mail, for the whole server (docs/jmap-shipments.md).
     pub shipments: ShipmentsConfig,
+    /// Filing documents to Paperless-ngx and Papra (docs/jmap-uwudocs.md).
+    pub filing: FilingConfig,
     /// News: feeds fetched by the server, off unless an admin turns it on (docs/news.md).
     pub news: uwumail_store::NewsConfig,
 }
@@ -62,6 +64,14 @@ impl Default for ShipmentsConfig {
     fn default() -> Self {
         ShipmentsConfig { enabled: true, lookup: Default::default() }
     }
+}
+
+/// `[filing]` in the configuration.
+#[derive(Debug, Clone, Default, Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FilingConfig {
+    /// People's Paperless-ngx or Papra may be in the local network. Off by default.
+    pub allow_private: bool,
 }
 
 /// `[fetch]` in the configuration.
@@ -93,6 +103,7 @@ impl Default for Config {
             auth: uwumail_web::AuthConfig::default(),
             fetch: FetchConfig::default(),
             shipments: ShipmentsConfig::default(),
+            filing: FilingConfig::default(),
             news: uwumail_store::NewsConfig::default(),
         }
     }
@@ -369,11 +380,13 @@ language = \"de\"
         .unwrap();
         let overlay = serde_json::json!({
             "tone": { "language": "en", "external": "light" },
+            "filing": { "allow_private": true },
             "delivery": { "relay": { "host": "relay.example.net", "port": 465, "security": "tls" } },
         });
         let config = Config::load_with_overlay(Some(&path), &overlay).unwrap();
         assert_eq!(config.tone.language, uwumail_smtp::Language::De, "the file wins");
         assert_eq!(config.tone.external, uwumail_smtp::ExternalTone::Light);
+        assert!(config.filing.allow_private && !Config::default().filing.allow_private);
         let relay = config.delivery.relay.unwrap();
         assert_eq!((relay.host.as_str(), relay.port), ("relay.example.net", 465));
 

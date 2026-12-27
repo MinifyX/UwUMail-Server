@@ -55,7 +55,8 @@ environment variables win over the admin panel.
   and the sender's layout survive, because that is what newsletters are made of.
   The webmail cleans a second time in the browser and shows the result in a
   frame without scripts, so a mistake in one place still has two doors to get
-  past.
+  past. HTML that would cost too much to clean gives `uwuSafeHtml: null`, and
+  the text version is shown.
 - **Telling its own notices apart.** `Email/get` offers `uwuSystemNotice`
   under the same capability: true only for mail this server wrote and put into
   the mailbox itself (security notices, admin alerts, reminders, bounces). It is

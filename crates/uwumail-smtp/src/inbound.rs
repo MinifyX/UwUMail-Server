@@ -622,6 +622,24 @@ enum State {
     Auth(AuthStep, LineReceiver<()>),
 }
 
+/// Why a RCPT was not decided: the connection broke, or a lookup in the store failed.
+enum RcptError {
+    Io(std::io::Error),
+    Store(StoreError),
+}
+
+impl From<std::io::Error> for RcptError {
+    fn from(err: std::io::Error) -> Self {
+        RcptError::Io(err)
+    }
+}
+
+impl From<StoreError> for RcptError {
+    fn from(err: StoreError) -> Self {
+        RcptError::Store(err)
+    }
+}
+
 enum Next {
     Continue,
     Data,
@@ -641,7 +659,7 @@ struct Session {
     account: Option<Account>,
     /// Logged in to the honeypot (docs/honeypot.md): everything looks fine, nothing is sent.
     decoy: Option<Box<uwumail_store::Decoy>>,
-    decoy_recipients: usize,
+    decoy_recipients: Vec<String>,
     envelope: Option<Envelope>,
     recipients: Vec<Recipient>,
     message: Vec<u8>,
@@ -662,7 +680,7 @@ impl Session {
             helo: None,
             account: None,
             decoy: None,
-            decoy_recipients: 0,
+            decoy_recipients: Vec::new(),
             envelope: None,
             recipients: Vec::new(),
             message: Vec::new(),
@@ -681,17 +699,28 @@ impl Session {
         self.stream.as_ref().is_some_and(Stream::is_tls)
     }
 
+    /// How long one read or one reply may take.
+    fn idle_limit(&self) -> Duration {
+        Duration::from_secs(self.smtp.inner.live().smtp.timeout_secs.max(10))
+    }
+
     async fn reply(&mut self, text: &str) -> std::io::Result<()> {
+        let limit = self.idle_limit();
         let stream = self.stream();
-        stream.write_all(text.as_bytes()).await?;
-        stream.flush().await
+        // A client that reads nothing would hold the connection for ever.
+        tokio::time::timeout(limit, async {
+            stream.write_all(text.as_bytes()).await?;
+            stream.flush().await
+        })
+        .await
+        .unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()))
     }
 
     async fn run(&mut self) -> std::io::Result<()> {
         let greeting = format!("220 {} ESMTP UwUMail ready\r\n", self.smtp.inner.hostname);
         self.reply(&greeting).await?;
 
-        let idle = Duration::from_secs(self.smtp.inner.live().smtp.timeout_secs.max(10));
+        let idle = self.idle_limit();
         let max_size = self.smtp.inner.live().smtp.max_message_size;
         let mut buf = vec![0u8; 16 * 1024];
         let mut state = State::Command(RequestReceiver::default());
@@ -894,7 +923,7 @@ impl Session {
     fn reset_transaction(&mut self) {
         self.envelope = None;
         self.recipients.clear();
-        self.decoy_recipients = 0;
+        self.decoy_recipients.clear();
         self.message.clear();
         self.message_too_big = false;
     }
@@ -915,7 +944,7 @@ impl Session {
             Request::Mail { from } => self.mail(from).await,
             Request::Rcpt { to } => self.rcpt(to).await,
             Request::Data => {
-                if self.recipients.is_empty() && self.decoy_recipients == 0 {
+                if self.recipients.is_empty() && self.decoy_recipients.is_empty() {
                     self.error("503 5.5.1 Send MAIL and RCPT first\r\n").await?;
                     return Ok(Next::Continue);
                 }
@@ -923,7 +952,7 @@ impl Session {
                 Ok(Next::Data)
             }
             Request::Bdat { chunk_size, is_last } => {
-                if self.recipients.is_empty() && self.decoy_recipients == 0 {
+                if self.recipients.is_empty() && self.decoy_recipients.is_empty() {
                     return Ok(Next::BdatDiscard(chunk_size));
                 }
                 Ok(Next::Bdat { size: chunk_size, last: is_last })
@@ -1275,8 +1304,14 @@ impl Session {
         }
         let address = from.address.trim().to_owned();
         if let Some(account) = &self.account {
-            let allowed =
-                !address.is_empty() && ctx.store.account_owns_address(account.id, &address).await.unwrap_or(false);
+            let allowed = match ctx.store.account_owns_address(account.id, &address).await {
+                Ok(owned) => owned && !address.is_empty(),
+                Err(err) => {
+                    tracing::error!(%err, "looking up the sender address failed");
+                    self.reply("451 4.3.0 Temporary lookup failure\r\n").await?;
+                    return Ok(Next::Continue);
+                }
+            };
             if !allowed {
                 let text = format!("553 5.7.1 You are not allowed to send as <{address}>\r\n");
                 self.error(&text).await?;
@@ -1289,6 +1324,19 @@ impl Session {
     }
 
     async fn rcpt(&mut self, to: RcptTo<String>) -> std::io::Result<Next> {
+        match self.checked_rcpt(to).await {
+            Ok(next) => Ok(next),
+            Err(RcptError::Io(err)) => Err(err),
+            // Not known is not the same as not there: the sender tries again (451), nobody is refused.
+            Err(RcptError::Store(err)) => {
+                tracing::error!(%err, "recipient lookup failed");
+                self.reply("451 4.3.0 Temporary lookup failure\r\n").await?;
+                Ok(Next::Continue)
+            }
+        }
+    }
+
+    async fn checked_rcpt(&mut self, to: RcptTo<String>) -> Result<Next, RcptError> {
         if self.envelope.is_none() {
             self.error("503 5.5.1 Send MAIL first\r\n").await?;
             return Ok(Next::Continue);
@@ -1304,11 +1352,11 @@ impl Session {
             return Ok(Next::Continue);
         };
         if self.decoy.is_some() {
-            if self.recipients.len() + self.decoy_recipients >= ctx.live().smtp.max_recipients {
+            if self.recipients.len() + self.decoy_recipients.len() >= ctx.live().smtp.max_recipients {
                 self.reply("452 4.5.3 Too many recipients\r\n").await?;
                 return Ok(Next::Continue);
             }
-            self.decoy_recipients += 1;
+            self.decoy_recipients.push(format!("{local}@{domain}"));
             self.reply("250 2.1.5 Recipient OK\r\n").await?;
             return Ok(Next::Continue);
         }
@@ -1319,25 +1367,16 @@ impl Session {
         // still get the message (docs/jmap-sending.md).
         if self.kind.is_submission()
             && let Some(account) = &self.account
-            && !store.is_local_domain(&domain).await.unwrap_or(false)
-            && (store.account_internal_only(account.id).await.unwrap_or(false)
-                || store
-                    .addresses_internal_only(self.envelope.iter().map(|e| e.address.clone()).collect())
-                    .await
-                    .unwrap_or(false))
+            && !store.is_local_domain(&domain).await?
+            && (store.account_internal_only(account.id).await?
+                || store.addresses_internal_only(self.envelope.iter().map(|e| e.address.clone()).collect()).await?)
         {
             let text = format!("550 5.7.1 <{address}>: This account may only send to addresses on this server\r\n");
             self.error(&text).await?;
             return Ok(Next::Continue);
         }
-        if !self.kind.is_submission()
-            && srs::looks_like_srs(&local)
-            && store.is_local_domain(&domain).await.unwrap_or(false)
-        {
-            let original = match srs::secret(store).await {
-                Some(secret) => srs::reverse(&secret, &address),
-                None => None,
-            };
+        if !self.kind.is_submission() && srs::looks_like_srs(&local) && store.is_local_domain(&domain).await? {
+            let original = srs::reverse(&srs::secret(store).await?, &address);
             let is_bounce = self.envelope.as_ref().is_some_and(|envelope| envelope.address.is_empty());
             return match original {
                 // Rewritten senders of forwarded mail only take delivery notices.
@@ -1372,7 +1411,7 @@ impl Session {
             };
         }
         if !self.kind.is_submission()
-            && let Ok(Some(kind)) = store.report_recipient(&address).await
+            && let Some(kind) = store.report_recipient(&address).await?
         {
             if !self.recipients.iter().any(|r| r.address == address) {
                 self.recipients.push(Recipient {
@@ -1396,7 +1435,7 @@ impl Session {
         // A real recipient always wins: a trap that shadows one would swallow their mail.
         if !self.kind.is_submission()
             && ctx.live().spam.traps.iter().any(|trap| trap.eq_ignore_ascii_case(&address))
-            && !store.address_has_owner(&address).await.unwrap_or(true)
+            && !store.address_has_owner(&address).await?
         {
             if !self.recipients.iter().any(|r| r.address == address) {
                 self.recipients.push(Recipient {
@@ -1416,7 +1455,7 @@ impl Session {
             return Ok(Next::Continue);
         }
         // On submission the targets are looked up again when the message is handed on.
-        if let Ok(Some(targets)) = store.forward_address_targets(&address).await {
+        if let Some(targets) = store.forward_address_targets(&address).await? {
             if !self.recipients.iter().any(|r| r.address == address) {
                 self.recipients.push(Recipient {
                     address,
@@ -1434,27 +1473,14 @@ impl Session {
             self.reply("250 2.1.5 Recipient OK\r\n").await?;
             return Ok(Next::Continue);
         }
-        match store.group_delivery(&address).await {
-            Ok(Some(group)) => return self.group_rcpt(address, group, to).await,
-            Ok(None) => {}
-            Err(err) => {
-                tracing::error!(%err, "group lookup failed");
-                self.reply("451 4.3.0 Temporary lookup failure\r\n").await?;
-                return Ok(Next::Continue);
-            }
+        if let Some(group) = store.group_delivery(&address).await? {
+            return self.group_rcpt(address, group, to).await;
         }
         // A deleted masked address is gone for good; the lookup below finds nobody for it either.
-        let masked = store.masked_delivery(&address).await.ok().flatten();
-        let local_account = match store.resolve_recipient(&address).await {
-            Ok(found) => found,
-            Err(err) => {
-                tracing::error!(%err, "recipient lookup failed");
-                self.reply("451 4.3.0 Temporary lookup failure\r\n").await?;
-                return Ok(Next::Continue);
-            }
-        };
+        let masked = store.masked_delivery(&address).await?;
+        let mut local_account = store.resolve_recipient(&address).await?;
         if local_account.is_none() {
-            if store.is_local_domain(&domain).await.unwrap_or(false) {
+            if store.is_local_domain(&domain).await? {
                 store.stats().count(uwumail_store::Stat::RefusedUnknownRecipient);
                 let text = format!("550 5.1.1 <{address}>: No such mailbox here\r\n");
                 self.error(&text).await?;
@@ -1466,15 +1492,14 @@ impl Session {
                 return Ok(Next::Continue);
             }
         }
-        let mut local_account = local_account;
         if let Some(account_id) = local_account
-            && let Ok(Some(account)) = store.account_by_id(account_id).await
+            && let Some(account) = store.account_by_id(account_id).await?
         {
             // A service that only sends has no mailbox at all. Its mail goes to the address an
             // admin named for it, and without one the address does not take mail -- said here, at
             // the door, so the other side hears it at once instead of guessing.
             if !account.has_mailbox() {
-                let Some(target) = store.delivery_target(account.id).await.ok().flatten() else {
+                let Some(target) = store.delivery_target(account.id).await? else {
                     store.stats().count(uwumail_store::Stat::RefusedUnknownRecipient);
                     let text = format!("550 5.1.1 <{address}>: This address does not take mail\r\n");
                     self.error(&text).await?;
@@ -1510,14 +1535,19 @@ impl Session {
     /// RCPT for a group: the sender has to be allowed to write to it, and then every member gets
     /// an entry of their own, so each is delivered to the way their own mail is. A full mailbox
     /// of one member is theirs alone to miss out on; the group still takes the message.
-    async fn group_rcpt(&mut self, address: String, group: GroupDelivery, to: RcptTo<String>) -> std::io::Result<Next> {
+    async fn group_rcpt(
+        &mut self,
+        address: String,
+        group: GroupDelivery,
+        to: RcptTo<String>,
+    ) -> Result<Next, RcptError> {
         let smtp = self.smtp.clone();
         let store = &smtp.inner.store;
         let sender = self.envelope.as_ref().map(|envelope| envelope.address.clone()).unwrap_or_default();
         let account = self.account.as_ref().map(|account| account.id);
-        match store.group_accepts(&group, &sender, account).await {
-            Ok(true) => {}
-            Ok(false) => {
+        match store.group_accepts(&group, &sender, account).await? {
+            true => {}
+            false => {
                 let text = match group.who_may_send {
                     WhoMaySend::Domain => {
                         let domain = group.address.rsplit_once('@').map_or("", |(_, domain)| domain);
@@ -1526,11 +1556,6 @@ impl Session {
                     _ => format!("550 5.7.1 <{address}>: Only members of this group may write to it\r\n"),
                 };
                 self.error(&text).await?;
-                return Ok(Next::Continue);
-            }
-            Err(err) => {
-                tracing::error!(%err, "group check failed");
-                self.reply("451 4.3.0 Temporary lookup failure\r\n").await?;
                 return Ok(Next::Continue);
             }
         }
@@ -1544,7 +1569,7 @@ impl Session {
             if self.kind.is_submission() {
                 break;
             }
-            if let Ok(Some(target)) = store.delivery_target(*member).await
+            if let Some(target) = store.delivery_target(*member).await?
                 && !entries.contains(&target)
             {
                 entries.push(target);
@@ -1585,12 +1610,11 @@ impl Session {
             return self.reply("503 5.5.1 Send MAIL first\r\n").await;
         };
         if let Some(decoy) = &self.decoy {
-            // Looks queued, goes nowhere: only noted in the honeypot's log.
+            // Looks queued, goes nowhere: only kept in the honeypot's log.
             let recipients = std::mem::take(&mut self.decoy_recipients);
-            let subject = headers::first_value(&raw, "Subject").unwrap_or_default();
-            let detail = format!("{recipients} recipients, {} bytes, {subject}", raw.len());
             let peer = self.peer.to_string();
-            if let Err(err) = decoy.store.honeypot_log(&peer, &decoy.account.login, "smtp", "", "send", &detail).await {
+            let who = [decoy.account.login.as_str(), "smtp", ""];
+            if let Err(err) = decoy.store.honeypot_log_mail(&peer, who, &recipients, &raw, raw.len()).await {
                 tracing::warn!(%err, "honeypot log failed");
             }
             return self.reply(&format!("250 2.0.0 Message queued as {}\r\n", crate::random_id())).await;
@@ -1626,10 +1650,13 @@ pub(crate) async fn receive(
     smtp: &Smtp,
     origin: &Origin,
     envelope: Envelope,
-    recipients: Vec<Recipient>,
+    mut recipients: Vec<Recipient>,
     raw: Vec<u8>,
 ) -> String {
     let ctx = smtp.inner.clone();
+    // An address switched off comes last: whoever is also named by another of their addresses gets
+    // the message the usual way, not into the Trash, in whatever order the sender named them.
+    recipients.sort_by_key(|r| r.masked.as_ref().is_some_and(|masked| masked.state == MaskedState::Disabled));
     let id = random_id();
     let raw = headers::strip_forged_auth_results(&raw, &ctx.hostname);
 
@@ -2059,9 +2086,6 @@ pub(crate) async fn receive(
             Some(address) => labels::SenderTrust::Verified(address),
             None => labels::SenderTrust::Unverified,
         };
-    // A payment notice speaks for money between people only with a signature of the sender's
-    // own domain (PRM 2 payments, docs/plans/prm-channels.md §10).
-    let payment_sender = verdict.as_ref().filter(|v| v.dkim_aligned).and_then(|v| v.from_address.clone());
     // What happened for each of them, for the history. The message as a whole is one decision,
     // but a sender list or someone's own filter can send it two ways at once.
     let mut noted: Vec<SpamLogRecipient> = Vec::new();
@@ -2394,17 +2418,6 @@ pub(crate) async fn receive(
                     queue_for_labels(&ctx, account_id, &email_ids).await;
                     let allowed = matches!(decision, Decision::Allow(_));
                     let doubted = parcel_doubted && !allowed;
-                    labels::receipt(&ctx, account_id, &email_ids, &message, &label_mail, &label_sender, doubted).await;
-                    labels::payment(
-                        &ctx,
-                        account_id,
-                        &email_ids,
-                        &message,
-                        &label_mail,
-                        payment_sender.as_deref(),
-                        doubted,
-                    )
-                    .await;
                     // An allowed sender's or an authenticated contact's mail is never moved by the
                     // check (security audit 0.38.0 S-5).
                     if let Some((carrier, numbers)) =
@@ -2453,6 +2466,8 @@ pub(crate) async fn receive(
                         "451 4.3.0 Temporary storage failure".to_owned()
                     }
                 };
+                // Not reached: another address of theirs is a new try, and does not count as delivered.
+                seen_accounts.retain(|seen| *seen != account_id);
                 let failure = FailedRecipient { address: recipient.address.clone(), error };
                 match &recipient.group {
                     Some(group) => {
@@ -2628,7 +2643,7 @@ pub(crate) async fn receive(
         }
     }
     if !failed.is_empty() && sender_verified {
-        dsn::bounce(&ctx, &envelope.address, &message, &failed).await;
+        dsn::bounce(&ctx, &envelope.address, &message, crate::now(), &failed).await;
     }
     format!("250 2.0.0 Message accepted as {id}\r\n")
 }

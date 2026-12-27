@@ -1,4 +1,4 @@
-import { AvatarBlob, IconButton, Menu, NavIndicator, Tag, ICONS, Icon, cx } from "@uwusuite/design";
+import { AvatarBlob, Dialog, IconButton, Menu, NavIndicator, Tag, ICONS, Icon, cx } from "@uwusuite/design";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -360,9 +360,19 @@ export function PortalShell({ session, children }: { session: Session; children:
 
   useEffect(() => {
     if (!more) return;
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setMore(false);
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // The sheet is only for the narrow screen: a wider window shows the sidebar instead.
+    const wide = window.matchMedia("(min-width: 700px)");
+    const onWide = () => wide.matches && setMore(false);
+    wide.addEventListener("change", onWide);
+    // Escape closes the person's menu first; its own handler does not keep the sheet from closing too.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && document.querySelector("[role=menu]")) event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      wide.removeEventListener("change", onWide);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, [more]);
 
   const alsoOf = (to: string) => serverItems.find((item) => item.to === to)?.also;
@@ -427,24 +437,26 @@ export function PortalShell({ session, children }: { session: Session; children:
 
       <TabBar items={tabs} moreOpen={more} onMore={() => setMore((open) => !open)} />
 
-      {more && (
-        <div className="fixed inset-0 z-40 min-[700px]:hidden">
-          {/* A tap beside the sheet leaves it open; the X, Escape or a choice closes it. */}
-          <div aria-hidden className="absolute inset-0 animate-fade bg-scrim" />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t("nav.more")}
-            className="absolute inset-x-0 bottom-0 flex max-h-[85svh] animate-slide-up flex-col rounded-t-dialog bg-surface px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-float"
-          >
-            <div className="flex items-center justify-between px-2.5 pb-3">
-              <Wordmark className="text-base" />
-              <IconButton icon={ICONS.close} label={t("nav.closeMenu")} onClick={close} />
-            </div>
-            <div className="min-h-0 overflow-y-auto">{menu(true)}</div>
+      {/* A tap beside the sheet leaves it open; the X, Escape or a choice closes it. */}
+      <Dialog
+        open={more}
+        onClose={close}
+        width="sm"
+        labelledBy="more-sheet-title"
+        padded={false}
+        className="mx-0! mt-auto! mb-0! max-h-[85svh]! w-full! max-w-none! rounded-b-none! border-0! motion-safe:open:animate-slide-up!"
+      >
+        <div className="px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))]">
+          <h2 id="more-sheet-title" className="sr-only">
+            {t("nav.more")}
+          </h2>
+          <div className="flex items-center justify-between px-2.5 pb-3">
+            <Wordmark className="text-base" />
+            <IconButton icon={ICONS.close} label={t("nav.closeMenu")} onClick={close} />
           </div>
+          {menu(true)}
         </div>
-      )}
+      </Dialog>
       <AppearanceDialog open={appearance} onClose={() => setAppearance(false)} />
     </div>
   );

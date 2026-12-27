@@ -583,7 +583,11 @@ function MailboxForm({
           {t("fetch.form.showServers")}
         </button>
       )}
-      {error && <p className="text-[13px] text-danger-ink">{error}</p>}
+      {error && (
+        <p role="alert" className="text-[13px] text-danger-ink">
+          {error}
+        </p>
+      )}
       <DialogFooter slot={footerSlot}>
         <Button variant="ghost" onClick={onCancel} type="button">
           {t("common.cancel")}

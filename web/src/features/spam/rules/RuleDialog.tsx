@@ -175,16 +175,19 @@ export function RuleDialog({
         {type === "sender" && (
           <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t("spam.rules.dialog.what")}>
             {(["block", "allow"] as const).map((option) => (
-              <button
+              <label
                 key={option}
-                type="button"
-                role="radio"
-                aria-checked={list === option}
-                onClick={() => setList(option)}
-                className={`flex items-start gap-3 rounded-control border px-3.5 py-3 text-left transition-colors ${
+                className={`relative flex cursor-pointer items-start gap-3 rounded-control border px-3.5 py-3 text-left transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${
                   list === option ? "border-accent bg-accent-tint/50" : "border-line hover:border-faint/60"
                 }`}
               >
+                <input
+                  type="radio"
+                  name={`${formId}-list`}
+                  className="sr-only"
+                  checked={list === option}
+                  onChange={() => setList(option)}
+                />
                 {option === "block" ? (
                   <Icon icon={ICONS.block} className="mt-0.5 size-4 shrink-0 text-danger-ink" aria-hidden />
                 ) : (
@@ -194,7 +197,7 @@ export function RuleDialog({
                   <span className="text-sm font-semibold">{t(`spam.rules.lists.${option}`)}</span>
                   <span className="text-[12px] text-muted">{t(`spam.rules.dialog.${option}Hint`)}</span>
                 </span>
-              </button>
+              </label>
             ))}
           </div>
         )}

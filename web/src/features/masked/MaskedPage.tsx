@@ -5,6 +5,7 @@ import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton, PageHeader } from "@/components/ui/Page";
 import { useT } from "@/i18n";
 import { api, type MaskedAddress, type MaskedAddressesView, type MaskedState } from "@/lib/api";
+import { copyText } from "@/lib/copy";
 import { useErrorText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { toast } from "@/state/toasts";
@@ -30,13 +31,13 @@ function CreateCard({ domains, defaultDomain }: { domains: string[]; defaultDoma
           emailPrefix: prefix.trim() || null,
         },
       }),
-    onSuccess: (created) => {
+    onSuccess: async (created) => {
       void queryClient.invalidateQueries({ queryKey: maskedKey });
       setDescription("");
       setSite("");
       setPrefix("");
-      void navigator.clipboard?.writeText(created.email).catch(() => undefined);
-      toast(t("masked.created", { address: created.email }), "success");
+      const copied = await copyText(created.email);
+      toast(t(copied ? "masked.created" : "masked.createdNotCopied", { address: created.email }), "success");
     },
   });
   const submit = (event: FormEvent) => {

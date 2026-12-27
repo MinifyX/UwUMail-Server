@@ -823,6 +823,7 @@ impl Web {
             .route("/api/admin/blocks/unblock", post(routes::blocks::unblock))
             .route("/api/admin/blocks/exempt", put(routes::blocks::set_exempt))
             .route("/api/admin/honeypot", get(routes::honeypot::overview))
+            .route("/api/admin/honeypot/mails/{event_id}", get(routes::honeypot::mail))
             .route("/api/admin/honeypot/decoys", post(routes::honeypot::add_decoy))
             .route("/api/admin/honeypot/decoys/{login}", delete(routes::honeypot::delete_decoy))
             .route("/api/admin/honeypot/baits", post(routes::honeypot::add_bait))

@@ -2,6 +2,7 @@ import { Button, IconButton, Field, TextInput, ICONS } from "@uwusuite/design";
 import { useEffect, useState, type FormEvent } from "react";
 import { NyuScene } from "@/components/nyu/scenes";
 import { Wordmark } from "@/components/ui/Logo";
+import { PageTitle } from "@/components/ui/PageTitle";
 import { useT } from "@/i18n";
 import { ApiError, needsSecondFactor } from "@/lib/api";
 import { navigate } from "@/lib/router";
@@ -15,7 +16,8 @@ export function LoginPage() {
   const { t } = useT();
   const info = useInfo();
   const login = useLogin();
-  const [address, setAddress] = useState("");
+  // An app that signs in for a known address names it (OpenID Connect, docs/oauth.md).
+  const [address, setAddress] = useState(() => new URLSearchParams(window.location.search).get("login_hint") ?? "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   // What the server handed over after a login at the provider, read once when the page opens.
@@ -82,7 +84,7 @@ export function LoginPage() {
           ) : (
             <>
               <NyuScene name="welcome" className="mx-auto block h-36 w-auto" />
-              <h1 className="mt-1 text-center text-[20px] font-bold">{t("login.title")}</h1>
+              <PageTitle className="mt-1 text-center text-[20px] font-bold">{t("login.title")}</PageTitle>
               <p className="mt-1 text-center text-[13px] text-muted">{t("login.subtitle")}</p>
               {providerError && !login.error && (
                 <p role="alert" className="mt-4 rounded-control bg-danger-tint px-3 py-2.5 text-[13px] text-danger-ink">

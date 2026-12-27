@@ -266,7 +266,7 @@ async fn probe_relay(ctx: &Context, relay: &RelayConfig) -> ProbeReport {
         }
     }
     if let (Some(username), Some(password)) = (&relay.username, &relay.password) {
-        match client.auth_plain(username, password).await {
+        match client.auth_password(username, password).await {
             Ok(reply) if reply.is_positive() => {}
             Ok(reply) => {
                 client.quit().await;

@@ -307,7 +307,7 @@ impl Store {
         let blob_key = blob.as_str().to_owned();
         let received_at = received_at.unwrap_or_else(now);
 
-        let (email, modseq, logged) = self
+        let (email, modseq) = self
             .write(move |tx| {
                 // Re-check inside the transaction; concurrent deliveries may have used the space.
                 let (quota, used): (i64, i64) = tx
@@ -382,16 +382,12 @@ impl Store {
                 record_change(tx, account_id, modseq, "Email", email_id, "created")?;
                 record_change(tx, account_id, modseq, "Thread", thread_id, if new_thread { "created" } else { "updated" })?;
 
-                let mut log = crate::dav::ChangeLog::new(account_id);
-                crate::prm::mail_stored(tx, &mut log, account_id, email_id, crate::now())?;
-
                 let email = IngestedEmail { id: email_id, thread_id, mailbox_ids, uid, blob: BlobHash::parse(&blob_key)?, size };
-                Ok((email, modseq, log.modseq()))
+                Ok((email, modseq))
             })
             .await?;
 
         self.notify_change(account_id, modseq);
-        self.notify_log(account_id, logged);
         Ok(email)
     }
 
@@ -484,6 +480,47 @@ impl Store {
             conn.query_row("SELECT modseq FROM accounts WHERE id = ?1", [account_id], |row| row.get(0))
                 .optional()?
                 .ok_or_else(|| StoreError::NotFound(format!("account {account_id}")))
+        })
+        .await
+    }
+}
+
+/// What happened to a test message: whether it arrived, and who answered it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestMessageStatus {
+    pub arrived: bool,
+    /// The sender of the first reply that referred to the test message.
+    pub reply_from: Option<String>,
+}
+
+impl Store {
+    /// Looks for a message by its Message-ID and for replies to it in an account.
+    pub async fn test_message_status(&self, account_id: i64, message_id: &str) -> Result<TestMessageStatus> {
+        let message_id = message_id.trim().trim_start_matches('<').trim_end_matches('>').to_owned();
+        self.read(move |conn| {
+            let arrived: bool = conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM emails WHERE account_id = ?1 AND message_id = ?2)",
+                rusqlite::params![account_id, message_id],
+                |row| row.get(0),
+            )?;
+            // in_reply_to is a JSON array of ids, so the quoted id matches a whole entry.
+            let quoted = serde_json::to_string(&message_id).unwrap_or_default();
+            let reply: Option<String> = conn
+                .query_row(
+                    // A reply comes after the test message's own copy, so the scan starts there.
+                    "SELECT from_addr FROM emails WHERE account_id = ?1 AND instr(in_reply_to, ?2) > 0
+                       AND received_at >= coalesce((SELECT min(received_at) FROM emails
+                                                    WHERE account_id = ?1 AND message_id = ?3), 0)
+                     ORDER BY received_at LIMIT 1",
+                    rusqlite::params![account_id, quoted, message_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let reply_from = reply.and_then(|json| {
+                serde_json::from_str::<Vec<crate::EmailAddress>>(&json).ok()?.into_iter().next().map(|a| a.email)
+            });
+            Ok(TestMessageStatus { arrived, reply_from })
         })
         .await
     }
@@ -652,46 +689,5 @@ mod tests {
         store.delete_account("mini@example.org").await.unwrap();
         assert_eq!(store.collect_garbage(0).await.unwrap(), 1);
         assert!(matches!(store.blob(&email.blob).await, Err(StoreError::NotFound(_))));
-    }
-}
-
-/// What happened to a test message: whether it arrived, and who answered it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TestMessageStatus {
-    pub arrived: bool,
-    /// The sender of the first reply that referred to the test message.
-    pub reply_from: Option<String>,
-}
-
-impl Store {
-    /// Looks for a message by its Message-ID and for replies to it in an account.
-    pub async fn test_message_status(&self, account_id: i64, message_id: &str) -> Result<TestMessageStatus> {
-        let message_id = message_id.trim().trim_start_matches('<').trim_end_matches('>').to_owned();
-        self.read(move |conn| {
-            let arrived: bool = conn.query_row(
-                "SELECT EXISTS (SELECT 1 FROM emails WHERE account_id = ?1 AND message_id = ?2)",
-                rusqlite::params![account_id, message_id],
-                |row| row.get(0),
-            )?;
-            // in_reply_to is a JSON array of ids, so the quoted id matches a whole entry.
-            let quoted = serde_json::to_string(&message_id).unwrap_or_default();
-            let reply: Option<String> = conn
-                .query_row(
-                    // A reply comes after the test message's own copy, so the scan starts there.
-                    "SELECT from_addr FROM emails WHERE account_id = ?1 AND instr(in_reply_to, ?2) > 0
-                       AND received_at >= coalesce((SELECT min(received_at) FROM emails
-                                                    WHERE account_id = ?1 AND message_id = ?3), 0)
-                     ORDER BY received_at LIMIT 1",
-                    rusqlite::params![account_id, quoted, message_id],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            let reply_from = reply.and_then(|json| {
-                serde_json::from_str::<Vec<crate::EmailAddress>>(&json).ok()?.into_iter().next().map(|a| a.email)
-            });
-            Ok(TestMessageStatus { arrived, reply_from })
-        })
-        .await
     }
 }

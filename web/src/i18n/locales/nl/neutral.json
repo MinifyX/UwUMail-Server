@@ -14,7 +14,8 @@
     "loadMore": "Meer laden",
     "remove": "Verwijderen",
     "showPassword": "Wachtwoord tonen",
-    "hidePassword": "Wachtwoord verbergen"
+    "hidePassword": "Wachtwoord verbergen",
+    "copyFailed": "Kopiëren is niet gelukt. Selecteer de tekst en kopieer die zelf."
   },
   "discardChanges": {
     "title": "Wijzigingen verwerpen?",
@@ -61,25 +62,19 @@
     "account": "Mijn account",
     "server": "Server",
     "overview": "Overzicht",
-    "openMenu": "Menu openen",
     "closeMenu": "Menu sluiten",
     "queue": "Wachtrij",
-    "logs": "Logs",
     "settings": "Instellingen",
     "security": "Beveiliging",
     "mail": "Doorsturen en verzenden",
     "fetch": "Opgehaalde mail",
     "addresses": "Adressen",
     "spamFilter": "Spamfilter",
-    "collapse": "{{group}} inklappen",
-    "expand": "{{group}} uitklappen",
-    "mailbox": "Mailbox",
     "directory": "Accounts & domeinen",
     "calendars": "Agenda's en contacten",
     "masked": "Gemaskeerde adressen",
     "moving": "Verhuizen",
     "more": "Meer",
-    "updates": "Updates",
     "assist": "AI-assistent",
     "groups": {
       "account": "Account",
@@ -1754,6 +1749,19 @@
         "empty": {
           "title": "Nog niets",
           "body": "Zodra iemand een val gebruikt, verschijnt het hier."
+        },
+        "mail": {
+          "open": "Mail bekijken",
+          "title": "Tegengehouden mail",
+          "from": "Van",
+          "to": "Aan",
+          "more": "en nog {{count}}",
+          "subject": "Onderwerp",
+          "size": "Grootte",
+          "cut": "Alleen het begin van de mail is bewaard.",
+          "text": "Tekst van de mail",
+          "noText": "De mail heeft geen leesbare tekst.",
+          "source": "Bron"
         }
       },
       "kinds": {
@@ -1996,6 +2004,12 @@
     },
     "mailIntro": "Hoe mail de server verlaat en wat hij aanneemt. Wijzigingen werken meteen, zonder herstart.",
     "appsIntro": "Wat geldt voor mailapps en de mailbox in de browser. Wijzigingen werken meteen, zonder herstart.",
+    "filing": {
+      "title": "Documenten opbergen",
+      "intro": "Mails en bijlagen die mensen in Paperless-ngx of Papra opbergen.",
+      "allowPrivate": "Documentdiensten mogen in het lokale netwerk staan",
+      "allowPrivateHint": "Voor een Paperless-ngx of Papra in het thuisnetwerk. Uit: ze moeten op internet staan en https gebruiken. UwUDocs heeft deze schakelaar niet nodig."
+    },
     "parcelLookup": {
       "title": "Pakketopvraag",
       "intro": "Vraagt de vervoerders zelf hoe het met een zending staat, in plaats van alleen op de volgende mail te wachten.",
@@ -2008,7 +2022,7 @@
       "fedexClientId": "FedEx client-ID",
       "fedexClientSecret": "FedEx client-secret"
     },
-    "extrasIntro": "Diensten die de server er extra bij biedt: pakketten uit mails herkennen en volgen, en nieuws uit feeds. Wijzigingen gelden meteen, zonder herstart."
+    "extrasIntro": "Diensten die de server er extra bij biedt: pakketten uit mails herkennen en volgen, nieuws uit feeds en documenten opbergen. Wijzigingen gelden meteen, zonder herstart."
   },
   "health": {
     "loading": "Gezondheid van de server laden …",
@@ -2867,7 +2881,8 @@
       "enabled": "Aangezet",
       "disabled": "Uitgezet, mail gaat naar de prullenbak",
       "deleted": "Verwijderd, mail wordt geweigerd"
-    }
+    },
+    "createdNotCopied": "{{address}} staat klaar, maar kon niet worden gekopieerd"
   },
   "storage": {
     "title": "Opslag",
@@ -3343,7 +3358,8 @@
       "paused": "Nachtelijke back-ups staan uit.",
       "runNow": "Nu back-up maken",
       "refresh": "Vernieuwen",
-      "started": "De back-up start"
+      "started": "De back-up start",
+      "unreadable": "De bestandslijst van deze oudere back-ups is niet te lezen: {{snapshots}}. Ze kunnen niet volledig worden teruggezet en zolang ze er staan, wordt er niets ouds opgeruimd."
     },
     "target": {
       "title": "Waar back-ups heen gaan",
@@ -3397,7 +3413,8 @@
       "encryptedHint": "Aanbevolen: dan kan niemand de mail op de back-upserver lezen. Om te herstellen heb je de herstelsleutel nodig.",
       "encryptedFixed": "Er zijn al back-ups, dus dit blijft zoals het is.",
       "userSearch": "Gebruikers mogen in de back-ups zoeken",
-      "userSearchHint": "Iedereen kan zijn eigen verwijderde mail in de back-ups vinden en terugzetten, in de webmail en de app. Alleen de kopregels worden doorzocht."
+      "userSearchHint": "Iedereen kan zijn eigen verwijderde mail in de back-ups vinden en terugzetten, in de webmail en de app. Alleen de kopregels worden doorzocht.",
+      "minute": "Minuut"
     },
     "snapshots": {
       "title": "Snapshots",
@@ -4226,6 +4243,7 @@
       "reasons": {
         "invalid": "niet leesbaar",
         "tooLarge": "te groot",
+        "notFetched": "niet door de server verstrekt",
         "unsupportedComponent": "geen afspraak, taak of contact",
         "mixedComponents": "afspraak en taak tegelijk",
         "uidElsewhere": "al in een andere agenda",
@@ -4543,7 +4561,7 @@
       "allowPersonal": "Mensen mogen eigen providers toevoegen",
       "allowPersonalHint": "Met hun eigen API-sleutel of ChatGPT-aanmelding. Alleen zij gebruiken hem, en jouw daglimieten gelden er niet voor.",
       "allowPrivate": "Eigen providers mogen in het lokale netwerk staan",
-      "allowPrivateHint": "Voor een Ollama op iemands thuisnetwerk. Uit: eigen providers moeten op internet staan en https gebruiken.",
+      "allowPrivateHint": "Voor een Ollama op iemands thuisnetwerk. Uit: ze moeten op internet staan en https gebruiken.",
       "ssrfTitle": "De server reikt dan in je netwerk",
       "ssrfWarning": "Iedereen met een account kan de server dan verzoeken laten sturen naar adressen in zijn lokale netwerk. Zet dit alleen aan als je iedereen met een account op deze server vertrouwt.",
       "providersTitle": "Providers van de server",
@@ -5217,6 +5235,7 @@
       "wrongPassword": "de oude server weigerde de aanmelding",
       "providerNotFound": "er zijn geen agenda's of adresboeken gevonden",
       "providerUnreachable": "de server was niet bereikbaar",
+      "someNotFetched": "de server heeft enkele items niet verstrekt",
       "providerError": "de server antwoordde met een fout",
       "feedTooLarge": "het was te groot",
       "feedNotFound": "een verzameling was weg",
@@ -5383,7 +5402,6 @@
       "calendar": "Agenda's",
       "contacts": "Contacten",
       "rules": "Labels, regels en afwezigheidsbericht",
-      "prm": "Notities over mensen",
       "news": "Nieuws"
     },
     "scopes": {
@@ -5399,8 +5417,6 @@
       "rules_read": "Labels en regels lezen",
       "rules_write": "Labels en regels wijzigen",
       "rules_vacation": "Afwezigheidsbericht vragen",
-      "prm_read": "Notities over mensen lezen",
-      "prm_write": "Notities over mensen wijzigen",
       "news_read": "Nieuws lezen",
       "news_write": "Nieuws wijzigen"
     },
@@ -5417,8 +5433,6 @@
       "rules_read": "Labels, mailregels, het afwezigheidsbericht en gemaskeerde adressen.",
       "rules_write": "Labels, mailregels zonder doorsturen, gemaskeerde adressen.",
       "rules_vacation": "Het afwezigheidsbericht instellen of wijzigen. Vraagt altijd jouw ja.",
-      "prm_read": "Wat je hebt genoteerd over mensen die je kent.",
-      "prm_write": "Zulke notities toevoegen en wijzigen. Verwijderen vraagt jouw ja.",
       "news_read": "Feeds, artikelen, collecties en zoeken.",
       "news_write": "Gelezen en bewaard markeren, feeds toevoegen en verwijderen, collecties."
     },
@@ -5495,8 +5509,7 @@
         "vacation": "{{name}} wil het afwezigheidsbericht instellen",
         "invite": "{{name}} wil een uitnodiging versturen",
         "respond": "{{name}} wil op een uitnodiging antwoorden",
-        "cancel": "{{name}} wil een afspraak afzeggen",
-        "prmDelete": "{{name}} wil notities over mensen verwijderen"
+        "cancel": "{{name}} wil een afspraak afzeggen"
       }
     },
     "approval": {
@@ -5543,7 +5556,6 @@
         "tentative": "Misschien"
       },
       "note": "Notitie",
-      "entries": "Te verwijderen notities",
       "result": {
         "approved": "Gedaan",
         "declined": "Afgewezen",
@@ -5663,5 +5675,13 @@
       "updates": "Updates",
       "backups": "Back-ups"
     }
+  },
+  "labels": {
+    "actions": "Acties",
+    "uploadIdle": "Sleep een bestand hierheen of kies er een",
+    "uploadRelease": "Laat los om te uploaden",
+    "uploadStarted": "{name} wordt geüpload",
+    "uploadDone": "Geüpload",
+    "uploadFailed": "Uploaden mislukt"
   }
 }

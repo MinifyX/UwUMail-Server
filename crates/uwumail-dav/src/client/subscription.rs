@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 use uwumail_smtp::egress::{Egress, Purpose};
-use uwumail_store::{CalendarSubscription, DavMirrorReport, Store, decode_text, split_ics};
+use uwumail_store::{CalendarSubscription, DavKind, DavMirrorReport, Store, decode_text, split_file};
 
 use super::{HttpsTransport, Remote, RemoteError, Transport};
 
@@ -85,11 +85,13 @@ pub async fn refresh_subscription(
             store.note_subscription_run(subscription.id, Ok((fetched.validator, subscription.entries as usize))).await;
         return Ok(None);
     };
-    let split = split_ics(&text, !subscription.keep_alarms);
+    let split =
+        split_file(DavKind::Calendar, text, !subscription.keep_alarms).await.map_err(|_| RemoteError::NotFound)?;
     if !split.recognized {
         return Err(RemoteError::NotICalendar);
     }
-    if split.objects.len() > MAX_FEED_ENTRIES {
+    // A feed cut off there would delete what the calendar has beyond it.
+    if split.objects.len() > MAX_FEED_ENTRIES || split.problems.iter().any(|problem| problem.reason == "tooMany") {
         return Err(RemoteError::TooLarge);
     }
     let report = store

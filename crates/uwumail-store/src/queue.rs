@@ -322,6 +322,19 @@ impl Store {
         .await
     }
 
+    /// Makes recipients due that were being delivered when the server stopped; called before the
+    /// first [`Self::claim_due_deliveries`], as every lease is then one of a process that is gone.
+    pub async fn release_queue_leases(&self) -> Result<usize> {
+        self.write(|tx| {
+            Ok(tx.execute(
+                "UPDATE queue_recipients SET next_attempt_at = ?1, leased_until = 0
+                 WHERE status = 'pending' AND leased_until > 0",
+                [now()],
+            )?)
+        })
+        .await
+    }
+
     /// When the next pending recipient is due, if any.
     pub async fn next_queue_attempt_at(&self) -> Result<Option<i64>> {
         self.read(|conn| {
@@ -619,6 +632,9 @@ mod tests {
         assert_eq!(domains, ["example.net", "example.org"]);
         // Leased: a second pass gets nothing.
         assert!(store.claim_due_deliveries(10, 600).await.unwrap().is_empty());
+        // A restart in between frees what the last run had claimed.
+        assert_eq!(store.release_queue_leases().await.unwrap(), 2);
+        assert_eq!(store.claim_due_deliveries(10, 600).await.unwrap()[0].recipients.len(), 2);
 
         let (first, second) = (&claimed[0].recipients[0], &claimed[0].recipients[1]);
         store.mark_recipient_delivered(first.id, "250 ok").await.unwrap();

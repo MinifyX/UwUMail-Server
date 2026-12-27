@@ -35,6 +35,9 @@ pub struct Discovered {
     /// The provider's name when it is a known one.
     pub provider: Option<&'static str>,
     pub collections: Vec<RemoteCollection>,
+    /// Kinds that were asked for and could not be looked up, although another kind was found.
+    #[serde(skip)]
+    pub failed: Vec<(DavKind, RemoteError)>,
 }
 
 /// The most calendars and address books one move takes over, together.
@@ -165,8 +168,9 @@ fn collections(found: &Multistatus, kind: DavKind) -> Vec<RemoteCollection> {
 }
 
 /// Everything of the given kinds the login reaches at the provider of `address`, or at `server`
-/// when one is given. A refused password ends the search at once: asking elsewhere with it only
-/// fills the provider's lockout counter.
+/// when one is given. One kind that cannot be looked up does not take the others along. A refused
+/// password ends the search for its kind at once: asking elsewhere with it only fills the
+/// provider's lockout counter.
 pub async fn discover(
     remote: &mut Remote<'_>,
     dns: Option<&DnsChecker>,
@@ -184,32 +188,48 @@ pub async fn discover(
     if domain.is_empty() && server.is_none_or(|server| server.trim().is_empty()) {
         return Err(RemoteError::NotFound);
     }
-    let mut discovered = Discovered { provider: provider.map(|provider| provider.name), collections: Vec::new() };
+    let mut discovered = Discovered { provider: provider.map(|provider| provider.name), ..Discovered::default() };
     let mut found_any = false;
-    let mut last_error = None;
     for &kind in kinds {
+        let mut last_error = None;
         for start in starts(dns, &domain, server, kind).await {
             // Every start is a fresh site: the login may go to each of them, but not beyond.
             let mut fresh = remote.fork();
             match home(&mut fresh, &start, kind).await {
                 Ok(Some(home)) => {
-                    let listed = fresh.propfind(home.as_str(), 1, COLLECTION_PROPS).await?;
-                    found_any = true;
-                    if let Some(listed) = listed {
-                        discovered.collections.extend(collections(&listed, kind));
-                        discovered.collections.truncate(MAX_COLLECTIONS);
+                    match fresh.propfind(home.as_str(), 1, COLLECTION_PROPS).await {
+                        Ok(Some(listed)) => {
+                            found_any = true;
+                            last_error = None;
+                            discovered.collections.extend(collections(&listed, kind));
+                            discovered.collections.truncate(MAX_COLLECTIONS);
+                        }
+                        Ok(None) => last_error = Some(RemoteError::NotFound),
+                        Err(err) => last_error = Some(err),
                     }
                     break;
                 }
                 Ok(None) => {}
-                Err(err @ (RemoteError::WrongPassword | RemoteError::RedirectedElsewhere)) => return Err(err),
-                Err(err) => last_error = Some(err),
+                Err(err) => {
+                    let refused = matches!(err, RemoteError::WrongPassword | RemoteError::RedirectedElsewhere);
+                    last_error = Some(err);
+                    if refused {
+                        break;
+                    }
+                }
             }
+        }
+        match last_error {
+            Some(err @ (RemoteError::WrongPassword | RemoteError::RedirectedElsewhere)) if !found_any => {
+                return Err(err);
+            }
+            Some(err) => discovered.failed.push((kind, err)),
+            None => {}
         }
     }
     if !found_any {
-        return Err(match last_error {
-            Some(RemoteError::NotAllowed(reason)) => RemoteError::NotAllowed(reason),
+        return Err(match discovered.failed.pop() {
+            Some((_, RemoteError::NotAllowed(reason))) => RemoteError::NotAllowed(reason),
             _ => RemoteError::NotFound,
         });
     }
@@ -310,6 +330,34 @@ DTSTART:20261001T100000Z\r\nSUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n
     }
 
     #[tokio::test]
+    async fn one_kind_that_fails_does_not_take_the_other_along() {
+        use axum::response::IntoResponse;
+        use tower::ServiceExt;
+
+        let (inner, _store, _dir) = provider().await;
+        // The address books refuse the login or are out of order, the calendars answer.
+        let transport = |status: u16| {
+            let inner = inner.router.clone();
+            RouterTransport::new(axum::Router::new().fallback(move |request: axum::extract::Request| async move {
+                match request.uri().path().starts_with("/dav/addressbooks/") {
+                    true => axum::http::StatusCode::from_u16(status).unwrap().into_response(),
+                    false => inner.oneshot(request).await.unwrap(),
+                }
+            }))
+        };
+        let server = Some("dav.example.org");
+        for (status, code) in [(503, "providerError"), (401, "wrongPassword")] {
+            let transport = transport(status);
+            let mut remote = Remote::with_login(&transport, "leni@example.org", "katzenpfote-123");
+            let both = [DavKind::Calendar, DavKind::Addressbook];
+            let found = discover(&mut remote, None, "leni@example.org", server, &both).await.unwrap();
+            assert_eq!(found.collections.iter().map(|c| c.kind).collect::<Vec<_>>(), [DavKind::Calendar]);
+            let failed: Vec<_> = found.failed.iter().map(|(kind, err)| (*kind, err.code())).collect();
+            assert_eq!(failed, [(DavKind::Addressbook, code)]);
+        }
+    }
+
+    #[tokio::test]
     async fn calendars_and_contacts_move_over() {
         let (transport, _store, _dir) = provider().await;
         let mut remote = Remote::with_login(&transport, "leni@example.org", "katzenpfote-123");
@@ -328,7 +376,7 @@ DTSTART:20261001T100000Z\r\nSUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n
         assert!(calendar.components.contains(&"VEVENT".to_owned()));
         let mut fetching = remote.fork();
         let mut budget = super::super::fetch::MAX_IMPORT_BYTES;
-        let texts = fetch_collection(&mut fetching, calendar, &mut budget).await.unwrap();
+        let texts = fetch_collection(&mut fetching, calendar, &mut budget).await.unwrap().texts;
         let fetched = texts.iter().map(String::len).sum::<usize>();
         assert_eq!(budget, super::super::fetch::MAX_IMPORT_BYTES - fetched, "what came is taken off the budget");
         let split = split_ics(&texts.concat(), false);
@@ -341,7 +389,7 @@ DTSTART:20261001T100000Z\r\nSUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n
         let mut spent = fetched - 1;
         assert_eq!(fetch_collection(&mut remote.fork(), calendar, &mut spent).await, Err(RemoteError::TooLarge));
         assert_eq!(spent, fetched - 1, "a refused collection takes nothing off");
-        let texts = fetch_collection(&mut remote.fork(), book, &mut budget).await.unwrap();
+        let texts = fetch_collection(&mut remote.fork(), book, &mut budget).await.unwrap().texts;
         assert_eq!(split_vcf(&texts.concat()).objects[0].label, "Nyu");
 
         let mut wrong = Remote::with_login(&transport, "leni@example.org", "falsch");

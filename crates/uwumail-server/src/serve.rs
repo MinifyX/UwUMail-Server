@@ -67,6 +67,7 @@ pub async fn run(
     };
     // The admin panel switches it over while the server runs (settings.rs).
     store.set_shipments_allowed(config.shipments.enabled);
+    store.set_filing_private_allowed(config.filing.allow_private);
     store.set_news_config(config.news.clone());
 
     let certs = Arc::new(CertStore::default());
@@ -155,32 +156,6 @@ pub async fn run(
         }
     });
 
-    // PRM (docs/jmap-prm.md): the last contact of existing cards once after the update, then
-    // events that started meanwhile every 15 minutes.
-    let prm_store = store.clone();
-    let mut prm_shutdown = shutdown_rx.clone();
-    tasks.spawn(async move {
-        if let Err(err) = prm_store.prm_backfill().await {
-            tracing::warn!(%err, "filling in the last contact of existing contacts failed");
-        }
-        let mut every = tokio::time::interval(std::time::Duration::from_secs(15 * 60));
-        loop {
-            tokio::select! {
-                _ = every.tick() => {}
-                _ = prm_shutdown.changed() => return,
-            }
-            let now =
-                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-            if let Err(err) = prm_store.prm_sweep(now).await {
-                tracing::warn!(%err, "the PRM sweep failed");
-            }
-            // PRM 2 rules: "Wie war …?", the weekly digest, old suggestions (docs/jmap-prm-channels.md).
-            if let Err(err) = prm_store.prm_rules(now).await {
-                tracing::warn!(%err, "the PRM suggestions sweep failed");
-            }
-        }
-    });
-
     // Calendars and contacts (CalDAV, CardDAV) live next to JMAP on the same HTTPS port.
     let names = config.tone.language.collection_names();
     let dav = uwumail_dav::Dav::new(
@@ -211,8 +186,6 @@ pub async fn run(
     // What models cost: LiteLLM's and OpenRouter's price lists and the ECB's exchange rates, once a
     // day through the egress (docs/llm.md, "Costs").
     tasks.spawn(assist.clone().run_price_updater(shutdown_rx.clone()));
-    // PRM's AI moments and the photo libraries' daily sync (docs/jmap-prm-channels.md).
-    tasks.spawn(assist.clone().run_prm_worker(shutdown_rx.clone()));
     let jmap = jmap.with_assist(assist.clone());
     let backups = uwumail_backup::Backups::new(store.clone(), &config.hostname, env!("CARGO_PKG_VERSION"));
     // People find their own mail in the backups over JMAP (docs/jmap-backups.md).
@@ -297,11 +270,9 @@ pub async fn run(
     let mcp = uwumail_mcp::Mcp::new(jmap.clone());
     tasks.spawn(mcp.clone().run(shutdown_rx.clone()));
     web.set_mcp(mcp.clone(), jmap.clone());
-    // Logins that name a honeypot trap go to the fake mailbox instead (docs/honeypot.md). Bridge
-    // tokens are never passwords either (docs/bridge-api.md).
+    // Logins that name a honeypot trap go to the fake mailbox instead (docs/honeypot.md).
     let jmap = crate::honeypot::wrap(jmap.router().merge(dav.router()), store.clone(), &config.hostname, names)
-        .merge(mcp.router())
-        .merge(jmap.bridge_router());
+        .merge(mcp.router());
     tasks.spawn(web.clone().run_health_checks(shutdown_rx.clone()));
     let setup_code = web.open_setup().await;
     let gateway = gateway::GatewayManager::new(
@@ -476,6 +447,7 @@ async fn clean_up_verifications(store: Store, mut shutdown: watch::Receiver<bool
 }
 
 async fn collect_garbage(store: Store, smtp: uwumail_smtp::Smtp, mut shutdown: watch::Receiver<bool>) {
+    let mut rounds = 0u32;
     loop {
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(3600)) => {}
@@ -580,6 +552,15 @@ async fn collect_garbage(store: Store, smtp: uwumail_smtp::Smtp, mut shutdown: w
             Ok(removed) => tracing::info!(removed, "removed unused message files"),
             Err(err) => tracing::warn!(%err, "cleaning up message files failed"),
         }
+        // Reads the whole folder, so an hour after the start and then once a day.
+        if rounds.is_multiple_of(24) {
+            match store.sweep_orphan_blobs().await {
+                Ok(0) => {}
+                Ok(removed) => tracing::info!(removed, "removed message files nothing knows about"),
+                Err(err) => tracing::warn!(%err, "looking for stray message files failed"),
+            }
+        }
+        rounds = rounds.wrapping_add(1);
     }
 }
 

@@ -23,7 +23,8 @@ megabytes.
 
 Every snapshot stays complete on its own. The retention rules keep the newest
 snapshot of each of the last 7 days, 4 weeks and 6 months (adjustable), and
-remove what no remaining snapshot needs.
+remove what no remaining snapshot needs. A snapshot whose list of files cannot be read is kept
+and named in the portal; until it is gone, no files are removed, since it may still need them.
 
 ## Encryption
 

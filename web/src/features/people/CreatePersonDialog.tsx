@@ -6,6 +6,7 @@ import { DialogFooter, useDialogFooter } from "@/components/ui/DialogFooter";
 import { useT } from "@/i18n";
 import { absoluteUrl, type PasswordLinkCreated } from "@/lib/api";
 import { SecretBox } from "@/features/security/SecurityBits";
+import { useCopy } from "@/lib/copy";
 import { useErrorText } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 import { navigate } from "@/lib/router";
@@ -34,7 +35,7 @@ export function QuotaSelect({ id, value, onChange }: { id: string; value: number
 /** Shows an invitation or reset link with a copy button. */
 export function LinkBox({ link }: { link: PasswordLinkCreated }) {
   const { t, i18n } = useT();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopy();
   const url = absoluteUrl(link.path);
   return (
     <div className="flex flex-col gap-2">
@@ -45,10 +46,7 @@ export function LinkBox({ link }: { link: PasswordLinkCreated }) {
           variant="primary"
           icon={copied ? ICONS.done : ICONS.copy}
           onClick={() => {
-            void navigator.clipboard?.writeText(url).then(() => {
-              setCopied(true);
-              toast(t("people.toasts.linkCopied"), "success");
-            });
+            void copy(url).then((done) => done && toast(t("people.toasts.linkCopied"), "success"));
           }}
         >
           {t("people.invite.copy")}

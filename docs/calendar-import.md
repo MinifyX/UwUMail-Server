@@ -107,14 +107,18 @@ colour. It asks, in this order, and stops at the first that answers:
 4. `https://<domain>/.well-known/caldav` and `/.well-known/carddav`.
 
 A provider that says the password is wrong ends the search at once, so asking
-elsewhere cannot fill its lockout counter. The password is used for this one
+elsewhere cannot fill its lockout counter. When calendars were found and the
+address books could not be looked up, or the other way round, what was found
+comes over and the other is shown with the reason. The password is used for this one
 request and kept nowhere, not even in the browser once it is done. The login
 only goes to the site it was given for: a server that redirects it to another
 domain does not get it.
 
 It all happens in one request, because some providers' app passwords work only
 once. Calendars one merely subscribed to at the provider are feeds of their own
-and are left out; subscribe to them here instead.
+and are left out; subscribe to them here instead. An entry the provider lists
+but does not hand out is named in the report (*not handed out by the server*);
+moving again fetches it.
 
 | Provider | What to know |
 | --- | --- |

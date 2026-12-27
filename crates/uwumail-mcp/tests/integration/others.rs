@@ -1,4 +1,4 @@
-//! Undo, resources, prompts, and the calendar, contacts, rules and people's notes tools.
+//! Undo, resources, prompts, and the calendar, contacts and rules tools.
 
 use serde_json::json;
 use uwumail_store::MailboxRole;
@@ -63,10 +63,9 @@ async fn resources_and_prompts() {
 }
 
 #[tokio::test]
-async fn calendar_contacts_rules_and_notes() {
+async fn calendar_contacts_and_rules() {
     let s = server().await;
-    let token =
-        s.token("mini", &["mcp:calendar.write", "mcp:contacts.write", "mcp:rules.write", "mcp:prm.write"]).await;
+    let token = s.token("mini", &["mcp:calendar.write", "mcp:contacts.write", "mcp:rules.write"]).await;
     let mut client = s.client(&token).await;
 
     let calendars = client.ok("list_calendars", json!({})).await;
@@ -106,10 +105,4 @@ async fn calendar_contacts_rules_and_notes() {
         )
         .await;
     assert!(code == "rule_not_allowed" || code == "invalid_argument", "{code}");
-
-    let sam = contact["contact"]["id"].as_str().unwrap().to_owned();
-    let note = client.ok("create_person_note", json!({ "contactId": sam, "kind": "note", "text": "Mag Tee" })).await;
-    assert!(note["actionId"].is_string(), "{note}");
-    let notes = client.ok("get_person_notes", json!({ "contactId": sam })).await;
-    assert!(notes.to_string().contains("Mag Tee"), "{notes}");
 }

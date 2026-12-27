@@ -103,6 +103,7 @@ pub(crate) fn become_service(tx: &Connection, account: &Account, granted: &mut G
 /// - forwarding: the targets go, and a copy is kept again;
 /// - fetched mailboxes and moves from another provider go, with the passwords for them;
 /// - subscribed calendars stop updating (the calendars stay);
+/// - the connection to where they file documents goes, with its token (docs/jmap-uwudocs.md);
 /// - the active Sieve script is switched off;
 /// - masked addresses are switched off: they stay the account's and can be switched on again;
 /// - the person's own AI providers go, and the model stops labelling (security audit 0.21.0).
@@ -114,6 +115,7 @@ fn stop_personal_mail_setup(tx: &Connection, account_id: i64, granted: &mut Gran
     tx.execute("UPDATE accounts SET forward_keep_copy = 1 WHERE id = ?1", [account_id])?;
     tx.execute("DELETE FROM fetch_accounts WHERE account_id = ?1", [account_id])?;
     tx.execute("DELETE FROM migration_jobs WHERE account_id = ?1", [account_id])?;
+    tx.execute("DELETE FROM uwudocs_links WHERE account_id = ?1", [account_id])?;
     tx.execute("UPDATE calendar_subscriptions SET enabled = 0 WHERE account_id = ?1", [account_id])?;
     let active: Option<i64> = tx
         .query_row("SELECT id FROM sieve_scripts WHERE account_id = ?1 AND is_active", [account_id], |row| row.get(0))
@@ -694,10 +696,15 @@ mod tests {
             .await
             .unwrap();
 
+        let id = store.account("backup@example.org").await.unwrap().unwrap().id;
+        let filing = crate::UwuDocsLink { url: "https://docs.example.org".into(), ..Default::default() };
+        store.connect_uwudocs(id, filing).await.unwrap();
+
         // Becoming a service: the password it had keeps working as an app password, the portal
         // does not, and the mail stays where it is.
         let service = store.set_account_role("backup@example.org", Role::Service).await.unwrap();
         assert!(service.is_service() && !service.can_use_portal() && service.can_log_in());
+        assert!(store.uwudocs_link(id).await.unwrap().is_none(), "nobody's own documents service stays connected");
         assert!(service.has_mailbox(), "IMAP and JMAP stay on until someone switches them off");
         let passwords = store.app_passwords(service.id).await.unwrap();
         assert_eq!(passwords.len(), 1, "the old password lives on as one");

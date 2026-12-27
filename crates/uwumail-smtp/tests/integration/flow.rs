@@ -2690,7 +2690,10 @@ async fn a_decoy_login_sends_into_nowhere() {
     assert!(a.inbox("mini@a.test").await.is_empty(), "nothing is delivered here either");
     let events = store.honeypot_events(None, None, 100).await.unwrap();
     assert!(events.iter().any(|e| e.kind == "login" && e.protocol == "smtp"), "{events:?}");
-    assert!(events.iter().any(|e| e.kind == "send" && e.protocol == "smtp"), "{events:?}");
+    let sent = events.iter().find(|e| e.kind == "send" && e.protocol == "smtp").expect("the attempt is logged");
+    let kept = store.honeypot_mail(sent.id).await.unwrap().expect("the mail is kept for the admin");
+    assert_eq!(kept.recipients, ["victim@b.test", "mini@a.test"]);
+    assert_eq!(kept.subject, "spam run");
 }
 
 /// A decoy session reads no message bigger than its 10 MB fake mailbox, whatever the server allows.

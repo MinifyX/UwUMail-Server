@@ -2,6 +2,9 @@
 //! built, what its links claim, and its attachments. Plain functions over the bytes, so they run on a
 //! blocking thread and are easy to test.
 
+use std::collections::HashSet;
+
+use mail_parser::decoders::html::html_to_text;
 use mail_parser::{Address, Encoding, Message, MimeHeaders, PartType};
 use md5::{Digest, Md5};
 use sha2::Sha256;
@@ -123,7 +126,7 @@ pub(crate) fn examine(raw: &[u8], now: i64, dmarc_passed: bool, key: Option<&[u8
         add(&mut hits, "HIDDEN_TEXT", 1.0, Some(format!("{} characters", body.hidden_chars)));
     }
 
-    let text = visible_text(&message);
+    let text = visible_text(&message, MAX_TEXT);
     let from = message.from().and_then(|from| from.first());
     let seen = phishing::Read {
         from_name: from.and_then(|from| from.name.as_deref()).map(str::to_owned),
@@ -217,16 +220,22 @@ fn address_domain(address: Option<&Address<'_>>) -> Option<String> {
 const MAX_TEXT: usize = 200 * 1024;
 const MAX_SUBJECT: usize = 1_000;
 
-/// The text parts, and HTML parts turned into text, as a reader sees them.
-fn visible_text(message: &Message<'_>) -> String {
+/// HTML parts turned into text and the text parts, up to `limit` bytes. Both versions of a mail that
+/// comes as text and as HTML: nothing makes them say the same, and most apps show the HTML, so that
+/// one goes first.
+pub(crate) fn visible_text(message: &Message<'_>, limit: usize) -> String {
     let mut text = String::new();
-    for index in 0..message.text_body.len() {
-        if text.len() >= MAX_TEXT {
-            break;
+    let mut seen = HashSet::new();
+    for id in message.html_body.iter().chain(&message.text_body).filter(|id| seen.insert(**id)) {
+        match message.parts.get(*id as usize).map(|part| &part.body) {
+            Some(PartType::Html(html)) => text.push_str(&html_to_text(html)),
+            Some(PartType::Text(body)) => text.push_str(body),
+            _ => continue,
         }
-        if let Some(body) = message.body_text(index) {
-            text.push_str(&body);
-            text.push('\n');
+        text.push('\n');
+        if text.len() >= limit {
+            text.truncate(phishing::clip(&text, limit).len());
+            break;
         }
     }
     text
@@ -343,6 +352,21 @@ TVo=
         assert_eq!(rules(&newsletter(), false), ["PHISHING_LINK_TEXT"]);
         let found = examine(newsletter().as_bytes(), now(), true, None);
         assert_eq!(found.link_domains, ["shop.example", "click.mailer.example"]);
+    }
+
+    #[test]
+    fn both_versions_of_a_mail_are_read() {
+        let raw = newsletter()
+            .replace("Vorschau</p>", "</p><p>Jetzt ins Casino</p>")
+            .replace("Hallo!", "Hallo, liebe Katzen!");
+        let text = examine(raw.as_bytes(), now(), true, None).text;
+        assert!(text.contains("Casino") && text.contains("liebe Katzen"), "{text}");
+        let message = parse_message(raw.as_bytes()).unwrap();
+        assert!(phishing::read_message(&message).text.contains("Casino"));
+        assert!(visible_text(&message, 10).len() <= 10);
+        // A mail with one version only is not read twice.
+        let once = examine(b"Subject: x\r\n\r\nCasino\r\n", now(), true, None).text;
+        assert_eq!(once.matches("Casino").count(), 1);
     }
 
     #[test]

@@ -81,8 +81,7 @@ export interface AiTokenCreated {
   secret: string;
 }
 
-export type ApprovalKind =
-  "send" | "delete" | "emptyTrash" | "vacation" | "invite" | "respond" | "cancel" | "prmDelete";
+export type ApprovalKind = "send" | "delete" | "emptyTrash" | "vacation" | "invite" | "respond" | "cancel";
 export type ApprovalStatus = "pending" | "approved" | "declined" | "expired" | "changed" | "failed";
 
 export interface AiApproval {

@@ -84,7 +84,6 @@ async fn undo_entry(call: &mut Call<'_>, entry: &McpActivity) -> Result<Undone, 
         "calendar" => super::calendar::undo(call, &kind, &undo).await,
         "contacts" => super::contacts::undo(call, &kind, &undo).await,
         "rules" => super::rules::undo(call, &kind, &undo).await,
-        "prm" => super::prm::undo(call, &kind, &undo).await,
         "news" => super::news::undo(call, &kind, &undo).await,
         _ => None,
     };

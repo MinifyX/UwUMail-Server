@@ -287,9 +287,10 @@ impl Session {
     }
 
     async fn send(&mut self, text: &str) -> io::Result<()> {
+        let limit = crate::WRITE_TIMEOUT.min(self.read_limit());
         let stream = self.stream().get_mut();
-        stream.write_all(text.as_bytes()).await?;
-        stream.flush().await
+        crate::write_within(stream, text.as_bytes(), limit).await?;
+        crate::flush_within(stream, limit).await
     }
 
     fn capabilities(&self) -> String {

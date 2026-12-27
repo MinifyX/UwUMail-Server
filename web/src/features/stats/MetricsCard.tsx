@@ -2,6 +2,7 @@ import { Button, Field, TextInput, ICONS } from "@uwusuite/design";
 import { useQuery } from "@tanstack/react-query";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton } from "@/components/ui/Page";
+import { ListTextarea } from "@/components/ui/ListTextarea";
 import { LockedHint, Section, ToggleField, type Form } from "@/features/settings/SettingsPage";
 import { useT } from "@/i18n";
 import { api, type SettingsView } from "@/lib/api";
@@ -51,7 +52,6 @@ function MetricsFields({ form }: { form: Form }) {
   const token = tokenState(form);
   const fresh = token.kind === "fresh" ? token.token : null;
   const networksLocked = form.locked("metrics.allowed_networks");
-  const networks = (form.value("metrics.allowed_networks") as string[] | null) ?? [];
   const enabled = Boolean(form.value("metrics.enabled"));
 
   return (
@@ -105,14 +105,13 @@ function MetricsFields({ form }: { form: Form }) {
         hint={networksLocked ? <LockedHint /> : t("stats.metrics.networksHint")}
       >
         {(id) => (
-          <textarea
+          <ListTextarea
             id={id}
-            rows={2}
             disabled={networksLocked}
             placeholder="192.0.2.0/24"
-            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
-            value={networks.join("\n")}
-            onChange={(event) => form.set("metrics.allowed_networks", parseNetworks(event.target.value))}
+            parse={parseNetworks}
+            value={form.value("metrics.allowed_networks") as string[] | null}
+            onChange={(list) => form.set("metrics.allowed_networks", list)}
           />
         )}
       </Field>

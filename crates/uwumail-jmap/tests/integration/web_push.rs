@@ -872,75 +872,20 @@ async fn previews_come_at_most_once_per_interval_and_delivery_rings_for_the_rest
 }
 
 #[tokio::test]
-async fn space_reminders_carry_their_title_only_encrypted() {
+async fn a_subscription_that_only_names_unknown_types_gets_nothing() {
     let mut setup = setup().await;
-    let device = Device::new();
-    setup.subscribe(MINI, "enc", Some(&device), json!(["SpaceReminder"])).await;
-    setup.subscribe(MINI, "plain", None, json!(["SpaceReminder"])).await;
+    // Names of types this server no longer has stay in stored subscriptions.
+    setup.subscribe(MINI, "unknown", None, json!(["SpaceReminder", "Receipt"])).await;
     setup.subscribe(MINI, "events", None, json!(["CalendarAlert"])).await;
     let account_id = setup.server.id(MINI).await;
-    setup.server.store.announce_calendar_alert(uwumail_store::CalendarAlertFired {
-        account_id,
-        event_id: 7,
-        uid: "task-7".into(),
-        recurrence_id: None,
-        alert_id: "due".into(),
-        task_title: Some("Zahnarzt anrufen".into()),
-        review: None,
-        year_offer: None,
-    });
-    let (mut enc, mut plain) = (None, None);
-    while enc.is_none() || plain.is_none() {
-        let pushed = setup.next().await;
-        assert_ne!(pushed.name, "events", "a task's reminder is no CalendarAlert");
-        match pushed.name.as_str() {
-            "enc" => enc = Some(device.decrypt(&pushed.body)),
-            _ => plain = Some(serde_json::from_slice::<Value>(&pushed.body).unwrap()),
-        }
+    for event_id in [7, 8] {
+        setup.server.store.announce_calendar_alert(uwumail_store::CalendarAlertFired {
+            account_id,
+            event_id,
+            uid: "meeting".into(),
+            recurrence_id: None,
+            alert_id: "1".into(),
+        });
+        assert_eq!(setup.next().await.name, "events");
     }
-    let (enc, plain) = (enc.unwrap(), plain.unwrap());
-    assert_eq!((enc["@type"].as_str(), enc["title"].as_str()), (Some("SpaceReminder"), Some("Zahnarzt anrufen")));
-    assert_eq!((plain["spaceTaskId"].as_str(), plain.get("title")), (Some("st7"), None), "{plain}");
-}
-
-#[tokio::test]
-async fn space_reviews_only_reach_subscriptions_that_name_them() {
-    let mut setup = setup().await;
-    let device = Device::new();
-    setup.subscribe(MINI, "named", Some(&device), json!(["SpaceReview", "SpaceYearReview"])).await;
-    setup.subscribe(MINI, "all", None, Value::Null).await;
-    let account_id = setup.server.id(MINI).await;
-    let review = uwumail_store::space::SpaceReview {
-        account_id,
-        date: "2026-12-21".into(),
-        done: vec!["Steuer".into()],
-        done_count: 1,
-        left: 2,
-    };
-    let fired = |review, task_title, year_offer| uwumail_store::CalendarAlertFired {
-        account_id,
-        event_id: 7,
-        uid: String::new(),
-        recurrence_id: None,
-        alert_id: String::new(),
-        task_title,
-        review,
-        year_offer,
-    };
-    setup.server.store.announce_calendar_alert(fired(Some(review), None, None));
-    setup.server.store.announce_calendar_alert(fired(None, Some("Zahnarzt".into()), None));
-    setup.server.store.announce_calendar_alert(fired(None, None, Some(2026)));
-    let (mut named, mut all) = (Vec::new(), None);
-    while named.len() < 2 || all.is_none() {
-        let pushed = setup.next().await;
-        match pushed.name.as_str() {
-            "named" => named.push(device.decrypt(&pushed.body)),
-            _ => all = Some(serde_json::from_slice::<Value>(&pushed.body).unwrap()),
-        }
-    }
-    named.sort_by_key(|push| push["@type"].as_str().unwrap_or_default().to_owned());
-    let all = all.unwrap();
-    assert_eq!((named[0]["@type"].as_str(), named[0]["doneCount"].as_u64()), (Some("SpaceReview"), Some(1)));
-    assert_eq!((named[1]["@type"].as_str(), named[1]["year"].as_i64()), (Some("SpaceYearReview"), Some(2026)));
-    assert_eq!(all["@type"], "SpaceReminder", "an app asking for every type gets no review: {all}");
 }

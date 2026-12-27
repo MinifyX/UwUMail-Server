@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use base64::Engine as _;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, BufReader};
 use tokio::sync::broadcast;
 use uwumail_store::{
     ALL_RIGHTS, Account, AppScope, DELETED_KEYWORD, FlagChange, ImapEmail, IngestRequest, LiveLogin, MailAuth,
@@ -38,6 +38,8 @@ const PRE_LOGIN_LIMIT: Duration = Duration::from_secs(3 * 60);
 const IDLE_CLIENT_TIMEOUT: Duration = Duration::from_secs(31 * 60);
 const IDLE_LIMIT: Duration = Duration::from_secs(29 * 60);
 const MAX_AUTH_FAILURES: u32 = 3;
+/// A LIST pattern of the 255 characters a mailbox name may have, in UTF-8.
+const MAX_PATTERN_BYTES: usize = 4 * 255;
 
 /// IMAP4rev1 comes first: some clients only look at the first word. LITERAL+ covers what
 /// IMAP4rev2's LITERAL- asks for.
@@ -257,11 +259,13 @@ where
     }
 
     async fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.writer.write_all(bytes).await
+        let limit = crate::WRITE_TIMEOUT.min(self.read_limit());
+        crate::write_within(&mut self.writer, bytes, limit).await
     }
 
     async fn flush(&mut self) -> io::Result<()> {
-        self.writer.flush().await
+        let limit = crate::WRITE_TIMEOUT.min(self.read_limit());
+        crate::flush_within(&mut self.writer, limit).await
     }
 
     pub async fn run(mut self) -> io::Result<()> {
@@ -984,19 +988,23 @@ where
             self.send(format!("* {verb} (\\Noselect) \"{SEPARATOR}\" \"\"\r\n").as_bytes()).await.ok();
             return Ok(format!("{tag} OK {command_name} completed\r\n"));
         }
+        // Put together once and not per mailbox. Longer than any mailbox name can be matches nothing.
+        let reference = list.reference.trim_end_matches(SEPARATOR);
+        let patterns: Vec<String> = list
+            .patterns
+            .iter()
+            .filter(|pattern| reference.len() + pattern.len() <= MAX_PATTERN_BYTES)
+            .map(|pattern| match list.reference.is_empty() {
+                true => pattern.clone(),
+                false => format!("{reference}{SEPARATOR}{pattern}"),
+            })
+            .collect();
         let named = self.named().await?;
         for mailbox in &named {
             if !mailbox.placeholder && !mailbox.rights.contains('l') {
                 continue;
             }
-            let matched = list.patterns.iter().any(|pattern| {
-                let full = if list.reference.is_empty() {
-                    pattern.clone()
-                } else {
-                    format!("{}{SEPARATOR}{pattern}", list.reference.trim_end_matches(SEPARATOR))
-                };
-                mailboxes::matches(&full, &mailbox.path)
-            });
+            let matched = patterns.iter().any(|pattern| mailboxes::matches(pattern, &mailbox.path));
             if !matched || (list.subscribed && !mailbox.mailbox.subscribed) {
                 continue;
             }

@@ -53,8 +53,6 @@ const ALL_SCOPES = [
   "mcp:rules.read",
   "mcp:rules.write",
   "mcp:rules.vacation",
-  "mcp:prm.read",
-  "mcp:prm.write",
   "mcp:news.read",
   "mcp:news.write",
 ];

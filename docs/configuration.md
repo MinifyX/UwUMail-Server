@@ -502,6 +502,11 @@ ups_client_secret = ""
 fedex_client_id = ""     # developer.fedex.com
 fedex_client_secret = ""
 
+# Filing documents to Paperless-ngx and Papra, see docs/jmap-uwudocs.md. true lets everyone with an
+# account make the server send requests into its local network.
+[filing]
+allow_private = false
+
 # News: RSS, Atom and JSON feeds fetched by the server (off by default), see docs/news.md.
 # Off: no capability and no fetching; what is stored is kept.
 [news]

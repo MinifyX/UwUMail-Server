@@ -237,8 +237,7 @@ async fn backup_and_restore_through_s3() {
 
     // Pruning deletes objects no snapshot needs any more.
     let none = Retention { daily: 0, weekly: 0, monthly: 0 };
-    let (snapshots, _) = uwumail_backup::prune(&repo, none).await.unwrap();
-    assert_eq!(snapshots, 1);
+    assert_eq!(uwumail_backup::prune(&repo, none).await.unwrap().removed_snapshots, 1);
 
     let restored = dir.path().join("restored");
     uwumail_backup::restore(&repo, &second.snapshot, &restored).await.unwrap();

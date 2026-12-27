@@ -16,11 +16,12 @@ mod session;
 
 pub use managesieve::ManageSieve;
 
+use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, watch};
 use tokio_rustls::TlsAcceptor;
@@ -29,6 +30,28 @@ use uwumail_store::Store;
 
 const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_CONNECTIONS: usize = 2000;
+/// How long a client may take nothing at all of an answer before the connection is closed.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Writes all of `bytes`. The limit is per step and not for the whole answer: a slow client may take
+/// its time over a large message, one that reads nothing any more does not keep its connection.
+pub(crate) async fn write_within(
+    writer: &mut (impl AsyncWrite + Unpin),
+    mut bytes: &[u8],
+    limit: Duration,
+) -> io::Result<()> {
+    while !bytes.is_empty() {
+        match tokio::time::timeout(limit, writer.write(bytes)).await?? {
+            0 => return Err(io::ErrorKind::WriteZero.into()),
+            written => bytes = &bytes[written..],
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn flush_within(writer: &mut (impl AsyncWrite + Unpin), limit: Duration) -> io::Result<()> {
+    tokio::time::timeout(limit, writer.flush()).await?
+}
 /// Connections at once from one client address (IPv4, or IPv6 /64). Without it one address could
 /// hold all [`MAX_CONNECTIONS`] with a TLS handshake or a greeting it never answers. More than SMTP
 /// allows: every mail app keeps a few IMAP connections open, and an office shares one address.

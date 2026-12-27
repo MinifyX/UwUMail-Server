@@ -6,7 +6,7 @@
 //! of local parts.
 
 use aws_lc_rs::hmac;
-use uwumail_store::Store;
+use uwumail_store::{Store, StoreError};
 
 use crate::now;
 
@@ -15,17 +15,18 @@ const SECRET_KEY: &str = "srs.secret";
 const MAX_AGE_DAYS: i64 = 21;
 const BASE32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
-/// The server's SRS secret, created on first use.
-pub(crate) async fn secret(store: &Store) -> Option<Vec<u8>> {
-    if let Ok(Some(value)) = store.setting(SECRET_KEY).await
-        && let Ok(bytes) = hex::decode(value)
-    {
-        return Some(bytes);
-    }
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).expect("the system RNG failed");
-    store.set_setting(SECRET_KEY, &hex::encode(bytes)).await.ok()?;
-    Some(bytes.to_vec())
+/// The server's SRS secret, created on first use. Never replaced: every address rewritten so far
+/// would stop taking its bounces.
+pub(crate) async fn secret(store: &Store) -> Result<Vec<u8>, StoreError> {
+    let value = match store.setting(SECRET_KEY).await? {
+        Some(value) => value,
+        None => {
+            let mut bytes = [0u8; 32];
+            getrandom::fill(&mut bytes).expect("the system RNG failed");
+            store.setting_or_insert(SECRET_KEY, &hex::encode(bytes)).await?
+        }
+    };
+    hex::decode(value).map_err(|_| StoreError::Invalid(format!("the setting {SECRET_KEY} is not readable")))
 }
 
 fn day_tag(day: i64) -> String {
@@ -101,6 +102,18 @@ mod tests {
         assert_eq!(reverse(secret, "SRS0=0000=aa=example.net=x@example.org"), None);
         assert_eq!(reverse(secret, "leni@example.org"), None);
         assert_eq!(rewrite(secret, "", "example.org"), "");
+    }
+
+    /// A new secret would strand every bounce to an address rewritten before.
+    #[tokio::test]
+    async fn the_secret_is_made_once_and_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        let (one, two) = tokio::join!(secret(&store), secret(&store));
+        assert_eq!(one.unwrap(), two.unwrap());
+        store.set_setting(SECRET_KEY, "not hex").await.unwrap();
+        assert!(secret(&store).await.is_err());
+        assert_eq!(store.setting(SECRET_KEY).await.unwrap().as_deref(), Some("not hex"));
     }
 
     #[test]

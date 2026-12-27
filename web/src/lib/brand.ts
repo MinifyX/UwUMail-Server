@@ -4,6 +4,19 @@ import { useBrand } from "@/state/brand";
 
 const DEFAULT_ICON = "/uwumail-app-icon.svg";
 
+let pageTitle = "";
+
+/** Names the page in the browser tab, before what the server is called; `""` for no page of its own. */
+export function setPageTitle(title: string) {
+  pageTitle = title;
+  applyTitle();
+}
+
+function applyTitle() {
+  const { name } = useBrand.getState();
+  document.title = pageTitle && pageTitle !== name ? `${pageTitle} – ${name}` : name;
+}
+
 /**
  * Carries the brand into what lives outside React: the page title, the icon in the browser tab,
  * `{{brand}}` in the texts, and the stylesheet with the colours (index.html links /branding.css).
@@ -15,7 +28,7 @@ export function useApplyBrand() {
   useApplyBrandName();
 
   useEffect(() => {
-    document.title = name;
+    applyTitle();
   }, [name]);
 
   useEffect(() => {

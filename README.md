@@ -192,6 +192,10 @@ All the details: [docs/llm.md](docs/llm.md); for app developers:
 | `crates/uwumail-backup` | Deduplicated, encrypted backups over SFTP |
 | `crates/uwumail-web` | The web portal: JSON API and the embedded admin and account app |
 | `crates/uwumail-labels` | Labels without AI: conditions, detectors, learned senders, classifier |
+| `crates/uwumail-assist` | The AI assistant: providers, limits, prompts, spam check |
+| `crates/uwumail-mcp` | The MCP endpoint for AI assistants of people's choice |
+| `crates/uwumail-news` | News: fetching, reading and filtering feeds |
+| `crates/uwudocs-link` | Filing mail into UwUDocs, sealed end to end |
 | `crates/uwumail-tnef` | Decoder for Outlook's winmail.dat (TNEF): attachments, bodies, meetings |
 | `crates/uwumail-store` | SQLite + file storage: domains, accounts, mailboxes, messages, queue |
 | `crates/uwumail-tunnel` | The QUIC tunnel between a server and its UwUMail Gateway |

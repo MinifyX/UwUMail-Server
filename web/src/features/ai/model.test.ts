@@ -16,13 +16,13 @@ describe("scopes", () => {
     expect(readImplied(on, "mcp:mail.read")).toBe(true);
     expect(readImplied(on, "mcp:calendar.read")).toBe(false);
     expect(toggleScope(on, "mcp:mail.send", false)).toEqual(["mcp:mail.read"]);
-    expect(toggleScope([...on, "mcp:prm.read"], "mcp:mail.read", false)).toEqual(["mcp:prm.read"]);
+    expect(toggleScope([...on, "mcp:rules.read"], "mcp:mail.read", false)).toEqual(["mcp:rules.read"]);
   });
 
   it("groups by area in the given order", () => {
-    expect(scopeGroups(["mcp:mail.read", "mcp:mail.write", "mcp:prm.read"])).toEqual([
+    expect(scopeGroups(["mcp:mail.read", "mcp:mail.write", "mcp:rules.read"])).toEqual([
       { area: "mail", scopes: ["mcp:mail.read", "mcp:mail.write"] },
-      { area: "prm", scopes: ["mcp:prm.read"] },
+      { area: "rules", scopes: ["mcp:rules.read"] },
     ]);
   });
 });

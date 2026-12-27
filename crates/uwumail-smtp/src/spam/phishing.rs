@@ -507,33 +507,16 @@ const MAX_TEXT: usize = 64 * 1024;
 pub(crate) fn read_message(message: &Message<'_>) -> Read {
     let from = message.from().and_then(|from| from.first());
     let mut found = Vec::new();
-    let mut text = String::new();
     let mut ids: Vec<u32> = message.text_body.iter().chain(&message.html_body).copied().collect();
     ids.sort_unstable();
     ids.dedup();
     for part in ids.iter().filter_map(|id| message.parts.get(*id as usize)) {
         match &part.body {
-            PartType::Text(body) => {
-                found.extend(links::in_text(body));
-                if text.len() < MAX_TEXT {
-                    text.push_str(body);
-                    text.push('\n');
-                }
-            }
+            PartType::Text(body) => found.extend(links::in_text(body)),
             PartType::Html(body) => found.extend(links::in_anchors(&html::read(body).anchors)),
             _ => {}
         }
     }
-    if text.trim().is_empty()
-        && let Some(body) = message.body_text(0)
-    {
-        text.push_str(&body);
-    }
-    let mut cut = text.len().min(MAX_TEXT);
-    while !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    text.truncate(cut);
     Read {
         from_name: from.and_then(|from| from.name.as_deref()).map(str::to_owned),
         from_address: from.and_then(|from| from.address.as_deref()).map(str::to_owned),
@@ -543,7 +526,7 @@ pub(crate) fn read_message(message: &Message<'_>) -> Read {
             .and_then(|reply| reply.address.as_deref())
             .map(str::to_owned),
         subject: message.subject().unwrap_or_default().chars().take(1000).collect(),
-        text,
+        text: super::content::visible_text(message, MAX_TEXT),
         links: found.iter().take(200).map(SeenLink::of).collect(),
         mailing_list: message.header("List-Id").is_some() || message.header("List-Post").is_some(),
     }

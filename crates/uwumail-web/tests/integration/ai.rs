@@ -58,6 +58,8 @@ async fn setup() -> (Router, Store, tempfile::TempDir) {
         },
     );
     web.set_mcp(uwumail_mcp::Mcp::new(jmap.clone()), jmap);
+    let egress = uwumail_smtp::egress::Egress::direct();
+    web.set_assist(uwumail_assist::Assist::new(store.clone(), egress, "mail.example.org"));
     (web.router(), store, dir)
 }
 
@@ -131,7 +133,7 @@ async fn switches_and_policy() {
         (&json!(false), &json!(false), &json!(false), &json!(true))
     );
     assert_eq!(view["endpoint"], "https://mail.example.org/mcp");
-    assert!(view["scopes"].as_array().unwrap().iter().any(|s| s == "mcp:prm.write"));
+    assert!(view["scopes"].as_array().unwrap().iter().any(|s| s == "mcp:contacts.write"));
     // Junk and Trash are hidden from a new connection at first.
     let hidden: Vec<&str> = view["folders"]
         .as_array()
@@ -208,7 +210,7 @@ async fn tokens_and_connections() {
         &app,
         "POST",
         "/api/account/ai/connections",
-        Some(json!({ "name": "Open WebUI", "scopes": ["mcp:mail.write", "mcp:prm.read", "mcp:admin"] })),
+        Some(json!({ "name": "Open WebUI", "scopes": ["mcp:mail.write", "mcp:contacts.read", "mcp:prm.read"] })),
         &leni,
     )
     .await;
@@ -218,7 +220,7 @@ async fn tokens_and_connections() {
     let connection = &body["connection"];
     let id = connection["id"].as_i64().unwrap();
     // The read scope comes with the write scope; unknown names are dropped.
-    assert_eq!(connection["scopes"], json!(["mcp:mail.read", "mcp:mail.write", "mcp:prm.read"]));
+    assert_eq!(connection["scopes"], json!(["mcp:contacts.read", "mcp:mail.read", "mcp:mail.write"]));
     assert_eq!(connection["kind"], "token");
     assert_eq!(connection["folders"]["hidden"].as_array().unwrap().len(), 2);
     assert!(connection["endsAt"].as_i64().unwrap() > connection["createdAt"].as_i64().unwrap());
@@ -266,6 +268,15 @@ async fn tokens_and_connections() {
     assert_eq!(changed["name"], "n8n");
     assert_eq!(changed["scopes"], json!(["mcp:calendar.read", "mcp:calendar.write"]));
     assert_eq!(changed["folders"]["hidden"], json!([own_inbox]));
+    // Showing a hidden folder is more access: like a new scope, it needs AI access to be on.
+    let path = format!("/api/account/ai/connections/{id}");
+    let show = json!({ "folders": { "hidden": [] } });
+    call(&app, "PUT", "/api/account/ai", Some(json!({ "enabled": false })), &leni).await;
+    let (status, body) = call(&app, "PATCH", &path, Some(show.clone()), &leni).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("aiAccessOff")));
+    let (status, _) = call(&app, "PATCH", &path, Some(json!({ "folders": { "hidden": [own_inbox] } })), &leni).await;
+    assert_eq!(status, StatusCode::OK, "hiding as much as before is no more access");
+    call(&app, "PUT", "/api/account/ai", Some(json!({ "enabled": true })), &leni).await;
 
     // Nobody else changes or ends it.
     let (status, _) = call(&app, "DELETE", &format!("/api/account/ai/connections/{id}"), None, &admin).await;

@@ -66,13 +66,11 @@ mod objects;
 mod own;
 mod parse;
 mod password;
-mod prm;
 mod profile_pictures;
 mod public_ip;
 mod push;
 mod query;
 mod queue;
-mod receipts;
 mod reports;
 mod rules;
 mod sasl;
@@ -84,7 +82,6 @@ mod sharing;
 mod shipments;
 mod sieve;
 mod signatures;
-pub mod space;
 mod spam;
 mod spam_log;
 mod stats;
@@ -131,10 +128,10 @@ pub use bayes::{
     BayesJob, BayesTotals,
 };
 pub use bimi::{BimiUpdate, DomainBimi};
-pub use blobs::{BlobCleanupPause, BlobHash};
+pub use blobs::{BlobCleanupPause, BlobHash, snapshot_blobs};
 pub use blocks::{BLOCK_EXEMPT_LIMIT, exempt_host};
 pub use calendar::{CalendarEventRecord, CalendarEventWrite};
-pub use calendar_alerts::{CalendarAlertFired, DueAlert, PlannedAlert};
+pub use calendar_alerts::{AlertMark, CalendarAlertFired, DueAlert, PlannedAlert};
 pub use calendar_notifications::{
     Author, CalendarNotification, EventAuthor, KEPT_SECS as CALENDAR_NOTIFICATIONS_KEPT_SECS,
     MAX_NOTIFICATIONS as MAX_CALENDAR_NOTIFICATIONS,
@@ -157,7 +154,7 @@ pub use dav::{
 };
 pub use dav_import::{
     DavImportMode, DavImportReport, DavMirrorReport, IMPORT_MAX_OBJECTS, IMPORT_MAX_PROBLEMS, IcsMeta, ImportProblem,
-    NewImportCollection, Split, SplitObject, dav_color, decode_text, split_ics, split_vcf,
+    NewImportCollection, Split, SplitObject, dav_color, decode_text, split_file, split_ics, split_vcf,
 };
 pub use directory::{Account, DkimKey, DkimKeyAlgorithm, DkimKeyState, Domain, NewAccount, Protocols, Role};
 pub use external::{BoxFuture as ExternalFuture, ExternalPasswords};
@@ -177,8 +174,8 @@ pub use groups::{GROUP_MAX_MEMBERS, Group, GroupDelivery, GroupMember, GroupUpda
 pub use held::{HeldSubmission, NewHeldSubmission};
 pub use honeypot::{
     Decoy, HONEYPOT_BLOCK_SECS, HONEYPOT_LANGUAGES, HONEYPOT_QUOTA_BYTES, HONEYPOT_RETENTION_SECS, HoneypotAlert,
-    HoneypotBlock, HoneypotEvent, HoneypotSession, HoneypotTrap, HoneypotWebLogin, TRAP_BLOCK_SECS, TRAP_KINDS,
-    TrapBlock, TrapCatches, TrapKey,
+    HoneypotBlock, HoneypotEvent, HoneypotMail, HoneypotSession, HoneypotTrap, HoneypotWebLogin, TRAP_BLOCK_SECS,
+    TRAP_KINDS, TrapBlock, TrapCatches, TrapKey,
 };
 pub use imap::{DELETED_KEYWORD, FlagChange, ImapEmail, ImapMailbox, ImapMessage, ImapMessages, ImapStatus};
 pub use import::ImportProgress;
@@ -224,24 +221,6 @@ pub use objects::{CHANGES_RETENTION_SECS, Changes, EmailRecord};
 pub use own::{MailboxUsage, OwnAddress, OwnAddresses, RELEASED_ADDRESS_SECS, ReleasedAddress};
 /// Checks a password hash from another server (bcrypt or Argon2) and returns how it would be stored.
 pub use password::import_hash as normalize_imported_password_hash;
-pub use prm::{
-    ENTRY_KINDS, ENTRY_TYPE as PRM_ENTRY_TYPE, MAX_CONTACTS_PER_ACTIVITY, MAX_ENTRIES, MAX_ENTRIES_PER_CARD,
-    MAX_ENTRY_QUERY_LIMIT, is_card_property,
-};
-/// PRM 2: channels, handles, messages, signals and the settings presets (docs/jmap-prm-channels.md).
-pub mod prm2 {
-    pub use crate::prm::presets;
-    pub use crate::prm::{
-        BridgeChannel, CHANNEL_ICONS, CHANNEL_TYPE, HANDLE_TYPE, HandleFilter, IngestResult, MAX_CALLS_PER_UPLOAD,
-        MAX_CHECK_IN_CONTACTS, MAX_CUSTOM_CHANNELS, MAX_HANDLES_PER_CHANNEL, MAX_IMPORT_LINES, MAX_MESSAGE_CHARS,
-        MAX_MESSAGES_PER_CALL, MAX_MESSAGES_PER_DAY, MESSAGE_TYPE, MessageFilter, MessageIn, ParsedLine,
-        import_messages, import_names, normalize_handle, parse_lines_v1, parse_message, parse_prefixed,
-    };
-    pub use crate::prm::{
-        ChatLine, MAX_OPEN_SUGGESTIONS, MAX_PHOTO_SOURCES, Meeting, PHOTO_KINDS, PHOTO_PERSON_TYPE, PHOTO_SOURCE_TYPE,
-        PaymentIn, PersonFilter, PhotoSourceDue, SUGGESTION_KINDS, SUGGESTION_TYPE, SuggestionFilter, rhythm_of,
-    };
-}
 pub use profile_pictures::{
     AddressPicture, GroupPicture, MAX_RECEIVED_FACES, NewPicture, PUBLIC_PICTURES_SETTING, PictureMeta, PictureOwner,
     PictureVisibility, ProfileSettings, ProfileUpdate, StoredPicture,
@@ -255,10 +234,6 @@ pub use push::{
 pub use query::{EmailFilter, EmailSort, EmailSortProperty};
 pub use queue::{
     NewQueueRecipient, QueueEntry, QueueRecipient, QueueRecipientStatus, QueuedMessage, RefusedDelivery, RefusedResend,
-};
-pub use receipts::{
-    RECEIPT_GRACE_DAYS, RECEIPT_RETENTION_YEARS, Receipt, ReceiptDocument, ReceiptFilter, ReceiptMail, ReceiptSummary,
-    ReceiptUpdate,
 };
 pub use reports::{
     CachedStsPolicy, DMARC_REPORT_ADDRESS, DmarcRow, DmarcSource, DmarcSummary, MtaStsMode, MtaStsSettings,
@@ -314,7 +289,7 @@ pub use user_settings::{
     DEFAULT_UNDO_SEND_SECONDS, SettingProblem, SettingsChange, USER_SETTINGS_MAX_KEYS, USER_SETTINGS_MAX_SIZE,
     USER_SETTINGS_MAX_VALUE_SIZE, UserSettings, validate_setting,
 };
-pub use uwudocs::UwuDocsLink;
+pub use uwudocs::{FilingKind, UwuDocsLink};
 pub use verification_codes::{VERIFICATION_FAST_LANE_PER_HOUR, VERIFICATION_LIMIT_PER_HOUR, VerificationFound};
 pub use web::{NewWebSession, ServerCounts, WebSession};
 pub use word_lists::{
@@ -393,6 +368,9 @@ struct Inner {
     sharing_generation: std::sync::atomic::AtomicU64,
     /// The admin's switch for parcels on the whole server (`shipments.enabled`, docs/jmap-shipments.md).
     shipments_allowed: std::sync::atomic::AtomicBool,
+    /// The admin's switch for Paperless-ngx and Papra in the local network (`filing.allow_private`,
+    /// docs/jmap-uwudocs.md).
+    filing_private_allowed: std::sync::atomic::AtomicBool,
     /// The admin's settings for News (`[news]`, docs/news.md).
     news: std::sync::RwLock<news::NewsConfig>,
     /// New items announced, for push (news.rs).
@@ -441,6 +419,7 @@ impl Store {
                 hashing: password::Gate::new(),
                 sharing_generation: Default::default(),
                 shipments_allowed: std::sync::atomic::AtomicBool::new(true),
+                filing_private_allowed: Default::default(),
                 news: Default::default(),
                 news_notifications,
                 honeypot,
@@ -485,6 +464,17 @@ impl Store {
     pub async fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         let (key, value) = (key.to_owned(), value.to_owned());
         self.write(move |tx| db::set_setting(tx, &key, &value)).await
+    }
+
+    /// The setting's value, stored as `value` first when there is none yet. Two callers at once
+    /// get the same one.
+    pub async fn setting_or_insert(&self, key: &str, value: &str) -> Result<String> {
+        let (key, value) = (key.to_owned(), value.to_owned());
+        self.write(move |tx| match db::get_setting(tx, &key)? {
+            Some(known) => Ok(known),
+            None => db::set_setting(tx, &key, &value).map(|()| value),
+        })
+        .await
     }
 
     /// Returns whether the setting existed.

@@ -898,6 +898,8 @@ export interface BackupReport {
   total: number;
   removedSnapshots: number;
   removedObjects: number;
+  /** Older backups whose list of files could not be read; nothing is tidied up while there are any. */
+  unreadable?: string[];
 }
 
 export interface BackupsView {
@@ -2497,6 +2499,23 @@ export interface HoneypotEvent {
   client: string;
   kind: string;
   detail: string;
+  /** The mail it tried to send is kept: `/api/admin/honeypot/mails/{id}`. */
+  mail: boolean;
+}
+
+/** A mail a decoy login tried to send. It never left; every string is cleaned by the server. */
+export interface HoneypotMail {
+  recipients: string[];
+  /** All recipients; `recipients` holds the first 100. */
+  recipientCount: number;
+  /** Bytes of the whole mail. */
+  size: number;
+  /** Only the start of the mail is kept. */
+  cut: boolean;
+  from: string;
+  subject: string;
+  text: string;
+  raw: string;
 }
 
 /** A network kept away from real accounts after a trap was touched. */

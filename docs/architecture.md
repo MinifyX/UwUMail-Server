@@ -232,6 +232,13 @@ failed logins) is counted in memory, written into a table of days every minute
 for the statistics page, and served to Prometheus under `/metrics` when that is
 switched on ([metrics.md](metrics.md)).
 
+### `uwumail-mcp`, `uwumail-news` and `uwudocs-link`
+
+`uwumail-mcp` is the MCP endpoint through which AI assistants of a person's choice work with their mail;
+every tool runs the JMAP methods in-process as that person ([mcp.md](mcp.md)). `uwumail-news` fetches,
+reads and filters feeds before they reach the store ([news.md](news.md)). `uwudocs-link` seals mail and
+attachments for a paired UwUDocs ([jmap-uwudocs.md](jmap-uwudocs.md)).
+
 ### `uwumail-server`
 
 The binary: configuration (`figment`: TOML + `UWUMAIL_*` environment),

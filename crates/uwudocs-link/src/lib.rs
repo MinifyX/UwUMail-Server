@@ -14,10 +14,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::Request;
-use hyper_util::client::legacy::Client;
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::TokioExecutor;
+use hyper::body::Incoming;
+use hyper::{Request, Response};
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
@@ -28,7 +26,6 @@ use wire::{RequestHead, ResponseHead, frame, unframe};
 pub const MAX_FILE: usize = 100 * 1024 * 1024;
 /// UwUDocs' reply to an intake is a few bytes; anything near this is not UwUDocs.
 const MAX_REPLY: usize = 64 * 1024;
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 const CODE_PREFIX: &str = "uwudocs1:";
 
@@ -85,11 +82,10 @@ pub fn encode_code(url: &str, server_key: &[u8], token: &str, intake_key: &[u8])
     format!("{CODE_PREFIX}{}", data_encoding::BASE64URL_NOPAD.encode(json.to_string().as_bytes()))
 }
 
-/// UwUDocs' address, as `http://` or `https://` with a host and no credentials, query or
+/// The address of a document service, as `http://` or `https://` with a host and no credentials, query or
 /// fragment, without a trailing slash.
 pub fn check_url(url: &str) -> Result<String, &'static str> {
-    const BAD: &str =
-        "Die Adresse von UwUDocs muss mit https:// oder http:// beginnen, z. B. https://docs.example.com.";
+    const BAD: &str = "Die Adresse muss mit https:// oder http:// beginnen, z. B. https://docs.example.com.";
     let url = url.trim().trim_end_matches('/');
     let parsed = url::Url::parse(url).map_err(|_| BAD)?;
     if !matches!(parsed.scheme(), "http" | "https")
@@ -102,7 +98,8 @@ pub fn check_url(url: &str) -> Result<String, &'static str> {
     {
         return Err(BAD);
     }
-    Ok(url.to_owned())
+    // As the parser read it: `https:docs.example.com` passes the checks too, but nothing may be put behind it.
+    Ok(parsed.as_str().trim_end_matches('/').to_owned())
 }
 
 /// A 32-byte key as hex.
@@ -112,8 +109,9 @@ pub fn key_from_hex(text: &str) -> Option<[u8; 32]> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendError {
-    /// UwUDocs could not be reached or did not answer in time.
-    Network(String),
+    /// UwUDocs could not be reached or did not answer in time. Without the cause, which would tell
+    /// people about hosts and ports of the server's network.
+    Unreachable,
     TooLarge,
     /// UwUDocs refused. `sealed` is false when the refusal came unsealed (a proxy, or UwUDocs
     /// before opening the request): not authenticated, and often temporary.
@@ -126,21 +124,12 @@ pub enum SendError {
     Protocol(&'static str),
 }
 
-impl SendError {
-    /// Whether trying again later may help.
-    pub fn is_temporary(&self) -> bool {
-        match self {
-            SendError::Network(_) => true,
-            SendError::Refused { status, sealed, .. } => !sealed || *status >= 500 || *status == 429,
-            SendError::TooLarge | SendError::Protocol(_) => false,
-        }
-    }
-}
-
 impl std::fmt::Display for SendError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SendError::Network(e) => write!(f, "UwUDocs ist nicht erreichbar: {e}"),
+            SendError::Unreachable => {
+                f.write_str("UwUDocs ist nicht erreichbar. Stimmt die Adresse, und ist das Zertifikat gültig?")
+            }
             SendError::TooLarge => f.write_str("Die Datei ist größer als 100 MiB; so große nimmt UwUDocs nicht an."),
             SendError::Refused { status: 401, sealed: true, .. } => f.write_str(
                 "UwUDocs kennt diese Verbindung nicht mehr (in UwUDocs getrennt?). Verbinde UwUMail mit einem neuen Code.",
@@ -164,34 +153,21 @@ impl std::fmt::Display for SendError {
 
 impl std::error::Error for SendError {}
 
-fn tls_config() -> rustls::ClientConfig {
-    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-    rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .expect("the default TLS versions")
-        .with_root_certificates(roots)
-        .with_no_client_auth()
-}
-
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
-/// The error and what caused it, as one line.
-fn chain(err: &dyn std::error::Error) -> String {
-    let mut text = err.to_string();
-    let mut source = err.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
-}
-
-/// Puts one file into the owner's UwUDocs intake.
-pub async fn send(link: &Link, head: IntakeHead, bytes: &[u8]) -> Result<(), SendError> {
+/// Puts one file into the owner's UwUDocs intake. `transport` sends the request: which addresses it
+/// may reach, and through which proxy, is the server's to say.
+pub async fn send<F, E>(
+    link: &Link,
+    head: IntakeHead,
+    bytes: &[u8],
+    transport: impl FnOnce(Request<Full<Bytes>>) -> F,
+) -> Result<(), SendError>
+where
+    F: Future<Output = Result<Response<Incoming>, E>>,
+{
     if bytes.len() > MAX_FILE {
         return Err(SendError::TooLarge);
     }
@@ -213,28 +189,19 @@ pub async fn send(link: &Link, head: IntakeHead, bytes: &[u8]) -> Result<(), Sen
         crypto::seal_request(&link.server_key, &plain).map_err(|_| SendError::Protocol("Serverschlüssel ungültig"))?;
     drop(plain);
 
-    let mut http = HttpConnector::new();
-    http.set_connect_timeout(Some(CONNECT_TIMEOUT));
-    http.enforce_http(false);
-    let connector = hyper_rustls::HttpsConnectorBuilder::new()
-        .with_tls_config(tls_config())
-        .https_or_http()
-        .enable_http1()
-        .wrap_connector(http);
-    let client = Client::builder(TokioExecutor::new()).build(connector);
     let length = wire.len();
     let request = Request::post(format!("{}/api/sealed", link.url))
         .header("content-type", "application/octet-stream")
         .header("content-length", length)
         .body(Full::new(Bytes::from(wire)))
-        .map_err(|_| SendError::Network("die Adresse ist ungültig".into()))?;
+        .map_err(|_| SendError::Unreachable)?;
     let work = async {
-        let response = client.request(request).await.map_err(|err| SendError::Network(chain(&err)))?;
+        let response = transport(request).await.map_err(|_| SendError::Unreachable)?;
         let status = response.status();
         let body = Limited::new(response.into_body(), MAX_REPLY)
             .collect()
             .await
-            .map_err(|err| SendError::Network(chain(&*err)))?
+            .map_err(|_| SendError::Unreachable)?
             .to_bytes();
         if !status.is_success() {
             return Err(SendError::Refused { status: status.as_u16(), message: String::new(), sealed: false });
@@ -251,13 +218,14 @@ pub async fn send(link: &Link, head: IntakeHead, bytes: &[u8]) -> Result<(), Sen
             .unwrap_or_else(|| String::from_utf8_lossy(body).chars().take(200).collect());
         Err(SendError::Refused { status: head.status, message, sealed: true })
     };
-    tokio::time::timeout(REQUEST_TIMEOUT, work)
-        .await
-        .unwrap_or_else(|_| Err(SendError::Network("keine Antwort innerhalb von 120 Sekunden".into())))
+    tokio::time::timeout(REQUEST_TIMEOUT, work).await.unwrap_or(Err(SendError::Unreachable))
 }
 
 #[cfg(test)]
 mod tests {
+    use hyper_util::client::legacy::Client;
+    use hyper_util::rt::TokioExecutor;
+
     use super::*;
 
     #[test]
@@ -287,6 +255,13 @@ mod tests {
         let token = encode_code("https://docs.example.com", &[1; 32], "a b", &[2; 32]);
         assert!(parse_code(&token).is_err());
         assert_eq!(check_url("http://192.0.2.7:8080/").unwrap(), "http://192.0.2.7:8080");
+        assert_eq!(check_url("https:Docs.example.com/a/").unwrap(), "https://docs.example.com/a");
+        assert_eq!(check_url("https:\\\\docs.example.com").unwrap(), "https://docs.example.com");
+    }
+
+    async fn send(link: &Link, head: IntakeHead, bytes: &[u8]) -> Result<(), SendError> {
+        let client = Client::builder(TokioExecutor::new()).build_http();
+        super::send(link, head, bytes, |request| client.request(request)).await
     }
 
     #[tokio::test]
@@ -302,11 +277,10 @@ mod tests {
         send(&link, head.clone(), b"%PDF-1.4\n").await.unwrap();
         assert_eq!(docs.received(), vec![(head.clone(), b"%PDF-1.4\n".to_vec())]);
 
-        // A revoked token: UwUDocs answers sealed, and that is not worth trying again.
+        // A revoked token: UwUDocs answers sealed.
         let revoked = Link { token: Zeroizing::new("other".into()), ..link.clone() };
         let err = send(&revoked, head.clone(), b"x").await.unwrap_err();
         assert_eq!(err, SendError::Refused { status: 401, message: "unauthorized".into(), sealed: true });
-        assert!(!err.is_temporary());
 
         // Another transport key (a new UwUDocs, or someone in between) is never trusted.
         let wrong = Link { server_key: [9; 32], ..link.clone() };

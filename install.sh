@@ -12,7 +12,7 @@
 #   --dir DIR            where UwUMail lives (default /opt/uwumail)
 #   --hostname NAME      the public name of this mail server
 #   --email ADDRESS      where Let's Encrypt warns before a certificate expires (optional)
-#   --language de|en     the language of bounces and other mail the server writes
+#   --language LANG      the language of bounces and other mail the server writes: de, en, fr, nl, ja or zh
 #   --gateway-code CODE  pairing code of a UwUMail Gateway (uwugw1...), for a server at home
 #   --smtp-bind X        where UwUMail listens when that port is taken on this machine: a port
 #   --http-bind X        or an address:port, for 25, 80, 443, 465, 587 and 993 in this order.
@@ -64,7 +64,7 @@ while [ $# -gt 0 ]; do
     --dir) dir="${2:?--dir needs a directory}"; shift 2 ;;
     --hostname) hostname_answer="${2:?--hostname needs a name}"; shift 2 ;;
     --email) email="${2:-}"; shift 2 ;;
-    --language) language="${2:?--language needs de or en}"; shift 2 ;;
+    --language) language="${2:?--language needs de, en, fr, nl, ja or zh}"; shift 2 ;;
     --gateway-code) gateway_code="${2:-}"; shift 2 ;;
     --smtp-bind) smtp_bind="${2:?--smtp-bind needs a port}"; shift 2 ;;
     --http-bind) http_bind="${2:?--http-bind needs a port}"; shift 2 ;;
@@ -232,8 +232,8 @@ case "$version" in
   *[!a-zA-Z0-9._-]*) die "a version is letters, digits, dots, dashes and underscores: $version" ;;
 esac
 
-language=$(askfor "Language of the mail the server writes (de or en)" "$language")
-case "$language" in de | en) ;; *) die "the language is de or en, not $language" ;; esac
+language=$(askfor "Language of the mail the server writes (de, en, fr, nl, ja or zh)" "$language")
+case "$language" in de | en | fr | nl | ja | zh) ;; *) die "the language is de, en, fr, nl, ja or zh, not $language" ;; esac
 
 if [ -z "$gateway_code" ] && $ask; then
   if yesno "Does this server run at home behind a UwUMail Gateway?" n; then

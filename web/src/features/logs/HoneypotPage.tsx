@@ -1,13 +1,13 @@
 import { NyuScene } from "@/components/nyu/scenes";
-import { Button, IconButton, Field, TextInput, Select, EmptyState, Card, ICONS } from "@uwusuite/design";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Dialog, IconButton, Field, TextInput, Select, EmptyState, Card, ICONS } from "@uwusuite/design";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton } from "@/components/ui/Page";
 import { useT } from "@/i18n";
-import { api, type HoneypotTrap, type HoneypotView, type TrapBlock } from "@/lib/api";
+import { api, type HoneypotMail, type HoneypotTrap, type HoneypotView, type TrapBlock } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
-import { formatDateTime } from "@/lib/format";
+import { formatBytes, formatDateTime } from "@/lib/format";
 import { toast } from "@/state/toasts";
 
 type TrapKind = "decoys" | "baits";
@@ -275,6 +275,67 @@ function TrapBlocksCard({ view }: { view: HoneypotView }) {
   );
 }
 
+/** What a decoy login tried to send. Text only: nothing of the mail is rendered, linked or loaded. */
+function MailDialog({ id, onClose }: { id: number; onClose: () => void }) {
+  const { t, i18n } = useT();
+  const mail = useQuery({
+    queryKey: ["admin", "honeypot", "mail", id],
+    queryFn: () => api<HoneypotMail>(`/api/admin/honeypot/mails/${id}`),
+  });
+  const kept = mail.data;
+  const more = kept ? kept.recipientCount - kept.recipients.length : 0;
+  const box =
+    "max-h-80 overflow-auto rounded-card border border-hairline p-3 font-mono text-[13px] break-words whitespace-pre-wrap";
+  return (
+    <Dialog open onClose={onClose} title={t("logs.honeypot.events.mail.title")} width="lg">
+      <div className="flex flex-col gap-4 px-6 pt-1 pb-6">
+        {mail.isError ? (
+          <LoadError error={mail.error} onRetry={() => void mail.refetch()} />
+        ) : !kept ? (
+          <Loading />
+        ) : (
+          <>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px]">
+              <dt className="text-muted">{t("logs.honeypot.events.mail.from")}</dt>
+              <dd className="font-mono break-all">{kept.from || "–"}</dd>
+              <dt className="text-muted">{t("logs.honeypot.events.mail.to")}</dt>
+              <dd className="font-mono break-all">
+                {kept.recipients.join(", ")}
+                {more > 0 && ` ${t("logs.honeypot.events.mail.more", { count: more })}`}
+              </dd>
+              <dt className="text-muted">{t("logs.honeypot.events.mail.subject")}</dt>
+              <dd className="break-words">{kept.subject || "–"}</dd>
+              <dt className="text-muted">{t("logs.honeypot.events.mail.size")}</dt>
+              <dd>{formatBytes(kept.size, i18n.language)}</dd>
+            </dl>
+            {kept.cut && <p className="text-[13px] text-muted">{t("logs.honeypot.events.mail.cut")}</p>}
+            {kept.text ? (
+              <pre className={box} tabIndex={0} role="region" aria-label={t("logs.honeypot.events.mail.text")}>
+                {kept.text}
+              </pre>
+            ) : (
+              <p className="text-[13px] text-muted">{t("logs.honeypot.events.mail.noText")}</p>
+            )}
+            <details>
+              <summary className="cursor-pointer text-[13px] font-semibold">
+                {t("logs.honeypot.events.mail.source")}
+              </summary>
+              <pre
+                className={`mt-2 ${box}`}
+                tabIndex={0}
+                role="region"
+                aria-label={t("logs.honeypot.events.mail.source")}
+              >
+                {kept.raw}
+              </pre>
+            </details>
+          </>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
 function EventsCard({
   view,
   filter,
@@ -286,6 +347,7 @@ function EventsCard({
 }) {
   const { t, i18n } = useT();
   const [draft, setDraft] = useState(filter);
+  const [mail, setMail] = useState<number | null>(null);
   return (
     <Card title={t("logs.honeypot.events.title")}>
       <div className="flex flex-col gap-4">
@@ -363,6 +425,11 @@ function EventsCard({
                         {event.protocol.toUpperCase()} · {t(`logs.honeypot.kinds.${event.kind}`, event.kind)}
                       </span>
                       {event.detail && <span className="block font-mono break-all text-muted">{event.detail}</span>}
+                      {event.mail && (
+                        <Button size="sm" className="mt-1" icon={ICONS.mail} onClick={() => setMail(event.id)}>
+                          {t("logs.honeypot.events.mail.open")}
+                        </Button>
+                      )}
                     </td>
                     <td className="px-3 py-1.5 break-all text-muted">{event.client}</td>
                   </tr>
@@ -371,6 +438,7 @@ function EventsCard({
             </table>
           </div>
         )}
+        {mail !== null && <MailDialog id={mail} onClose={() => setMail(null)} />}
       </div>
     </Card>
   );
@@ -385,6 +453,7 @@ export function HoneypotPage() {
   const honeypot = useQuery({
     queryKey: ["admin", "honeypot", filter],
     queryFn: () => api<HoneypotView>(`/api/admin/honeypot?${new URLSearchParams(filter)}`),
+    placeholderData: keepPreviousData,
     refetchInterval: 15_000,
   });
 

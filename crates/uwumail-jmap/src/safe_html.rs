@@ -7,10 +7,19 @@
 //! would still have to get past two more doors.
 
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
+
+/// How long the cleaning of one body may take. Deeply nested elements and tags with countless
+/// attributes cost the parser the square of their number; real mail takes milliseconds.
+const MAX_TIME: Duration = Duration::from_secs(2);
+
+/// Tags one body may have, for the memory its tree takes. Large newsletters have a few thousand.
+const MAX_TAGS: usize = 200_000;
 
 /// Cleans message HTML: no scripts, no handlers, no frames, no forms — but the sender's layout
-/// survives, because newsletters are built from tables and inline styles.
-pub fn sanitize(html: &str) -> String {
+/// survives, because newsletters are built from tables and inline styles. Nothing when the HTML
+/// costs more than any real mail does; the reader then gets the plain text.
+pub fn sanitize(html: &str) -> Option<String> {
     let builder = mail_builder();
     // The sanitizer drops <body>, and with it the background many newsletters set there. It moves
     // to a wrapper that goes through the sanitizer like the rest.
@@ -18,14 +27,33 @@ pub fn sanitize(html: &str) -> String {
         Some(style) => format!("<div style=\"{style}\">{html}</div>"),
         None => html.to_string(),
     };
-    builder.clean(&input).to_string()
+    clean(&builder, &input, MAX_TIME)
+}
+
+/// Cleans `html` within the limits. The parser asks for the next few KB only when it is done with
+/// the last ones, so the time is checked there.
+fn clean(builder: &ammonia::Builder<'_>, html: &str, time: Duration) -> Option<String> {
+    struct Timed<'a>(&'a [u8], Instant);
+    impl std::io::Read for Timed<'_> {
+        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+            if Instant::now() >= self.1 {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            self.0.read(into)
+        }
+    }
+    if html.bytes().filter(|byte| *byte == b'<').count() > MAX_TAGS {
+        return None;
+    }
+    let clean = builder.clean_from_reader(Timed(html.as_bytes(), Instant::now() + time)).ok()?;
+    Some(clean.to_string())
 }
 
 /// Cleans the HTML of a news item (docs/news.md) like mail, except that nothing in it reaches
 /// another server by itself: pictures go through the remote picture proxy of `account`
 /// ([`news_picture`]), others are dropped, and so are styles and backgrounds, which could load
-/// from anywhere.
-pub fn sanitize_news(html: &str, account: &str) -> String {
+/// from anywhere. Nothing under the same limits as mail.
+pub fn sanitize_news(html: &str, account: &str) -> Option<String> {
     let mut builder = mail_builder();
     let account = account.to_owned();
     builder
@@ -39,7 +67,7 @@ pub fn sanitize_news(html: &str, account: &str) -> String {
             ("img", "src") => news_picture(&account, value).map(Into::into),
             _ => Some(value.into()),
         });
-    builder.clean(html).to_string()
+    clean(&builder, html, MAX_TIME)
 }
 
 /// A picture of a news item as an address of the remote picture proxy (`/jmap/image/…`, relative
@@ -148,26 +176,46 @@ pub fn has_remote_content(clean: &str) -> bool {
     false
 }
 
-/// Reads the value right after a marker and says whether it would leave this message.
+/// Reads the value right after a marker and says whether it would leave this message. Its first
+/// characters decide: a value read to its end is read again for every marker inside it.
 fn points_outwards(rest: &str, closer: Option<char>) -> bool {
     let value = rest.trim_start();
     let value = match value.strip_prefix(['"', '\'']) {
-        Some(quoted) => quoted.split(['"', '\'']).next().unwrap_or_default(),
-        None => {
-            let end = value.find(|c: char| c.is_whitespace() || Some(c) == closer || c == '>');
-            &value[..end.unwrap_or(value.len())]
-        }
+        Some(quoted) => quoted.trim_start(),
+        None if value.starts_with(|c: char| Some(c) == closer || c == '>') => "",
+        None => value,
     };
-    let value = value.trim();
     // `srcset="a.png 1x, b.png 2x"` and friends: the first entry decides, the rest would be the
     // same kind of address anyway.
-    let value = value.split([',', ' ']).next().unwrap_or_default();
-    !value.is_empty() && !value.starts_with("data:") && !value.starts_with("cid:")
+    let empty = value.is_empty() || value.starts_with(['"', '\'', ',']);
+    !empty && !value.starts_with("data:") && !value.starts_with("cid:")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{has_remote_content, sanitize, sanitize_news};
+    use std::time::{Duration, Instant};
+
+    use super::{MAX_TAGS, clean, has_remote_content, mail_builder, sanitize};
+
+    fn sanitize_news(html: &str, account: &str) -> String {
+        super::sanitize_news(html, account).unwrap()
+    }
+
+    #[test]
+    fn html_that_costs_too_much_is_not_cleaned() {
+        assert_eq!(sanitize(&"<b>".repeat(MAX_TAGS + 1)), None);
+        assert_eq!(clean(&mail_builder(), "<p>Hi</p>", Duration::ZERO), None);
+        assert_eq!(clean(&mail_builder(), "<p>Grüße</p>", Duration::from_secs(60)).as_deref(), Some("<p>Grüße</p>"));
+    }
+
+    #[test]
+    fn remote_content_is_looked_for_in_one_pass() {
+        let started = Instant::now();
+        assert!(!has_remote_content(&format!("<img src=\"data:{}\">", "url(\"data:".repeat(200_000))));
+        assert!(!has_remote_content(&"src=data:".repeat(200_000)));
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(!has_remote_content("<img src=\"\"><img src=><i style=\"background:url()\"><img srcset=\" , \">"));
+    }
 
     #[test]
     fn news_pictures_go_through_the_proxy_and_nothing_else_loads() {
@@ -192,7 +240,8 @@ mod tests {
             "<p onclick=\"steal()\">Hi</p><script>bad()</script><iframe src=\"https://evil.example\"></iframe>\
              <form action=\"https://evil.example\"><input name=\"password\"></form>\
              <a href=\"javascript:bad()\">click</a><base href=\"https://evil.example\">",
-        );
+        )
+        .unwrap();
         assert!(!clean.contains("script"));
         assert!(!clean.contains("onclick"));
         assert!(!clean.contains("iframe"));
@@ -210,7 +259,8 @@ mod tests {
              <body bgcolor=\"#f4f4f4\" style=\"margin:0\" onload=\"x()\">\
              <table id=\"main\" width=\"600\" cellpadding=\"0\" align=\"center\"><tr><th colspan=\"2\">Hi</th></tr>\
              </table></body></html>",
-        );
+        )
+        .unwrap();
         assert!(clean.contains("padding: 8px"));
         assert!(clean.contains("background-color:#f4f4f4"));
         assert!(clean.contains("width=\"600\""));

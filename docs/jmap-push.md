@@ -22,12 +22,7 @@ Only a `StateChange`: which account changed, which data types changed, and
 their new state strings. Never a sender, a subject or a single word of a mail.
 The one other push is a `CalendarAlert` for a subscription whose `types` are
 `null` or name `CalendarAlert`: which event's alert went off, by ids and uid
-(see [jmap-calendars.md](jmap-calendars.md#alerts)). A reminder of a Space task goes to
-subscriptions whose `types` are `null` or name `SpaceReminder`, with the task's title only when
-encrypted (see [jmap-space.md](jmap-space.md#reminders)); Space's evening review to those naming
-`SpaceReview` (`null` is not enough), its done tasks only when encrypted
-(see [jmap-space.md](jmap-space.md#evening-review)), and the December offer of a year review to
-those naming `SpaceYearReview` (see [jmap-space.md](jmap-space.md#year-review)).
+(see [jmap-calendars.md](jmap-calendars.md#alerts)).
 A subscription that came with keys and whose `types` name `VerificationCode`
 (`null` is not enough) also gets each new sign-in code, encrypted, as soon as
 it arrives (see [jmap-verification.md](jmap-verification.md#web-push)).
@@ -169,8 +164,8 @@ Asking for `url` or `keys` is `forbidden`.
   off or deleted gets no pushes.
 - It hears only of what that login may see: an app password or OAuth app
   without `dav` gets no changes of `Calendar`, `CalendarEvent`,
-  `CalendarEventNotification`, `ParticipantIdentity`, `AddressBook`,
-  `ContactCard` or `ContactEntry` ([PRM](jmap-prm.md)), and no `CalendarAlert`, whatever `types` it asked for.
+  `CalendarEventNotification`, `ParticipantIdentity`, `AddressBook`
+  or `ContactCard`, and no `CalendarAlert`, whatever `types` it asked for.
 - Expired subscriptions, and those never verified within a day, are dropped
   every hour.
 

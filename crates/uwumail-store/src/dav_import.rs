@@ -12,6 +12,7 @@
 //! rewritten, and an entry that differs only in its `DTSTAMP` is left alone, as some feeds stamp
 //! every entry with the time they were asked.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -31,6 +32,13 @@ pub const IMPORT_MAX_OBJECTS: usize = crate::DAV_RESOURCES_PER_COLLECTION as usi
 pub const IMPORT_MAX_PROBLEMS: usize = 100;
 /// Entries written per transaction.
 const CHUNK: usize = 500;
+/// The largest time zone taken along, and what the copies of all of them may come to in one file: an
+/// entry takes every zone it names, so a small file could otherwise grow to any size.
+const MAX_TIMEZONE_BYTES: usize = 64 * 1024;
+#[cfg(not(test))]
+const MAX_TIMEZONE_COPIES: usize = 128 * 1024 * 1024;
+#[cfg(test)]
+const MAX_TIMEZONE_COPIES: usize = 1024 * 1024;
 /// How deep components may nest (VCALENDAR > VEVENT > VALARM is three).
 const MAX_DEPTH: usize = 16;
 
@@ -262,9 +270,10 @@ impl Block<'_> {
                 Some(colon) if !unfolded[..colon].contains('"') => &unfolded[..colon],
                 _ => unfolded.as_str(),
             };
-            let mut rest = head;
-            while let Some(at) = rest.to_ascii_uppercase().find(";TZID=") {
-                let value = &rest[at + 6..];
+            let upper = head.to_ascii_uppercase();
+            let mut from = 0;
+            while let Some(at) = upper[from..].find(";TZID=") {
+                let value = &head[from + at + 6..];
                 let (tzid, after) = if let Some(quoted) = value.strip_prefix('"') {
                     let end = quoted.find('"').unwrap_or(quoted.len());
                     (&quoted[..end], &quoted[(end + 1).min(quoted.len())..])
@@ -273,7 +282,7 @@ impl Block<'_> {
                     (&value[..end], &value[end..])
                 };
                 into.insert(tzid.to_owned());
-                rest = after;
+                from = head.len() - after.len();
             }
         }
     }
@@ -300,6 +309,16 @@ impl Block<'_> {
     }
 }
 
+/// [`split_ics`] or [`split_vcf`] off the async runtime: a file of many megabytes takes a while.
+pub async fn split_file(kind: DavKind, text: String, strip_alarms: bool) -> Result<Split> {
+    tokio::task::spawn_blocking(move || match kind {
+        DavKind::Calendar => split_ics(&text, strip_alarms),
+        DavKind::Addressbook => split_vcf(&text),
+    })
+    .await
+    .map_err(|err| StoreError::Internal(err.to_string()))
+}
+
 /// Cuts an iCalendar file into one object per UID: an event with its exceptions, a task or a
 /// journal entry, each with the time zones it uses. Several calendars one after the other are
 /// fine. `METHOD` is dropped, as stored objects have none (RFC 4791, 4.1); reminders too when
@@ -309,7 +328,7 @@ pub fn split_ics(text: &str, strip_alarms: bool) -> Split {
     let lines = logical_lines(text);
     let mut prodid: Option<String> = None;
     let mut calscale: Option<String> = None;
-    let mut timezones: HashMap<String, Block<'_>> = HashMap::new();
+    let mut timezones: HashMap<String, String> = HashMap::new();
     let mut entries: Vec<Block<'_>> = Vec::new();
     let mut in_calendar = false;
     let mut current: Option<Block<'_>> = None;
@@ -331,8 +350,12 @@ pub fn split_ics(text: &str, strip_alarms: bool) -> Split {
                         split.problems.push(ImportProblem { item: block.kind.clone(), reason: "invalid" });
                     }
                     "VTIMEZONE" => {
-                        if let Some(tzid) = block.property("TZID") {
-                            timezones.entry(tzid).or_insert(block);
+                        let mut zone = String::new();
+                        block.write(false, None, &mut zone);
+                        if zone.len() > MAX_TIMEZONE_BYTES {
+                            split.problems.push(ImportProblem { item: block.kind, reason: "tooLarge" });
+                        } else if let Some(tzid) = block.property("TZID") {
+                            timezones.entry(tzid).or_insert(zone);
                         }
                     }
                     "VEVENT" | "VTODO" | "VJOURNAL" => entries.push(block),
@@ -392,6 +415,7 @@ pub fn split_ics(text: &str, strip_alarms: bool) -> Split {
     // One object per UID, in the order the UIDs first came; the entry without RECURRENCE-ID first.
     let mut order: Vec<String> = Vec::new();
     let mut groups: HashMap<String, Vec<(Block<'_>, Option<String>)>> = HashMap::new();
+    let mut places: HashMap<(String, Option<String>), usize> = HashMap::new();
     for block in entries {
         let (uid, invented) = match block.property("UID").map(|uid| uid.trim().to_owned()).filter(|u| !u.is_empty()) {
             Some(uid) => (uid, None),
@@ -407,19 +431,23 @@ pub fn split_ics(text: &str, strip_alarms: bool) -> Split {
             Vec::new()
         });
         let rid = block.property("RECURRENCE-ID").map(|rid| rid.trim().to_owned());
-        if let Some(existing) =
-            group.iter_mut().find(|(other, _)| other.property("RECURRENCE-ID").map(|r| r.trim().to_owned()) == rid)
-        {
-            split.problems.push(ImportProblem { item: label_of(&block, &uid), reason: "duplicate" });
-            *existing = (block, invented);
-        } else {
-            group.push((block, invented));
+        match places.entry((uid, rid)) {
+            Entry::Occupied(place) => {
+                let item = label_of(&block, &place.key().0);
+                split.problems.push(ImportProblem { item, reason: "duplicate" });
+                group[*place.get()] = (block, invented);
+            }
+            Entry::Vacant(place) => {
+                place.insert(group.len());
+                group.push((block, invented));
+            }
         }
     }
     let prodid = prodid.unwrap_or_else(|| "-//UwUMail//Import//EN".into());
+    let mut copies = 0usize;
     for uid in order {
         let mut group = groups.remove(&uid).unwrap_or_default();
-        if split.objects.len() >= IMPORT_MAX_OBJECTS {
+        if split.objects.len() >= IMPORT_MAX_OBJECTS || copies > MAX_TIMEZONE_COPIES {
             split.problems.push(ImportProblem { item: uid, reason: "tooMany" });
             break;
         }
@@ -446,7 +474,11 @@ pub fn split_ics(text: &str, strip_alarms: bool) -> Split {
         tzids.sort();
         for tzid in tzids {
             if let Some(timezone) = timezones.get(&tzid) {
-                timezone.write(false, None, &mut content);
+                copies += timezone.len();
+                content.push_str(timezone);
+            }
+            if content.len() > DAV_RESOURCE_MAX_BYTES {
+                break;
             }
         }
         for (block, invented) in &group {
@@ -482,7 +514,7 @@ fn duration_secs(value: &str) -> Option<i64> {
             _ => {
                 let n: i64 = number.parse().ok()?;
                 number.clear();
-                total += n * match (c, in_time) {
+                let unit = match (c, in_time) {
                     ('W', false) => 7 * 86_400,
                     ('D', false) => 86_400,
                     ('H', true) => 3600,
@@ -490,6 +522,7 @@ fn duration_secs(value: &str) -> Option<i64> {
                     ('S', true) => 1,
                     _ => return None,
                 };
+                total = total.checked_add(n.checked_mul(unit)?)?;
             }
         }
     }
@@ -1033,6 +1066,43 @@ BEGIN:VEVENT\r\nUID:b\r\nRECURRENCE-ID:20260101T000000Z\r\nEND:VEVENT\r\nEND:VCA
         assert_eq!(duration_secs("P1W"), Some(604_800));
         assert_eq!(duration_secs("PT1H30M"), Some(5400));
         assert_eq!(duration_secs("nonsense"), None);
+        assert_eq!(duration_secs("P9223372036854775807W"), None);
+    }
+
+    /// Every entry carries the zones it names, so a file with one large zone must not grow without end.
+    #[test]
+    fn copies_of_time_zones_are_bounded() {
+        let file = |zone: usize, events: usize| {
+            let filler = "X-FILLER:x\r\n".repeat(zone / 12);
+            let events: String = (0..events)
+                .map(|n| format!("BEGIN:VEVENT\r\nUID:{n}\r\nDTSTART;tzid=\"Zone\":20260101T000000\r\nEND:VEVENT\r\n"))
+                .collect();
+            format!(
+                "BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:Zone\r\n{filler}END:VTIMEZONE\r\n{events}END:VCALENDAR\r\n"
+            )
+        };
+        let split = split_ics(&file(1000, 200), false);
+        assert_eq!((split.objects.len(), split.problems.len()), (200, 0));
+        assert!(split.objects.iter().all(|object| object.content.contains("X-FILLER")));
+
+        let split = split_ics(&file(60_000, 200), false);
+        assert!(split.objects.len() < 25, "{}", split.objects.len());
+        assert_eq!(split.problems.last().unwrap().reason, "tooMany");
+
+        let split = split_ics(&file(MAX_TIMEZONE_BYTES + 100, 2), false);
+        assert_eq!((split.objects.len(), split.problems[0].reason), (2, "tooLarge"), "the zone alone is left out");
+    }
+
+    #[test]
+    fn many_exceptions_of_one_event_split_quickly() {
+        let mut file = String::from("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nEND:VEVENT\r\n");
+        for n in 0..20_000 {
+            file.push_str(&format!("BEGIN:VEVENT\r\nUID:a\r\nRECURRENCE-ID:{n}\r\nEND:VEVENT\r\n"));
+        }
+        file.push_str("END:VCALENDAR\r\n");
+        let started = std::time::Instant::now();
+        assert_eq!(split_ics(&file, false).problems[0].reason, "tooLarge");
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
     }
 
     #[test]

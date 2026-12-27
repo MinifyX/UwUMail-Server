@@ -294,8 +294,8 @@ async fn finish_oidc(
         }
         return Ok(onward(&format!("/login?{}", target.finish()), clear));
     }
-    web.limiter().record_success(client.ip, &account.login);
     let (cookie, _) = super::auth::start_session(web, &account, client, headers, "oidc").await?;
+    web.limiter().record_success(client.ip, &account.login);
     let target = next.unwrap_or_else(|| {
         if super::webmail::allowed_for(web, &account) { "/mail".to_owned() } else { "/account".to_owned() }
     });

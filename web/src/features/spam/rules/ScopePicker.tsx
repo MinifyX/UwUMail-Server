@@ -31,6 +31,7 @@ export function ScopePicker({
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const listId = useId();
 
   useEffect(() => {
@@ -39,11 +40,11 @@ export function ScopePicker({
   }, [search]);
   useEffect(() => {
     if (!open) return;
-    const close = (event: MouseEvent) => {
+    const onOutside = (event: MouseEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
   }, [open]);
 
   const query = useQuery({
@@ -57,10 +58,14 @@ export function ScopePicker({
   const people = scopes.filter((scope) => scope.scope.type === "account");
   const server = scopes.find((scope) => scope.scope.type === "server");
 
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
   const choose = (key: string) => {
     onChange(key);
-    setOpen(false);
     setSearch("");
+    close();
   };
   const option = (key: string, text: string, icon: LucideIcon, count?: number) => {
     const Icon = icon;
@@ -69,8 +74,7 @@ export function ScopePicker({
       <li key={key}>
         <button
           type="button"
-          role="option"
-          aria-selected={active}
+          aria-pressed={active}
           onClick={() => choose(key)}
           className={cx(
             "flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-left text-[13px] hover:bg-accent-tint/60",
@@ -89,13 +93,23 @@ export function ScopePicker({
   };
 
   return (
-    <div ref={root} className={cx("relative", className)}>
+    <div
+      ref={root}
+      className={cx("relative", className)}
+      onKeyDown={(event) => {
+        if (!open || event.key !== "Escape") return;
+        // Only the list closes, not the dialog behind it.
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
+    >
       <button
+        ref={trigger}
         type="button"
-        aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls={listId}
-        aria-label={label}
+        aria-controls={open ? listId : undefined}
+        aria-label={`${label}: ${scopeText(value, t)}`}
         onClick={() => setOpen((current) => !current)}
         className="flex h-10 w-full items-center gap-2 rounded-control border border-line bg-surface px-3 text-left text-sm hover:border-faint/60 focus:border-accent focus:shadow-focus focus:outline-none"
       >
@@ -104,7 +118,7 @@ export function ScopePicker({
       </button>
       {open && (
         <div className="absolute z-30 mt-1 w-[min(22rem,calc(100vw-2rem))] rounded-menu border border-line bg-surface p-2 shadow-float">
-          <label className="mb-1 flex items-center gap-2 rounded-control border border-line px-2.5">
+          <label className="mb-1 flex items-center gap-2 rounded-control border border-line px-2.5 focus-within:border-accent focus-within:shadow-focus">
             <SuiteIcon icon={ICONS.search} className="size-3.5 text-muted" aria-hidden />
             <input
               autoFocus
@@ -115,7 +129,7 @@ export function ScopePicker({
               className="h-9 min-w-0 flex-1 bg-transparent text-[13px] outline-none"
             />
           </label>
-          <ul id={listId} role="listbox" aria-label={label} className="max-h-80 overflow-y-auto">
+          <ul id={listId} aria-label={label} className="max-h-80 overflow-y-auto">
             {filter && !search && option("all", t("spam.rules.scope.all"), ICONS.search)}
             {!search && option("server", t("spam.rules.scope.server"), ICONS.server, server?.count)}
             {filter && !search && option("domains", t("spam.rules.scope.domains"), ICONS.website)}

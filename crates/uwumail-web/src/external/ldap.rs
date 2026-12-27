@@ -24,8 +24,8 @@ pub struct LdapUser {
 }
 
 impl LdapUser {
-    /// Whether this person may be `address` here: one of their addresses in the directory, or any
-    /// when the directory keeps none (the filter or DN template alone found them).
+    /// Whether this person may be `address` here: one of their addresses in the directory. Without
+    /// any, the filter or DN template found them by the whole address (see [`authenticate`]).
     pub fn has_address(&self, address: &str) -> bool {
         self.emails.is_empty() || self.emails.iter().any(|email| email.eq_ignore_ascii_case(address.trim()))
     }
@@ -239,7 +239,7 @@ pub async fn authenticate(config: &LdapConfig, login: &str, password: &str) -> R
             code => return Err(format!("the directory answered the login with code {code}")),
         }
         // What the directory says about the person, read as them.
-        let found = ldap
+        let entry = ldap
             .with_timeout(TIMEOUT)
             .search(&dn, Scope::Base, "(objectClass=*)", attributes(config))
             .await
@@ -248,11 +248,20 @@ pub async fn authenticate(config: &LdapConfig, login: &str, password: &str) -> R
             .and_then(|(entries, _)| entries.into_iter().next())
             .map(SearchEntry::construct)
             // The person may not read their own entry; the service account's search saw it.
-            .or(searched);
-        Ok(Some(match found {
-            Some(entry) => LdapUser { dn: dn.clone(), ..user_from(config, &entry) },
-            None => LdapUser { dn, emails: Vec::new(), name: String::new(), admin: false },
-        }))
+            .or(searched)
+            .ok_or("the password was right, but the person's entry could not be read")?;
+        let user = LdapUser { dn, ..user_from(config, &entry) };
+        let pattern = if template.is_empty() { &config.user_filter } else { template };
+        if user.emails.is_empty() && !pattern.contains("{email}") {
+            // Only the part before the @ was looked at: nothing says which domain is theirs.
+            return Err(format!(
+                "`{}` has no address in `{}`, so `auth.ldap.{}` has to look at {{email}}",
+                user.dn,
+                config.mail_attribute.trim(),
+                if template.is_empty() { "user_filter" } else { "user_dn_template" }
+            ));
+        }
+        Ok(Some(user))
     }
     .await;
     let _ = ldap.unbind().await;

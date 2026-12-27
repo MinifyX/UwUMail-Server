@@ -1770,7 +1770,7 @@ impl Store {
             let mut stmt = conn.prepare(
                 "SELECT n.item_id FROM news_notified n
                  JOIN news_item i ON i.id = n.item_id
-                 JOIN news_source s ON s.feed_id = i.feed_id AND s.account_id = n.account_id
+                 JOIN news_source s ON s.account_id = n.account_id AND (s.feed_id = i.feed_id OR s.id = i.source_id)
                  WHERE n.account_id = ?1 ORDER BY i.created_at DESC, i.id DESC LIMIT ?2",
             )?;
             let ids = stmt.query_map(params![account_id, limit as i64], |row| row.get(0))?;

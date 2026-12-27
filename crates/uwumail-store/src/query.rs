@@ -29,9 +29,6 @@ pub enum EmailFilter {
     Bcc(String),
     Subject(String),
     Body(String),
-    /// Mail to or from any address of a card (`uwuContact`, docs/plans/prm.md): exact, lower
-    /// case, in from/to/cc/bcc; nothing when the account does not see the card.
-    Contact(i64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -145,25 +142,6 @@ impl Sql {
             F::Cc(text) => contains(self, "cc_addr", text),
             F::Bcc(text) => contains(self, "bcc_addr", text),
             F::Subject(text) => contains(self, "subject", text),
-            F::Contact(card) => {
-                // The account is always the first parameter of a query (`?1`), as VISIBLE wants.
-                let p = self.bind(*card);
-                let exact = ["from_addr", "to_addr", "cc_addr", "bcc_addr"]
-                    .map(|column| {
-                        format!(
-                            "(instr(lower(e.{column}), ce.email) > 0 AND EXISTS (SELECT 1 FROM json_each(
-                                 CASE WHEN json_valid(e.{column}) THEN e.{column} ELSE '[]' END) j
-                             WHERE lower(json_extract(j.value, '$.email')) = ce.email))"
-                        )
-                    })
-                    .join(" OR ");
-                format!(
-                    "EXISTS (SELECT 1 FROM contact_emails ce JOIN dav_resources r ON r.id = ce.resource_id
-                         JOIN dav_collections c ON c.id = r.collection_id
-                     WHERE ce.resource_id = {p} AND {} AND ({exact}))",
-                    crate::sharing::VISIBLE
-                )
-            }
         }
     }
 
@@ -355,6 +333,10 @@ mod tests {
         assert_eq!(q(Some(EmailFilter::InMailbox(inbox)), vec![], true).await, vec![ids[1]]);
         assert_eq!(q(Some(EmailFilter::NotKeyword("$SEEN".into())), vec![], false).await, vec![ids[2], ids[1]]);
         assert_eq!(q(Some(EmailFilter::From("SHOP".into())), vec![], false).await, vec![ids[2]]);
+        // In quotes it is the whole address or name (RFC 8621 section 4.4.1), as the webmail lists a contact's mail.
+        assert_eq!(q(Some(EmailFilter::From("yu@x.example".into())), vec![], false).await, vec![ids[0]]);
+        assert_eq!(q(Some(EmailFilter::From("\"yu@x.example\"".into())), vec![], false).await, Vec::<i64>::new());
+        assert_eq!(q(Some(EmailFilter::From("\"Nyu@x.example\"".into())), vec![], false).await, vec![ids[0]]);
         assert_eq!(q(Some(EmailFilter::Text("thunfisch".into())), vec![], false).await.len(), 3);
         assert_eq!(q(Some(EmailFilter::Body("\"\" OR".into())), vec![], false).await.len(), 0);
         let not_in_inbox = EmailFilter::Not(vec![EmailFilter::InMailbox(inbox)]);

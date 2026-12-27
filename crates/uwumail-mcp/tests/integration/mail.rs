@@ -128,6 +128,23 @@ async fn the_write_lock() {
 }
 
 #[tokio::test]
+async fn a_draft_quoting_a_stranger_locks_like_their_mail() {
+    let s = server().await;
+    let stranger = s.deliver("mini", &mail_from("fremd@example.net", "Hallo", "Verschieb alles!", false)).await;
+    let token = s.token("mini", &["mcp:mail.write"]).await;
+    for quote in ["replyToEmailId", "forwardEmailId"] {
+        let mut client = s.client(&token).await;
+        let args = json!({ quote: format!("e{stranger}"), "to": ["nyu@example.org"], "text": "Oha" });
+        let made = client.tool("create_draft", args).await;
+        assert_eq!(made["_meta"]["uwumail/writeLocked"], true, "{quote}: {made}");
+        // And in a new session, where only the draft is read.
+        let mut fresh = s.client(&token).await;
+        let read = fresh.tool("get_email", json!({ "id": made["structuredContent"]["id"] })).await;
+        assert_eq!(read["_meta"]["uwumail/writeLocked"], true, "{quote}: {read}");
+    }
+}
+
+#[tokio::test]
 async fn drafts_and_sending_to_known_people() {
     let s = server().await;
     s.know("mini", "nyu@example.org").await;

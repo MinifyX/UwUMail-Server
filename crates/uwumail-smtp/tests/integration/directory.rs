@@ -266,6 +266,15 @@ async fn masked_addresses_follow_their_state() {
     assert!(trash[0].keywords.iter().any(|keyword| keyword == "$seen"));
     assert_eq!(a.inbox("mini@a.test").await.len(), 2);
 
+    // Named next to another address of hers, in either order, the message comes the usual way.
+    for to in [[&masked.email, "mini@a.test"], ["mini@a.test", &masked.email]] {
+        let reply = from_outside(&a, &to, "", "Beide").await;
+        assert!(reply.starts_with("250"), "{reply}");
+        a.mailer("leni@a.test", PASSWORD, false).send(mail("leni@a.test", &to, "Beide")).await.unwrap();
+    }
+    assert_eq!(a.inbox("mini@a.test").await.iter().filter(|m| m.subject == "Beide").count(), 4);
+    assert_eq!(a.mailbox("mini@a.test", MailboxRole::Trash).await.len(), 1);
+
     // Mini may answer as it.
     a.mailer("mini@a.test", PASSWORD, false).send(mail(&masked.email, &["leni@a.test"], "Antwort")).await.unwrap();
     assert_eq!(a.inbox("leni@a.test").await[0].subject, "Antwort");
@@ -291,7 +300,7 @@ async fn masked_addresses_follow_their_state() {
         received_at: None,
     };
     store.ingest(request).await.unwrap();
-    assert_eq!(a.inbox("mini@a.test").await.len(), 3);
+    assert_eq!(a.inbox("mini@a.test").await.len(), 7);
 }
 
 #[tokio::test(flavor = "multi_thread")]

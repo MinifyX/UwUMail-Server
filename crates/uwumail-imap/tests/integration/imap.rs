@@ -408,6 +408,50 @@ fn base64_plain(login: &str, password: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(format!("\0{login}\0{password}"))
 }
 
+#[tokio::test]
+async fn the_day_sent_is_the_senders_own() {
+    // Half past midnight in Vienna is still the day before in UTC.
+    let server = server().await;
+    let mut client = Client::login(&server).await;
+    let message = "From: nyu@example.net\r\nDate: Tue, 10 Mar 2026 00:30:00 +0100\r\n\r\nHi\r\n";
+    client.send(format!("a1 APPEND Drafts {{{}+}}\r\n{message}\r\n", message.len()).as_bytes()).await;
+    assert!(client.until_tagged("a1").await.1.contains("OK"));
+    client.command("SELECT Drafts").await;
+    for (criteria, expected) in [
+        ("SENTON 10-Mar-2026", "* SEARCH 1"),
+        ("SENTON 9-Mar-2026", "* SEARCH"),
+        ("SENTSINCE 10-Mar-2026", "* SEARCH 1"),
+        ("SENTBEFORE 10-Mar-2026", "* SEARCH"),
+        ("SENTBEFORE 1-Apr-2026", "* SEARCH 1"),
+    ] {
+        let (lines, done) = client.command(&format!("SEARCH {criteria}")).await;
+        assert!(done.contains("OK"), "{done}");
+        assert_eq!(find(&lines, "* SEARCH"), expected, "{criteria}");
+    }
+}
+
+#[tokio::test]
+async fn too_many_list_patterns_are_refused_and_long_ones_match_nothing() {
+    let server = server().await;
+    let mut client = Client::login(&server).await;
+    let (lines, done) = client.command("LIST \"\" (INBOX Drafts)").await;
+    assert!(done.contains("OK") && lines.len() == 2, "{lines:?} {done}");
+    let (_, done) = client.command(&format!("LIST \"\" ({})", vec!["x*"; 101].join(" "))).await;
+    assert!(done.contains("BAD"), "{done}");
+    let (lines, done) = client.command(&format!("LIST \"\" \"{}\"", "*".repeat(5000))).await;
+    assert!(done.contains("OK") && lines.is_empty(), "{lines:?} {done}");
+}
+
+#[tokio::test]
+async fn a_client_that_reads_nothing_is_let_go() {
+    let server = server().await;
+    tokio::time::pause();
+    // The greeting does not fit, and nobody reads it.
+    let (_client, connection) = tokio::io::duplex(16);
+    let session = server.imap.serve_connection(connection, "192.0.2.7:40000".parse().unwrap());
+    tokio::time::timeout(Duration::from_secs(600), session).await.expect("the connection is closed");
+}
+
 /// Before a login, a literal may not be bigger than a command.
 ///
 /// `APPEND` is allowed a whole message, and the reader sets that much aside the moment the size is

@@ -217,10 +217,6 @@ pub(super) fn parse_filter(ctx: &Ctx<'_>, value: &Value) -> MethodResult<EmailFi
         let condition = match key.as_str() {
             // A mailbox that does not exist matches nothing.
             "inMailbox" => EmailFilter::InMailbox(value.as_str().and_then(|v| ctx.parse_id('m', v)).unwrap_or(-1)),
-            // A card that does not exist or is not visible matches nothing (docs/jmap-prm.md).
-            "uwuContact" if crate::api::requires(crate::session::PRM, &ctx.using) => {
-                EmailFilter::Contact(value.as_str().and_then(|v| ctx.parse_id('k', v)).unwrap_or(-1))
-            }
             "inMailboxOtherThan" => EmailFilter::InMailboxOtherThan(
                 value
                     .as_array()
@@ -428,7 +424,8 @@ pub(super) fn keywords(value: Option<&Value>) -> Result<Vec<String>, SetError> {
             if let Some(bad) = map.keys().find(|keyword| !uwumail_store::valid_keyword(&keyword.to_lowercase())) {
                 return Err(SetError::invalid_properties(&["keywords"], format!("{bad:?} is not a valid keyword")));
             }
-            Ok(map.iter().filter(|(_, v)| **v == Value::Bool(true)).map(|(k, _)| k.clone()).collect())
+            // Lowercase from here on, as the store keeps them: rights on a shared mailbox go by keyword.
+            Ok(map.iter().filter(|(_, v)| **v == Value::Bool(true)).map(|(k, _)| k.to_lowercase()).collect())
         }
         Some(_) => Err(SetError::invalid_properties(&["keywords"], "keywords must be an object")),
     }
@@ -462,8 +459,8 @@ fn patch_to_update(ctx: &Ctx<'_>, id: i64, patch: &Map<String, Value>) -> Result
             update.keywords = KeywordsChange::Replace(list);
         } else if let Some(keyword) = key.strip_prefix("keywords/") {
             match value {
-                Value::Bool(true) => keyword_patch.push((keyword.to_owned(), true)),
-                Value::Null | Value::Bool(false) => keyword_patch.push((keyword.to_owned(), false)),
+                Value::Bool(true) => keyword_patch.push((keyword.to_lowercase(), true)),
+                Value::Null | Value::Bool(false) => keyword_patch.push((keyword.to_lowercase(), false)),
                 _ => return Err(SetError::new("invalidPatch", format!("{key} must be true or null"))),
             }
         } else if key == "mailboxIds" {

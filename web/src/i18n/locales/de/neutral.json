@@ -14,7 +14,8 @@
     "loadMore": "Mehr laden",
     "remove": "Entfernen",
     "showPassword": "Passwort anzeigen",
-    "hidePassword": "Passwort verbergen"
+    "hidePassword": "Passwort verbergen",
+    "copyFailed": "Kopieren hat nicht geklappt. Bitte markiere den Text und kopiere ihn selbst."
   },
   "discardChanges": {
     "title": "Änderungen verwerfen?",
@@ -61,25 +62,19 @@
     "account": "Mein Konto",
     "server": "Server",
     "overview": "Übersicht",
-    "openMenu": "Menü öffnen",
     "closeMenu": "Menü schließen",
     "queue": "Warteschlange",
-    "logs": "Protokolle",
     "settings": "Einstellungen",
     "security": "Sicherheit",
     "mail": "Weiterleitung & Senden",
     "fetch": "Abrufkonten",
     "addresses": "Adressen",
     "spamFilter": "Spamfilter",
-    "collapse": "{{group}} einklappen",
-    "expand": "{{group}} ausklappen",
-    "mailbox": "Postfach",
     "directory": "Konten & Domains",
     "calendars": "Kalender & Kontakte",
     "masked": "Maskierte Adressen",
     "moving": "Umzug",
     "more": "Mehr",
-    "updates": "Updates",
     "assist": "KI-Assistent",
     "groups": {
       "account": "Konto",
@@ -1754,6 +1749,19 @@
         "empty": {
           "title": "Noch nichts",
           "body": "Sobald jemand eine Falle benutzt, erscheint es hier."
+        },
+        "mail": {
+          "open": "Mail ansehen",
+          "title": "Zurückgehaltene Mail",
+          "from": "Von",
+          "to": "An",
+          "more": "und {{count}} weitere",
+          "subject": "Betreff",
+          "size": "Größe",
+          "cut": "Nur der Anfang der Mail ist aufgehoben.",
+          "text": "Text der Mail",
+          "noText": "Die Mail hat keinen lesbaren Text.",
+          "source": "Quelltext"
         }
       },
       "kinds": {
@@ -1996,6 +2004,12 @@
     },
     "mailIntro": "Wie Mail den Server verlässt und was er annimmt. Änderungen wirken sofort, ohne Neustart.",
     "appsIntro": "Was für Mail-Apps und das Postfach im Browser gilt. Änderungen wirken sofort, ohne Neustart.",
+    "filing": {
+      "title": "Dokumente ablegen",
+      "intro": "Mails und Anhänge, die Leute in Paperless-ngx oder Papra ablegen.",
+      "allowPrivate": "Dokumentendienste dürfen im lokalen Netz sein",
+      "allowPrivateHint": "Für ein Paperless-ngx oder Papra im Heimnetz. Aus: Sie müssen im Internet sein und https nutzen. UwUDocs braucht diesen Schalter nicht."
+    },
     "parcelLookup": {
       "title": "Paketabfrage",
       "intro": "Fragt die Paketdienste selbst nach dem Stand einer Sendung, statt nur auf die nächste Mail zu warten.",
@@ -2008,7 +2022,7 @@
       "fedexClientId": "FedEx Client-ID",
       "fedexClientSecret": "FedEx Client-Secret"
     },
-    "extrasIntro": "Dienste, die der Server zusätzlich anbietet: Pakete aus Mails erkennen und verfolgen, und News aus Feeds. Änderungen wirken sofort, ohne Neustart."
+    "extrasIntro": "Dienste, die der Server zusätzlich anbietet: Pakete aus Mails erkennen und verfolgen, News aus Feeds und Dokumente ablegen. Änderungen wirken sofort, ohne Neustart."
   },
   "health": {
     "loading": "Zustand wird geladen …",
@@ -2867,7 +2881,8 @@
       "enabled": "Eingeschaltet",
       "disabled": "Ausgeschaltet, Mail landet im Papierkorb",
       "deleted": "Gelöscht, Mail wird abgelehnt"
-    }
+    },
+    "createdNotCopied": "{{address}} ist bereit, konnte aber nicht kopiert werden"
   },
   "storage": {
     "title": "Speicher",
@@ -3343,7 +3358,8 @@
       "paused": "Die nächtlichen Backups sind ausgeschaltet.",
       "runNow": "Jetzt sichern",
       "refresh": "Aktualisieren",
-      "started": "Das Backup startet"
+      "started": "Das Backup startet",
+      "unreadable": "Die Dateiliste dieser älteren Backups ließ sich nicht lesen: {{snapshots}}. Sie lassen sich nicht vollständig wiederherstellen, und solange sie da sind, wird nichts Altes aufgeräumt."
     },
     "target": {
       "title": "Wohin gesichert wird",
@@ -3397,7 +3413,8 @@
       "encryptedHint": "Empfohlen: Auf dem Backup-Server kann dann niemand die Mails lesen. Zum Wiederherstellen brauchst du den Wiederherstellungsschlüssel.",
       "encryptedFixed": "Es gibt schon Backups, deshalb bleibt diese Einstellung, wie sie ist.",
       "userSearch": "Nutzer dürfen in den Backups suchen",
-      "userSearchHint": "Jede Person kann ihre eigenen gelöschten Mails in den Backups finden und zurückholen, in Webmail und App. Nur die Kopfzeilen werden dafür durchsucht."
+      "userSearchHint": "Jede Person kann ihre eigenen gelöschten Mails in den Backups finden und zurückholen, in Webmail und App. Nur die Kopfzeilen werden dafür durchsucht.",
+      "minute": "Minute"
     },
     "snapshots": {
       "title": "Gesicherte Stände",
@@ -4226,6 +4243,7 @@
       "reasons": {
         "invalid": "nicht lesbar",
         "tooLarge": "zu groß",
+        "notFetched": "vom Server nicht herausgegeben",
         "unsupportedComponent": "kein Termin, keine Aufgabe, kein Kontakt",
         "mixedComponents": "Termin und Aufgabe zugleich",
         "uidElsewhere": "schon in einem anderen Kalender",
@@ -4543,7 +4561,7 @@
       "allowPersonal": "Leute dürfen eigene Anbieter hinzufügen",
       "allowPersonalHint": "Mit eigenem API-Schlüssel oder ChatGPT-Anmeldung. Nur sie selbst nutzen ihn, und deine Tageslimits gelten dafür nicht.",
       "allowPrivate": "Eigene Anbieter dürfen im lokalen Netz sein",
-      "allowPrivateHint": "Für ein Ollama im Heimnetz. Aus: Eigene Anbieter müssen im Internet sein und https nutzen.",
+      "allowPrivateHint": "Für ein Ollama im Heimnetz. Aus: Sie müssen im Internet sein und https nutzen.",
       "ssrfTitle": "Der Server greift dann in dein Netz",
       "ssrfWarning": "Alle mit einem Konto können den Server dann Anfragen an Adressen in seinem lokalen Netz schicken lassen. Schalte das nur ein, wenn du allen mit einem Konto auf diesem Server vertraust.",
       "providersTitle": "Anbieter des Servers",
@@ -5217,6 +5235,7 @@
       "wrongPassword": "der alte Server hat die Anmeldung abgelehnt",
       "providerNotFound": "es wurden keine Kalender oder Adressbücher gefunden",
       "providerUnreachable": "der Server war nicht erreichbar",
+      "someNotFetched": "einige Einträge hat der Server nicht herausgegeben",
       "providerError": "der Server hat mit einem Fehler geantwortet",
       "feedTooLarge": "es war zu groß",
       "feedNotFound": "eine Sammlung war nicht mehr da",
@@ -5383,7 +5402,6 @@
       "calendar": "Kalender",
       "contacts": "Kontakte",
       "rules": "Labels, Regeln und Abwesenheitsnotiz",
-      "prm": "Notizen zu Personen",
       "news": "News"
     },
     "scopes": {
@@ -5399,8 +5417,6 @@
       "rules_read": "Labels und Regeln lesen",
       "rules_write": "Labels und Regeln ändern",
       "rules_vacation": "Abwesenheitsnotiz anfragen",
-      "prm_read": "Notizen zu Personen lesen",
-      "prm_write": "Notizen zu Personen ändern",
       "news_read": "News lesen",
       "news_write": "News ändern"
     },
@@ -5417,8 +5433,6 @@
       "rules_read": "Labels, Mailregeln, Abwesenheitsnotiz und maskierte Adressen.",
       "rules_write": "Labels, Mailregeln ohne Weiterleitung, maskierte Adressen.",
       "rules_vacation": "Die Abwesenheitsnotiz setzen oder ändern. Braucht immer dein Ja.",
-      "prm_read": "Was du dir zu Leuten notiert hast, die du kennst.",
-      "prm_write": "Solche Notizen anlegen und ändern. Löschen braucht dein Ja.",
       "news_read": "Quellen, Artikel, Sammlungen und Suche.",
       "news_write": "Gelesen und gemerkt markieren, Quellen hinzufügen und entfernen, Sammlungen."
     },
@@ -5495,8 +5509,7 @@
         "vacation": "{{name}} möchte die Abwesenheitsnotiz setzen",
         "invite": "{{name}} möchte eine Einladung senden",
         "respond": "{{name}} möchte auf eine Einladung antworten",
-        "cancel": "{{name}} möchte einen Termin absagen",
-        "prmDelete": "{{name}} möchte Notizen zu Personen löschen"
+        "cancel": "{{name}} möchte einen Termin absagen"
       }
     },
     "approval": {
@@ -5543,7 +5556,6 @@
         "tentative": "Vielleicht"
       },
       "note": "Notiz",
-      "entries": "Zu löschende Notizen",
       "result": {
         "approved": "Erledigt",
         "declined": "Abgelehnt",
@@ -5663,5 +5675,13 @@
       "updates": "Updates",
       "backups": "Backups"
     }
+  },
+  "labels": {
+    "actions": "Aktionen",
+    "uploadIdle": "Datei ablegen oder wählen",
+    "uploadRelease": "Loslassen zum Hochladen",
+    "uploadStarted": "{name} wird hochgeladen",
+    "uploadDone": "Hochgeladen",
+    "uploadFailed": "Hochladen fehlgeschlagen"
   }
 }

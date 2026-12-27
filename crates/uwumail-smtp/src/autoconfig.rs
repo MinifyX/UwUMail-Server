@@ -453,7 +453,7 @@ async fn imap_login(
 }
 
 /// Logs in to the provider's outgoing server exactly the way the queue will later: the same
-/// client, the same handshake, the same `AUTH PLAIN`. Encrypted before the password goes out, and
+/// client, the same handshake, the same `AUTH`. Encrypted before the password goes out, and
 /// with a certificate that is valid for the name -- a relay, not an MX.
 async fn smtp_login(ctx: &Context, server: &Server, user: &str, credential: Credential<'_>) -> Result<bool, String> {
     let string = |err: std::io::Error| err.to_string();
@@ -485,7 +485,7 @@ async fn smtp_login(ctx: &Context, server: &Server, user: &str, credential: Cred
         }
     }
     let reply = match credential {
-        Credential::Password(password) => client.auth_plain(user, password).await,
+        Credential::Password(password) => client.auth_password(user, password).await,
         Credential::Bearer(token) => client.auth_xoauth2(user, token).await,
     }
     .map_err(string)?;

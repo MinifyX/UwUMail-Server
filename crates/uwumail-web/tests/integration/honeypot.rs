@@ -46,6 +46,7 @@ async fn a_webmail_decoy_session_sees_the_fake_mailbox_and_nothing_else() {
     // Nothing else opens, admin least of all.
     for (method, path) in [
         ("GET", "/api/admin/honeypot"),
+        ("GET", "/api/admin/honeypot/mails/1"),
         ("GET", "/api/admin/blocks"),
         ("GET", "/api/admin/people"),
         ("POST", "/api/admin/honeypot/unblock"),

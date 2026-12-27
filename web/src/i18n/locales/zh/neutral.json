@@ -14,7 +14,8 @@
     "loadMore": "加载更多",
     "remove": "移除",
     "showPassword": "显示密码",
-    "hidePassword": "隐藏密码"
+    "hidePassword": "隐藏密码",
+    "copyFailed": "无法复制。请选中文字后手动复制。"
   },
   "discardChanges": {
     "title": "放弃更改？",
@@ -61,25 +62,19 @@
     "account": "我的账户",
     "server": "服务器",
     "overview": "概览",
-    "openMenu": "打开菜单",
     "closeMenu": "关闭菜单",
     "queue": "队列",
-    "logs": "日志",
     "settings": "设置",
     "security": "安全",
     "mail": "转发与发送",
     "fetch": "收取的邮件",
     "addresses": "地址",
     "spamFilter": "垃圾邮件过滤器",
-    "collapse": "折叠{{group}}",
-    "expand": "展开{{group}}",
-    "mailbox": "邮箱",
     "directory": "账户与域名",
     "calendars": "日历和通讯录",
     "masked": "隐藏地址",
     "moving": "搬家",
     "more": "更多",
-    "updates": "更新",
     "assist": "AI 助手",
     "groups": {
       "account": "账户",
@@ -1712,6 +1707,19 @@
         "empty": {
           "title": "暂时没有",
           "body": "一旦有人使用陷阱,就会显示在这里。"
+        },
+        "mail": {
+          "open": "查看邮件",
+          "title": "被拦截的邮件",
+          "from": "发件人",
+          "to": "收件人",
+          "more": "以及另外 {{count}} 个",
+          "subject": "主题",
+          "size": "大小",
+          "cut": "仅保留了邮件的开头部分。",
+          "text": "邮件正文",
+          "noText": "邮件没有可读的文本。",
+          "source": "源代码"
         }
       },
       "kinds": {
@@ -1952,6 +1960,12 @@
     },
     "mailIntro": "邮件如何离开服务器，以及服务器接收哪些邮件。更改会立即生效，无需重启。",
     "appsIntro": "适用于邮件应用和浏览器中邮箱的设置。更改会立即生效，无需重启。",
+    "filing": {
+      "title": "存放文档",
+      "intro": "用户存放到 Paperless-ngx 或 Papra 的邮件和附件。",
+      "allowPrivate": "文档服务可以位于本地网络",
+      "allowPrivateHint": "适用于家庭网络中的 Paperless-ngx 或 Papra。关闭时，它们必须在互联网上并使用 https。UwUDocs 不需要此开关。"
+    },
     "parcelLookup": {
       "title": "包裹查询",
       "intro": "直接向承运商查询货件状态，而不只是等待下一封邮件。",
@@ -1964,7 +1978,7 @@
       "fedexClientId": "FedEx 客户端 ID",
       "fedexClientSecret": "FedEx 客户端密钥"
     },
-    "extrasIntro": "服务器额外提供的服务：从邮件中识别并跟踪包裹，以及来自订阅源的新闻。更改立即生效，无需重启。"
+    "extrasIntro": "服务器额外提供的服务：从邮件中识别并跟踪包裹、来自订阅源的新闻，以及存放文档。更改立即生效，无需重启。"
   },
   "health": {
     "loading": "正在加载服务器健康状况…",
@@ -2799,7 +2813,8 @@
       "enabled": "已开启",
       "disabled": "已关闭，邮件进入废纸篓",
       "deleted": "已删除，邮件被拒收"
-    }
+    },
+    "createdNotCopied": "{{address}} 已就绪，但未能复制"
   },
   "storage": {
     "title": "存储空间",
@@ -3271,7 +3286,8 @@
       "paused": "每晚备份已关闭。",
       "runNow": "立即备份",
       "refresh": "刷新",
-      "started": "备份即将开始"
+      "started": "备份即将开始",
+      "unreadable": "无法读取这些旧备份的文件列表：{{snapshots}}。它们无法完整恢复，只要它们还在，就不会清理任何旧数据。"
     },
     "target": {
       "title": "备份位置",
@@ -3325,7 +3341,8 @@
       "encryptedHint": "推荐：这样任何人都无法在备份服务器上读取邮件。恢复时需要恢复密钥。",
       "encryptedFixed": "已有备份，因此此项保持不变。",
       "userSearch": "用户可以搜索备份",
-      "userSearchHint": "每个人都可以在网页邮箱和应用中从备份里找回自己已删除的邮件。只搜索邮件头。"
+      "userSearchHint": "每个人都可以在网页邮箱和应用中从备份里找回自己已删除的邮件。只搜索邮件头。",
+      "minute": "分钟"
     },
     "snapshots": {
       "title": "快照",
@@ -4139,6 +4156,7 @@
       "reasons": {
         "invalid": "无法读取",
         "tooLarge": "太大",
+        "notFetched": "服务器未提供",
         "unsupportedComponent": "不是日程、任务或联系人",
         "mixedComponents": "同时是日程和任务",
         "uidElsewhere": "已在另一个日历中",
@@ -4447,7 +4465,7 @@
       "allowPersonal": "用户可以添加自己的服务商",
       "allowPersonalHint": "使用他们自己的 API 密钥或 ChatGPT 登录。只有他们自己使用，你设置的每日上限不适用。",
       "allowPrivate": "个人服务商可以位于本地网络",
-      "allowPrivateHint": "适用于家庭网络中的 Ollama 等。关闭时，个人服务商必须在互联网上并使用 https。",
+      "allowPrivateHint": "适用于家庭网络中的 Ollama。关闭时，它们必须在互联网上并使用 https。",
       "ssrfTitle": "服务器将访问你的内部网络",
       "ssrfWarning": "之后每个有账户的人都可以让服务器向其本地网络中的地址发送请求。只有在你信任此服务器上所有账户的情况下才开启。",
       "providersTitle": "服务器的服务商",
@@ -5109,6 +5127,7 @@
       "wrongPassword": "旧服务器拒绝了登录",
       "providerNotFound": "未找到日历或通讯录",
       "providerUnreachable": "无法连接服务器",
+      "someNotFetched": "服务器未提供部分条目",
       "providerError": "服务器返回了错误",
       "feedTooLarge": "内容过大",
       "feedNotFound": "某个集合已不存在",
@@ -5272,7 +5291,6 @@
       "calendar": "日历",
       "contacts": "联系人",
       "rules": "标签、规则和自动回复",
-      "prm": "关于他人的笔记",
       "news": "新闻"
     },
     "scopes": {
@@ -5288,8 +5306,6 @@
       "rules_read": "阅读标签和规则",
       "rules_write": "更改标签和规则",
       "rules_vacation": "请求设置自动回复",
-      "prm_read": "阅读关于他人的笔记",
-      "prm_write": "更改关于他人的笔记",
       "news_read": "阅读新闻",
       "news_write": "更改新闻"
     },
@@ -5306,8 +5322,6 @@
       "rules_read": "标签、邮件规则、自动回复和隐藏地址。",
       "rules_write": "标签、不含转发的邮件规则、隐藏地址。",
       "rules_vacation": "设置或更改自动回复。总是需要你的同意。",
-      "prm_read": "你为认识的人记下的内容。",
-      "prm_write": "添加和更改这类笔记。删除需要你的同意。",
       "news_read": "订阅源、文章、合集和搜索。",
       "news_write": "标记已读和收藏、添加和移除订阅源、合集。"
     },
@@ -5382,8 +5396,7 @@
         "vacation": "{{name}} 想设置自动回复",
         "invite": "{{name}} 想发送邀请",
         "respond": "{{name}} 想回复邀请",
-        "cancel": "{{name}} 想取消日程",
-        "prmDelete": "{{name}} 想删除关于他人的笔记"
+        "cancel": "{{name}} 想取消日程"
       }
     },
     "approval": {
@@ -5430,7 +5443,6 @@
         "tentative": "待定"
       },
       "note": "备注",
-      "entries": "将被删除的笔记",
       "result": {
         "approved": "已完成",
         "declined": "已拒绝",
@@ -5546,5 +5558,13 @@
       "updates": "更新",
       "backups": "备份"
     }
+  },
+  "labels": {
+    "actions": "操作",
+    "uploadIdle": "拖入文件或选择文件",
+    "uploadRelease": "松开即可上传",
+    "uploadStarted": "正在上传 {name}",
+    "uploadDone": "已上传",
+    "uploadFailed": "上传失败"
   }
 }

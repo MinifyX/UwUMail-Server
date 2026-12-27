@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
-use uwumail_labels::ShipmentStatus;
+use uwumail_labels::{Carrier, ShipmentStatus};
 use uwumail_smtp::SpamConfig;
 use uwumail_smtp::parcels::{LookupConfig, ParcelRequest, ParcelTransport};
 use uwumail_smtp::provider_oauth::BoxFuture;
@@ -326,6 +326,33 @@ async fn parcels_are_asked_of_their_carrier_on_a_schedule_until_they_arrive() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_held_back_carrier_does_not_hold_back_the_others() {
+    let a = start("a.test", &["mini"], &[]).await;
+    let store = a.smtp.store();
+    let mini = store.account("mini@a.test").await.unwrap().unwrap().id;
+    let fake = with_carriers(&a);
+    let parcels = a.smtp.parcels();
+    parcels.configure(LookupConfig {
+        enabled: true,
+        dhl_key: "test-key".into(),
+        ups_client_id: "test-id".into(),
+        ups_client_secret: "test-secret".into(),
+        ..Default::default()
+    });
+    for (carrier, number) in [
+        (Carrier::Dhl, "00340434169999000011"),
+        (Carrier::Dhl, "00340434169999000012"),
+        (Carrier::Ups, "1Z999AA10123456784"),
+    ] {
+        store.create_shipment(mini, carrier, number.into(), None, None, None).await.unwrap();
+    }
+    fake.answer("oauth/token", 200, json!({ "access_token": "test-token", "expires_in": 3600 }));
+    assert!(parcels.run_due(store, now()).await, "the second DHL parcel waits for its gap");
+    let asked = fake.asked.lock().unwrap().clone();
+    assert!(asked.iter().any(|url| url.contains("1Z999AA10123456784")), "{asked:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refresh_waits_five_minutes_and_says_what_the_carrier_said() {
     let a = start("a.test", &["mini"], &[]).await;
     let store = a.smtp.store();
@@ -409,66 +436,6 @@ async fn a_doubtful_mail_about_an_unknown_parcel_goes_to_junk() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(b.mailbox("mini@a.test", MailboxRole::Junk).await.is_empty(), "a known parcel stays put");
-}
-
-/// A PayPal receipt shaped like a real one (docs/jmap-receipts.md), for the order `order`.
-fn paypal_receipt(from: &str, order: &str) -> String {
-    format!(
-        "From: PayPal <{from}>\r\nTo: mini@a.test\r\nSubject: =?UTF-8?Q?Beleg_f=C3=BCr_Ihre_Zahlung_an_fainz_Shop?=\r\n\
-         Message-ID: <receipt-{order}@paypal.example>\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
-         <table><tr><td>Sie haben 26,00&nbsp;\u{20ac} EUR an fainz Shop gezahlt</td></tr></table>\r\n\
-         <table><tr><td>H\u{e4}ndler</td><td>fainz Shop<br>paypal@fainz.example</td></tr>\r\n\
-         <tr><td>Bestellnummer</td><td>{order}</td></tr></table>\r\n\
-         <table><tr><td>Gesamtbetrag</td><td>26,00 \u{20ac} EUR</td></tr></table>\r\n\
-         <p>Transaktionscode: 1AB23456CD7890123E</p>\r\n"
-    )
-}
-
-/// An authenticated PayPal receipt becomes a receipt at delivery and joins the shop's order that
-/// comes later; the same receipt from a sender nothing vouches for makes none.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_receipt_is_noted_at_delivery_and_joins_its_order() {
-    let a = start("a.test", &["mini"], &[]).await;
-    let store = a.smtp.store();
-    let mini = store.account("mini@a.test").await.unwrap().unwrap().id;
-    for domain in ["paypal.example", "t.shopifyemail.com"] {
-        a.smtp.dns_cache().pin_txt(domain, "v=spf1 ip4:127.0.0.1 -all").unwrap();
-    }
-    for name in [
-        "_dmarc.paypal.example",
-        "_dmarc.t.shopifyemail.com",
-        "_dmarc.shopifyemail.com",
-        "unsigned.example",
-        "_dmarc.unsigned.example",
-        "relay.local",
-    ] {
-        a.smtp.dns_cache().pin_no_txt(name);
-    }
-
-    hand_in_from(&a, "service@unsigned.example", &paypal_receipt("service@unsigned.example", "136154FZ")).await;
-    a.wait_for_mail("mini@a.test", 1).await;
-    assert!(store.receipts(mini, None).await.unwrap().is_empty(), "nothing vouches for the sender");
-
-    hand_in_from(&a, "service@paypal.example", &paypal_receipt("service@paypal.example", "136154FZ")).await;
-    let inbox = a.wait_for_mail("mini@a.test", 2).await;
-    let receipts = store.receipts(mini, None).await.unwrap();
-    assert_eq!(receipts.len(), 1, "{receipts:?}");
-    assert_eq!((receipts[0].amount_minor, receipts[0].provider.as_deref()), (2600, Some("paypal")));
-    assert_eq!(receipts[0].order_ref.as_deref(), Some("136154FZ"));
-    assert!(inbox.iter().any(|mail| receipts[0].email_ids() == [mail.id]));
-    assert_eq!(receipts[0].shipment_id, None);
-
-    hand_in_from(&a, "store+1@t.shopifyemail.com", &fixture("shopify-order-confirmed")).await;
-    a.wait_for_mail("mini@a.test", 3).await;
-    let shipments = store.shipments(mini, None).await.unwrap();
-    assert_eq!(shipments.len(), 1);
-    let receipts = store.receipts(mini, None).await.unwrap();
-    assert_eq!(receipts[0].shipment_id, Some(shipments[0].id), "the order found its receipt");
-    assert_eq!(shipments[0].receipts.len(), 1);
-
-    // Receipts keep their mail, but never keep the account from going.
-    store.delete_account("mini@a.test").await.unwrap();
-    assert!(store.account("mini@a.test").await.unwrap().is_none());
 }
 
 /// DHL's own announcement in its Christmas layout is a parcel (missed on 23.12.2026), and a shop

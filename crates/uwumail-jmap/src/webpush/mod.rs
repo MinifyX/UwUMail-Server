@@ -624,30 +624,17 @@ impl WebPush {
     }
 
     /// Pushes a calendar alert to the account's subscriptions that asked for `CalendarAlert` (or
-    /// for every type; `SpaceReview` and `SpaceYearReview` only where named).
+    /// for every type).
     async fn alert(&self, store: &Store, alert: &uwumail_store::CalendarAlertFired) {
         let Ok(targets) = store.push_targets(vec![alert.account_id]).await else { return };
         let body = crate::calendar_alerts::alert_json(alert);
-        let kind = alert.push_type();
         for target in targets {
-            // The reviews are new: only to subscriptions that name them, so older apps asking for
-            // every type don't show a push they can't read.
-            let asked = match &target.types {
-                Some(types) => types.iter().any(|t| t == kind),
-                None => !["SpaceReview", "SpaceYearReview"].contains(&kind),
-            };
-            if !target.may_use_dav || !asked {
+            if !target.may_use_dav
+                || target.types.as_ref().is_some_and(|types| !types.iter().any(|t| t == "CalendarAlert"))
+            {
                 continue;
             }
-            let (push, mut body) = (self.clone(), body.clone());
-            // A task's title (and a review's done tasks) is the person's own text: only where the
-            // push service can't read it.
-            if target.keys.is_none()
-                && let Some(object) = body.as_object_mut()
-            {
-                object.remove("title");
-                object.remove("done");
-            }
+            let (push, body) = (self.clone(), body.clone());
             tokio::spawn(async move { push.deliver_alert(&target, &body).await });
         }
     }

@@ -18,26 +18,36 @@ pub struct FailedRecipient {
     pub error: String,
 }
 
-/// Tells the sender which recipients did not get the message.
-pub async fn bounce(ctx: &Context, return_path: &str, original: &[u8], failed: &[FailedRecipient]) {
-    notify(ctx, return_path, original, failed, false).await;
+/// Tells the sender which recipients did not get the message that arrived here at `arrived`.
+pub async fn bounce(ctx: &Context, return_path: &str, original: &[u8], arrived: i64, failed: &[FailedRecipient]) {
+    notify(ctx, return_path, original, arrived, failed, false).await;
 }
 
 /// Tells the sender the message has not reached these recipients yet and is still being tried
 /// (RFC 3464 `Action: delayed`).
-pub async fn delayed(ctx: &Context, return_path: &str, original: &[u8], held: &[FailedRecipient]) {
-    notify(ctx, return_path, original, held, true).await;
+pub async fn delayed(ctx: &Context, return_path: &str, original: &[u8], arrived: i64, held: &[FailedRecipient]) {
+    notify(ctx, return_path, original, arrived, held, true).await;
 }
 
-async fn notify(ctx: &Context, return_path: &str, original: &[u8], failed: &[FailedRecipient], delayed: bool) {
+async fn notify(
+    ctx: &Context,
+    return_path: &str,
+    original: &[u8],
+    arrived: i64,
+    failed: &[FailedRecipient],
+    delayed: bool,
+) {
     if return_path.is_empty() || failed.is_empty() {
         return;
     }
     // A forwarded message: the bounce belongs to the sender before the rewrite.
     let unwrapped = match crate::srs::looks_like_srs(return_path) {
         true => match crate::srs::secret(&ctx.store).await {
-            Some(secret) => crate::srs::reverse(&secret, return_path),
-            None => None,
+            Ok(secret) => crate::srs::reverse(&secret, return_path),
+            Err(err) => {
+                tracing::error!(%err, "reading the SRS secret failed");
+                None
+            }
         },
         false => None,
     };
@@ -65,7 +75,15 @@ async fn notify(ctx: &Context, return_path: &str, original: &[u8], failed: &[Fai
         }
         (texts, microsoft_kind(failed).map(|kind| texts::microsoft_note(tone.language, local, kind)))
     };
-    let raw = match build(ctx, &texts, note, return_path, original, failed, delayed) {
+    let raw = match build(
+        ctx,
+        &texts,
+        note,
+        return_path,
+        original,
+        &delivery_status(&ctx.hostname, arrived, failed, delayed),
+        failed,
+    ) {
         Ok(raw) => raw,
         Err(err) => {
             tracing::error!(%err, "could not build a bounce message");
@@ -125,8 +143,8 @@ fn build(
     note: Option<&str>,
     return_path: &str,
     original: &[u8],
+    status: &str,
     failed: &[FailedRecipient],
-    delayed: bool,
 ) -> std::io::Result<Vec<u8>> {
     let host = ctx.hostname.as_str();
 
@@ -140,21 +158,6 @@ fn build(
     }
     text.push_str(texts.outro);
     text.push_str("\r\n");
-
-    let mut status = format!("Reporting-MTA: dns; {host}\r\nArrival-Date: {}\r\n", Date::now().to_rfc822());
-    for recipient in failed {
-        let mut code = status_code(&recipient.error);
-        // A delay is a temporary state, whatever the last answer was (RFC 3464 section 2.3.4).
-        if delayed {
-            code.replace_range(..1, "4");
-        }
-        status.push_str(&format!(
-            "\r\nFinal-Recipient: rfc822; {}\r\nAction: {}\r\nStatus: {code}\r\nDiagnostic-Code: smtp; {}\r\n",
-            recipient.address,
-            if delayed { "delayed" } else { "failed" },
-            single_line(&recipient.error),
-        ));
-    }
 
     let original_headers = String::from_utf8_lossy(headers::header_block(original)).into_owned();
     let daemon = format!("MAILER-DAEMON@{host}");
@@ -175,6 +178,26 @@ fn build(
             ],
         ))
         .write_to_vec()
+}
+
+/// The part for machines (RFC 3464). It is ASCII only: a remote reply or an international address
+/// may not be.
+fn delivery_status(host: &str, arrived: i64, failed: &[FailedRecipient], delayed: bool) -> String {
+    let mut status = format!("Reporting-MTA: dns; {host}\r\nArrival-Date: {}\r\n", Date::new(arrived).to_rfc822());
+    for recipient in failed {
+        let mut code = status_code(&recipient.error);
+        // A delay is a temporary state, whatever the last answer was (RFC 3464 section 2.3.4).
+        if delayed {
+            code.replace_range(..1, "4");
+        }
+        status.push_str(&format!(
+            "\r\nFinal-Recipient: rfc822; {}\r\nAction: {}\r\nStatus: {code}\r\nDiagnostic-Code: smtp; {}\r\n",
+            recipient.address,
+            if delayed { "delayed" } else { "failed" },
+            single_line(&recipient.error),
+        ));
+    }
+    status.replace(|c: char| !c.is_ascii(), "?")
 }
 
 /// The remote server's reply on one line, cut at 300 characters: it is text from outside inside
@@ -254,6 +277,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_part_for_machines_is_ascii_and_names_the_arrival() {
+        let failed =
+            FailedRecipient { address: "jürgen@example.com".into(), error: "550 5.1.1 Empfänger unbekannt".into() };
+        let status = delivery_status("mail.example.net", 0, &[failed], false);
+        assert!(status.is_ascii(), "{status}");
+        assert!(status.contains("Arrival-Date: Thu, 1 Jan 1970 00:00:00 +0000"), "{status}");
+        assert!(status.contains("Diagnostic-Code: smtp; 550 5.1.1 Empf?nger unbekannt"), "{status}");
     }
 
     #[test]

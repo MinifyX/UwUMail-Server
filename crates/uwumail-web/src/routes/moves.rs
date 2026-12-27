@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use uwumail_store::{
     DEFAULT_MOVE_PARALLEL, DEFAULT_MOVE_SYNC_MINUTES, DavKind, DavMode, MAX_MOVE_MAILBOXES, MAX_MOVE_PARALLEL,
     MAX_MOVE_SYNC_MINUTES, MIN_MOVE_SYNC_MINUTES, Move, MoveKind, MoveSettings, NewAccount, NewDavCollection,
-    NewImportCollection, NewMove, NewMoveMailbox, PasswordLinkPurpose, Person, Role, decode_text, split_ics, split_vcf,
+    NewImportCollection, NewMove, NewMoveMailbox, PasswordLinkPurpose, Person, Role, decode_text, split_file,
 };
 
 use super::audit;
@@ -742,10 +742,11 @@ pub async fn upload(
     }
     let text = decode_text(&body);
     let (calendar, book) = web.smtp().tone().language.collection_names();
-    let (split, default) = match kind {
-        DavKind::Calendar => (split_ics(&text, false), NewDavCollection::default_calendar(calendar)),
-        DavKind::Addressbook => (split_vcf(&text), NewDavCollection::default_address_book(book)),
+    let default = match kind {
+        DavKind::Calendar => NewDavCollection::default_calendar(calendar),
+        DavKind::Addressbook => NewDavCollection::default_address_book(book),
     };
+    let split = split_file(kind, text, false).await?;
     if !split.recognized {
         return Err(match kind {
             DavKind::Calendar => ApiError::Rule("notICalendar", "this is not an iCalendar file".into()),

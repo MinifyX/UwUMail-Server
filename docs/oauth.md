@@ -114,6 +114,7 @@ answer goes and what the app asks for, with *Allow* and *Deny*.
 | `state` | handed back unchanged; up to 1024 characters |
 | `nonce` | put into the ID token; up to 256 characters |
 | `code_challenge`, `code_challenge_method` | required, `S256` |
+| `login_hint` | the address to sign in with; the login page fills it in |
 | `prompt` | `consent` asks again even when allowed before; `none` never asks and answers `consent_required` if the app was not allowed before |
 
 The answer goes to the redirect address with `code`, `state` and `iss`, or with

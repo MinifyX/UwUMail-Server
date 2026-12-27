@@ -51,7 +51,7 @@ old_ignoring_file="$state/ignoring"
 jail=uwumail-server
 
 # ── what the portal may ask for ───────────────────────────────────────────────────────────────
-# Three words, and nothing else is ever carried out. The address a new gateway is fetched from is
+# These words, and nothing else is ever carried out. The address a new gateway is fetched from is
 # built here out of these constants and a version number that had to look like one -- never out of
 # anything the server sent. A server somebody broke into must not be able to hand this VPS a URL.
 verbs="os-update reboot reboot-cancel gateway-update"
@@ -60,6 +60,7 @@ releases=https://github.com/MinifyX/UwUMail-Server/releases/download
 JOB_MAX_AGE=1800
 # The most of a job's output that is kept, so a chatty apt cannot fill the disk.
 LOG_MAX_BYTES=65536
+gateway_binary=/usr/local/bin/uwumail-gateway
 
 # An address as the gateway writes it, and nothing else. Everything downstream trusts this check.
 is_address() {
@@ -316,7 +317,16 @@ job_state() {
 # Everything a job prints goes here, capped, so the portal can show it while it runs. The log is
 # opened once, by run_job, and only ever written through that descriptor (3), never by its name.
 job_log() {
-  tail -c "$LOG_MAX_BYTES" >&3
+  cat >&3
+}
+
+# Keeps the end of a finished job's log. The descriptor again, not the name: /proc leads to the
+# file run_job opened, whatever the name says by now.
+cap_log() {
+  local open=/proc/self/fd/3 kept
+  [ "$(stat -Lc %s "$open")" -gt "$LOG_MAX_BYTES" ] || return 0
+  kept=$(tail -c "$LOG_MAX_BYTES" "$open" | tr -d '\0')
+  printf '%s\n' "$kept" >"$open"
 }
 
 # Carries out one job with its log open on descriptor 3: made fresh with noclobber, so a name
@@ -335,6 +345,7 @@ run_job() {
       reboot-cancel) do_reboot_cancel "$id" ;;
       gateway-update) do_gateway_update "$id" "$version" ;;
     esac
+    cap_log
   } 3>"$log"
   set +C
   $started || job_state "$id" failed "the job's log could not be started"
@@ -361,12 +372,9 @@ do_os_update() {
     return 1
   }
   {
-    printf '== apt-get update\n'
-    run_apt update
-    printf '\n== apt-get dist-upgrade\n'
-    run_apt dist-upgrade
-    printf '\n== apt-get autoremove\n'
-    run_apt --purge autoremove
+    printf '== apt-get update\n' && run_apt update &&
+      printf '\n== apt-get dist-upgrade\n' && run_apt dist-upgrade &&
+      printf '\n== apt-get autoremove\n' && run_apt --purge autoremove
   } 2>&1 | job_log "$id"
   local result=${PIPESTATUS[0]}
   cmd_machine
@@ -440,7 +448,7 @@ do_gateway_update() {
     return 1
   fi
   local running
-  running=$(/usr/local/bin/uwumail-gateway --version 2>/dev/null | tr ' ' '\n' | grep -m1 -E '^[0-9]+\.[0-9]+\.[0-9]+')
+  running=$("$gateway_binary" --version 2>/dev/null | tr ' ' '\n' | grep -m1 -E '^[0-9]+\.[0-9]+\.[0-9]+')
   if is_older "$version" "$running"; then
     job_state "$id" failed "$version is older than $running; this helper does not go backwards"
     return 1
@@ -462,27 +470,22 @@ do_gateway_update() {
     tar -xzf "$work/$file" -C "$work" || exit 1
     [ -x "$work/uwumail-gateway/uwumail-gateway" ] || exit 1
     printf '\n== keeping the gateway that runs now\n'
-    cp -a /usr/local/bin/uwumail-gateway "$work/before" 2>/dev/null || true
+    cp -a "$gateway_binary" "$work/before" 2>/dev/null || true
     printf '\n== install.sh\n'
     bash "$work/uwumail-gateway/install.sh" "$work/uwumail-gateway/uwumail-gateway" || exit 1
   } 2>&1 | job_log "$id"
   result=${PIPESTATUS[0]}
 
-  if [ "$result" -ne 0 ]; then
+  # It stopped before it put the new binary in place, so the old one never went away.
+  if [ "$result" -ne 0 ] && { [ ! -x "$work/before" ] || cmp -s "$work/before" "$gateway_binary"; }; then
     rm -rf "$work"
     job_state "$id" failed "the update ended with $result"
     return 1
   fi
 
-  # Wait for it to come back. install.sh restarts the service itself; this only checks that what
-  # came up is actually running and speaking.
-  local waited=0
-  while [ "$waited" -lt 60 ]; do
-    systemctl is-active --quiet uwumail-gateway && break
-    sleep 3
-    waited=$((waited + 3))
-  done
-  if systemctl is-active --quiet uwumail-gateway; then
+  # install.sh restarts the service itself; this only checks that what came up is actually running
+  # and speaking.
+  if [ "$result" -eq 0 ] && gateway_is_up; then
     printf '\nuwumail-gateway is running again\n' | job_log "$id"
     rm -rf "$work"
     cmd_machine
@@ -494,15 +497,28 @@ do_gateway_update() {
   {
     printf '\n== the new gateway did not come up, putting the old one back\n'
     journalctl -u uwumail-gateway -n 30 --no-pager 2>/dev/null
-    if [ -x "$work/before" ]; then
-      install -m 0755 "$work/before" /usr/local/bin/uwumail-gateway
-      systemctl restart uwumail-gateway
-    fi
+    [ -x "$work/before" ] && install -m 0755 "$work/before" "$gateway_binary" &&
+      systemctl restart uwumail-gateway && gateway_is_up
   } 2>&1 | job_log "$id"
+  result=${PIPESTATUS[0]}
   rm -rf "$work"
   cmd_machine
-  job_state "$id" failed "the new gateway did not come up; the one before is running again"
+  if [ "$result" -eq 0 ]; then
+    job_state "$id" failed "the new gateway did not come up; the one before is running again"
+  else
+    job_state "$id" failed "the new gateway did not come up, and the one before does not run either"
+  fi
   return 1
+}
+
+# Waits up to a minute for the gateway's service to run.
+gateway_is_up() {
+  local waited=0
+  until systemctl is-active --quiet uwumail-gateway; do
+    [ "$waited" -lt 60 ] || return 1
+    sleep 3
+    waited=$((waited + 3))
+  done
 }
 
 # helper task — what the gateway wrote into jobs.jsonl, one line at a time.
@@ -558,7 +574,8 @@ cmd_task() {
     [ -e "$state/job-$id.json" ] && continue # already done, or being done
 
     job_state "$id" running
-    run_job "$id" "$verb" "$version"
+    # Not on the list of jobs: apt would read the next ones as its input.
+    run_job "$id" "$verb" "$version" </dev/null
   done <"$waiting"
   rm -f "$waiting"
 

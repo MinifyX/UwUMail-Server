@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Json, Response};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::auth::ClientInfo;
+use crate::auth::{ClientInfo, Login};
 use crate::{Jmap, MAX_UPLOAD_BYTES, email, ids};
 
 fn problem(status: StatusCode, detail: &str) -> Response {
@@ -90,34 +90,8 @@ pub async fn download(
         Ok(login) => login,
         Err(err) => return err.into_response(),
     };
-    // A contact's vCard (`V` + card id, docs/jmap-prm.md): own account, a card it sees, and a
-    // credential allowed address books.
-    if let Some(card) = blob_id.strip_prefix('V') {
-        let card = ids::parse('k', card).filter(|_| {
-            account == ids::account(login.account.id) && login.may_use_dav() && login.account.protocols.carddav
-        });
-        let found = match card {
-            Some(card) => jmap.inner.store.contact_cards(login.account.id, Some(vec![card])).await.unwrap_or_default(),
-            None => Vec::new(),
-        };
-        return match found.into_iter().next() {
-            Some(record) => blob_response(record.content.into_bytes(), "text/vcard; charset=utf-8".to_owned(), &name),
-            None => problem(StatusCode::NOT_FOUND, "Unknown blob."),
-        };
-    }
-    // A Space journal photo (`J` + id, docs/jmap-space.md): own account, with Space's CalDAV rule.
-    if let Some(photo) = blob_id.strip_prefix('J') {
-        let photo = photo.parse::<i64>().ok().filter(|_| {
-            account == ids::account(login.account.id) && login.may_use_dav() && login.account.protocols.caldav
-        });
-        let found = match photo {
-            Some(photo) => jmap.inner.store.space_photo(login.account.id, photo).await.ok().flatten(),
-            None => None,
-        };
-        return match found {
-            Some((bytes, media_type)) => blob_response(bytes, media_type, &name),
-            None => problem(StatusCode::NOT_FOUND, "Unknown blob."),
-        };
+    if let Some(cards) = blob_id.strip_prefix('V') {
+        return contacts_file(&jmap, &login, &account, cards, &name).await;
     }
     let owner = login.account;
     let Some(reference) = ids::parse_blob(&blob_id) else {
@@ -129,11 +103,7 @@ pub async fn download(
         let Some(readable) = shared_owner(&jmap, owner.id, &account).await else {
             return problem(StatusCode::NOT_FOUND, "Unknown account.");
         };
-        // Or the kept message (and PDFs) of a receipt they see (docs/jmap-receipts.md).
-        let owner_id = ids::parse('a', &account).unwrap_or_default();
-        if !store.blob_in_mailboxes(reference.hash(), readable.clone()).await.unwrap_or(false)
-            && !store.receipt_blob_visible(owner_id, reference.hash(), readable).await.unwrap_or(false)
-        {
+        if !store.blob_in_mailboxes(reference.hash(), readable).await.unwrap_or(false) {
             return problem(StatusCode::NOT_FOUND, "Unknown blob.");
         }
         let Ok(bytes) = store.blob(reference.hash()).await else {
@@ -184,6 +154,33 @@ pub async fn download(
     };
     let content_type = query.accept.filter(|t| t.contains('/')).unwrap_or(detected);
     blob_response(bytes, content_type, &name)
+}
+
+/// Contacts as they are stored, one vCard file (docs/jmap-contacts.md): `k<id>` one card, `b<id>` an
+/// address book, `all` every card the account sees.
+async fn contacts_file(jmap: &Jmap, login: &Login, account: &str, cards: &str, name: &str) -> Response {
+    let book = ids::parse('b', cards);
+    let wanted = match ids::parse('k', cards) {
+        Some(card) => Some(vec![card]),
+        None if book.is_some() || cards == "all" => None,
+        None => return problem(StatusCode::NOT_FOUND, "Unknown blob."),
+    };
+    let owner = &login.account;
+    if account != ids::account(owner.id) || !login.may_use_dav() || !owner.protocols.carddav {
+        return problem(StatusCode::NOT_FOUND, "Unknown blob.");
+    }
+    let Ok(found) = jmap.inner.store.contact_cards(owner.id, wanted).await else {
+        return problem(StatusCode::INTERNAL_SERVER_ERROR, "The contacts could not be read.");
+    };
+    let mut file = String::new();
+    for card in found.iter().filter(|card| book.is_none_or(|book| card.address_book_id == book)) {
+        file.push_str(card.content.trim_end());
+        file.push_str("\r\n");
+    }
+    if file.is_empty() {
+        return problem(StatusCode::NOT_FOUND, "Unknown blob.");
+    }
+    blob_response(file.into_bytes(), "text/vcard; charset=utf-8".to_owned(), name)
 }
 
 /// A part of a stored message, a winmail.dat's included: parsing the message and decoding the

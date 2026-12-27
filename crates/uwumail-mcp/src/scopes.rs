@@ -19,8 +19,6 @@ pub const ALL: &[&str] = &[
     "mcp:rules.read",
     "mcp:rules.write",
     "mcp:rules.vacation",
-    "mcp:prm.read",
-    "mcp:prm.write",
     "mcp:news.read",
     "mcp:news.write",
 ];
@@ -38,7 +36,7 @@ pub fn expand<S: AsRef<str>>(asked: &[S]) -> Vec<String> {
     for scope in asked.iter().flat_map(|s| s.as_ref().split_whitespace().map(str::to_owned).collect::<Vec<_>>()) {
         match scope.as_str() {
             "mcp" => set.extend(ALL.iter().copied().filter(|s| s.ends_with(".read"))),
-            "mcp:mail" | "mcp:calendar" | "mcp:contacts" | "mcp:rules" | "mcp:prm" | "mcp:news" => {
+            "mcp:mail" | "mcp:calendar" | "mcp:contacts" | "mcp:rules" | "mcp:news" => {
                 set.insert(ALL.iter().copied().find(|s| *s == format!("{scope}.read")).expect("known"));
                 let write = format!("{scope}.write");
                 if let Some(found) = ALL.iter().copied().find(|s| *s == write) {
@@ -59,14 +57,14 @@ pub fn expand<S: AsRef<str>>(asked: &[S]) -> Vec<String> {
 }
 
 /// What a connection's scopes are worth for this account now: mail and rules need JMAP, calendars
-/// CalDAV, contacts and people's notes CardDAV, News JMAP and the admin's switch (docs/news.md).
+/// CalDAV, contacts CardDAV, News JMAP and the admin's switch (docs/news.md).
 pub fn effective(store: &Store, account: &Account, scopes: &[String]) -> Scopes {
     let allowed = |scope: &str| -> bool {
         let area = scope.strip_prefix("mcp:").and_then(|s| s.split('.').next()).unwrap_or("");
         match area {
             "mail" | "rules" => account.protocols.jmap,
             "calendar" => account.protocols.jmap && account.protocols.caldav,
-            "contacts" | "prm" => account.protocols.jmap && account.protocols.carddav,
+            "contacts" => account.protocols.jmap && account.protocols.carddav,
             "news" => account.protocols.jmap && account.has_mailbox() && store.news_allowed(),
             _ => false,
         }
@@ -89,9 +87,7 @@ impl Scopes {
 
     /// Calendars or contacts are open: the JMAP login needs the `dav` use.
     pub fn dav(&self) -> bool {
-        self.0
-            .iter()
-            .any(|s| s.starts_with("mcp:calendar") || s.starts_with("mcp:contacts") || s.starts_with("mcp:prm"))
+        self.0.iter().any(|s| s.starts_with("mcp:calendar") || s.starts_with("mcp:contacts"))
     }
 }
 
@@ -104,11 +100,13 @@ mod tests {
         assert_eq!(expand(&["mcp:mail.write"]), vec!["mcp:mail.read", "mcp:mail.write"]);
         assert_eq!(expand(&["mcp:rules"]), vec!["mcp:rules.read", "mcp:rules.write"]);
         assert_eq!(
-            expand(&["mcp:prm.write mcp:mail.send"]),
-            vec!["mcp:mail.read", "mcp:mail.send", "mcp:prm.read", "mcp:prm.write"]
+            expand(&["mcp:contacts.write mcp:mail.send"]),
+            vec!["mcp:mail.read", "mcp:mail.send", "mcp:contacts.read", "mcp:contacts.write"]
         );
-        assert_eq!(expand(&["mcp"]).len(), 6);
+        assert_eq!(expand(&["mcp"]).len(), 5);
         assert_eq!(expand(&["mcp:news"]), vec!["mcp:news.read", "mcp:news.write"]);
         assert!(expand(&["mcp:admin", "openid"]).is_empty());
+        // A stored connection that only had scopes this server no longer knows may do nothing.
+        assert!(expand(&["mcp:prm", "mcp:prm.read", "mcp:prm.write"]).is_empty());
     }
 }

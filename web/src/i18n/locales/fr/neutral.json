@@ -14,7 +14,8 @@
     "loadMore": "Charger plus",
     "remove": "Supprimer",
     "showPassword": "Afficher le mot de passe",
-    "hidePassword": "Masquer le mot de passe"
+    "hidePassword": "Masquer le mot de passe",
+    "copyFailed": "Impossible de copier. Sélectionnez le texte et copiez-le vous-même."
   },
   "discardChanges": {
     "title": "Abandonner vos modifications ?",
@@ -61,25 +62,19 @@
     "account": "Mon compte",
     "server": "Serveur",
     "overview": "Vue d'ensemble",
-    "openMenu": "Ouvrir le menu",
     "closeMenu": "Fermer le menu",
     "queue": "File d'attente",
-    "logs": "Journaux",
     "settings": "Paramètres",
     "security": "Sécurité",
     "mail": "Transfert et envoi",
     "fetch": "Courrier relevé",
     "addresses": "Adresses",
     "spamFilter": "Filtre antispam",
-    "collapse": "Replier {{group}}",
-    "expand": "Déplier {{group}}",
-    "mailbox": "Boîte mail",
     "directory": "Comptes et domaines",
     "calendars": "Agendas et contacts",
     "masked": "Adresses masquées",
     "moving": "Déménagement",
     "more": "Plus",
-    "updates": "Mises à jour",
     "assist": "Assistant IA",
     "groups": {
       "account": "Compte",
@@ -1786,6 +1781,19 @@
         "empty": {
           "title": "Rien pour l'instant",
           "body": "Dès que quelqu'un utilise un piège, cela apparaît ici."
+        },
+        "mail": {
+          "open": "Voir le mail",
+          "title": "Mail retenu",
+          "from": "De",
+          "to": "À",
+          "more": "et {{count}} de plus",
+          "subject": "Objet",
+          "size": "Taille",
+          "cut": "Seul le début du mail est conservé.",
+          "text": "Texte du mail",
+          "noText": "Le mail ne contient aucun texte lisible.",
+          "source": "Source"
         }
       },
       "kinds": {
@@ -2028,6 +2036,12 @@
     },
     "mailIntro": "Comment le courrier quitte le serveur et ce qu'il accepte. Les modifications s'appliquent immédiatement, sans redémarrage.",
     "appsIntro": "Ce qui vaut pour les applis de messagerie et la boîte mail dans le navigateur. Les modifications s'appliquent immédiatement, sans redémarrage.",
+    "filing": {
+      "title": "Classement de documents",
+      "intro": "Les e-mails et pièces jointes que les gens classent dans Paperless-ngx ou Papra.",
+      "allowPrivate": "Les services de documents peuvent être sur le réseau local",
+      "allowPrivateHint": "Pour un Paperless-ngx ou Papra sur le réseau domestique. Désactivé : ils doivent être sur Internet et utiliser https. UwUDocs n’a pas besoin de ce réglage."
+    },
     "parcelLookup": {
       "title": "Suivi auprès des transporteurs",
       "intro": "Demande directement aux transporteurs où en est un envoi, au lieu d’attendre le prochain e-mail.",
@@ -2040,7 +2054,7 @@
       "fedexClientId": "ID client FedEx",
       "fedexClientSecret": "Secret client FedEx"
     },
-    "extrasIntro": "Les services que le serveur propose en plus : repérer et suivre les colis à partir des mails, et les actualités issues de flux. Les changements s’appliquent tout de suite, sans redémarrage."
+    "extrasIntro": "Les services que le serveur propose en plus : repérer et suivre les colis à partir des mails, les actualités issues de flux et le classement de documents. Les changements s’appliquent tout de suite, sans redémarrage."
   },
   "health": {
     "loading": "Chargement de l'état du serveur …",
@@ -2919,7 +2933,8 @@
       "enabled": "Activée",
       "disabled": "Coupée, le courrier va à la corbeille",
       "deleted": "Supprimée, le courrier est refusé"
-    }
+    },
+    "createdNotCopied": "{{address}} est prête, mais n’a pas pu être copiée"
   },
   "storage": {
     "title": "Stockage",
@@ -3399,7 +3414,8 @@
       "paused": "Les sauvegardes nocturnes sont désactivées.",
       "runNow": "Sauvegarder maintenant",
       "refresh": "Actualiser",
-      "started": "La sauvegarde démarre"
+      "started": "La sauvegarde démarre",
+      "unreadable": "La liste des fichiers de ces anciennes sauvegardes est illisible : {{snapshots}}. Elles ne peuvent pas être restaurées entièrement et, tant qu’elles sont là, rien d’ancien n’est supprimé."
     },
     "target": {
       "title": "Destination des sauvegardes",
@@ -3453,7 +3469,8 @@
       "encryptedHint": "Recommandé : ainsi, personne ne peut lire le courrier sur le serveur de sauvegarde. Pour restaurer, vous avez besoin de la clé de récupération.",
       "encryptedFixed": "Il existe déjà des sauvegardes, cela reste donc tel quel.",
       "userSearch": "Les utilisateurs peuvent chercher dans les sauvegardes",
-      "userSearchHint": "Chacun peut retrouver ses propres messages supprimés dans les sauvegardes et les récupérer, dans le webmail et l'application. Seuls les en-têtes sont recherchés."
+      "userSearchHint": "Chacun peut retrouver ses propres messages supprimés dans les sauvegardes et les récupérer, dans le webmail et l'application. Seuls les en-têtes sont recherchés.",
+      "minute": "Minute"
     },
     "snapshots": {
       "title": "Instantanés",
@@ -4297,6 +4314,7 @@
       "reasons": {
         "invalid": "illisible",
         "tooLarge": "trop grand",
+        "notFetched": "non fourni par le serveur",
         "unsupportedComponent": "ni événement, ni tâche, ni contact",
         "mixedComponents": "événement et tâche à la fois",
         "uidElsewhere": "déjà dans un autre agenda",
@@ -4623,7 +4641,7 @@
       "allowPersonal": "Les personnes peuvent ajouter leurs propres fournisseurs",
       "allowPersonalHint": "Avec leur propre clé API ou connexion ChatGPT. Elles seules l'utilisent, et vos limites quotidiennes ne s'y appliquent pas.",
       "allowPrivate": "Les fournisseurs personnels peuvent être sur le réseau local",
-      "allowPrivateHint": "Pour un Ollama sur un réseau domestique. Désactivé : les fournisseurs personnels doivent être sur Internet et utiliser https.",
+      "allowPrivateHint": "Pour un Ollama sur un réseau domestique. Désactivé : ils doivent être sur Internet et utiliser https.",
       "ssrfTitle": "Le serveur accédera à votre réseau",
       "ssrfWarning": "Toute personne ayant un compte peut alors faire envoyer par le serveur des requêtes vers des adresses de son réseau local. N'activez cela que si vous faites confiance à tous les comptes de ce serveur.",
       "providersTitle": "Fournisseurs du serveur",
@@ -5309,6 +5327,7 @@
       "wrongPassword": "l'ancien serveur a refusé la connexion",
       "providerNotFound": "aucun agenda ni carnet d'adresses trouvé",
       "providerUnreachable": "le serveur était injoignable",
+      "someNotFetched": "le serveur n'a pas fourni certaines entrées",
       "providerError": "le serveur a répondu par une erreur",
       "feedTooLarge": "c'était trop volumineux",
       "feedNotFound": "une collection avait disparu",
@@ -5478,7 +5497,6 @@
       "calendar": "Agendas",
       "contacts": "Contacts",
       "rules": "Étiquettes, règles et réponse d'absence",
-      "prm": "Notes sur des personnes",
       "news": "Actualités"
     },
     "scopes": {
@@ -5494,8 +5512,6 @@
       "rules_read": "Lire étiquettes et règles",
       "rules_write": "Modifier étiquettes et règles",
       "rules_vacation": "Demander la réponse d'absence",
-      "prm_read": "Lire les notes sur des personnes",
-      "prm_write": "Modifier les notes sur des personnes",
       "news_read": "Lire les actualités",
       "news_write": "Modifier les actualités"
     },
@@ -5512,8 +5528,6 @@
       "rules_read": "Étiquettes, règles, réponse d'absence et adresses masquées.",
       "rules_write": "Étiquettes, règles sans transfert, adresses masquées.",
       "rules_vacation": "Définir ou modifier la réponse d'absence. Demande toujours votre accord.",
-      "prm_read": "Ce que vous avez noté sur les personnes que vous connaissez.",
-      "prm_write": "Ajouter et modifier ces notes. La suppression demande votre accord.",
       "news_read": "Flux, articles, collections et recherche.",
       "news_write": "Marquer comme lu et favori, ajouter et retirer des flux, collections."
     },
@@ -5590,8 +5604,7 @@
         "vacation": "{{name}} veut définir la réponse d'absence",
         "invite": "{{name}} veut envoyer une invitation",
         "respond": "{{name}} veut répondre à une invitation",
-        "cancel": "{{name}} veut annuler un événement",
-        "prmDelete": "{{name}} veut supprimer des notes sur des personnes"
+        "cancel": "{{name}} veut annuler un événement"
       }
     },
     "approval": {
@@ -5638,7 +5651,6 @@
         "tentative": "Peut-être"
       },
       "note": "Note",
-      "entries": "Notes à supprimer",
       "result": {
         "approved": "Fait",
         "declined": "Refusé",
@@ -5758,5 +5770,13 @@
       "updates": "Mises à jour",
       "backups": "Sauvegardes"
     }
+  },
+  "labels": {
+    "actions": "Actions",
+    "uploadIdle": "Déposez un fichier ou choisissez-en un",
+    "uploadRelease": "Relâchez pour envoyer",
+    "uploadStarted": "Envoi de {name}",
+    "uploadDone": "Envoyé",
+    "uploadFailed": "Échec de l’envoi"
   }
 }

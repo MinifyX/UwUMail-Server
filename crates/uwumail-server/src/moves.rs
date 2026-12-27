@@ -26,7 +26,7 @@ use uwumail_dav::client::{self, Remote, RemoteCollection, RemoteError, Transport
 use uwumail_smtp::dnscheck::DnsChecker;
 use uwumail_store::{
     DavKind, DavMode, MigrationProgress, MigrationRun, Move, MoveMailbox, MoveTurn, NewDavCollection,
-    NewImportCollection, SkippedOf, Store, split_ics, split_vcf,
+    NewImportCollection, SkippedOf, Store, split_file,
 };
 
 use crate::fetch::Detour;
@@ -276,10 +276,11 @@ async fn import(
     names: &(String, String),
     text: String,
 ) -> uwumail_store::Result<i64> {
-    let (split, default) = match kind {
-        DavKind::Calendar => (split_ics(&text, false), NewDavCollection::default_calendar(&names.0)),
-        DavKind::Addressbook => (split_vcf(&text), NewDavCollection::default_address_book(&names.1)),
+    let default = match kind {
+        DavKind::Calendar => NewDavCollection::default_calendar(&names.0),
+        DavKind::Addressbook => NewDavCollection::default_address_book(&names.1),
     };
+    let split = split_file(kind, text, false).await?;
     let (_, report) = store.move_dav_import(account_id, kind, new, default, split).await?;
     Ok((report.created + report.updated + report.unchanged) as i64)
 }
@@ -351,16 +352,18 @@ fn servers(found: &Move, mailbox: &MoveMailbox, host: &str, kind: DavKind) -> Op
 }
 
 /// Finds the collections of the old mailbox: as the move says, and for "auto" from the address
-/// first, then at the IMAP server's `/.well-known/` addresses.
+/// first, then at the IMAP server's `/.well-known/` addresses. A kind that could not be looked up is
+/// the error next to what the others brought.
 async fn find(
     remote: &mut Remote<'_>,
     dns: Option<&DnsChecker>,
     found: &Move,
     mailbox: &MoveMailbox,
     kinds: &[DavKind],
-) -> Result<Vec<RemoteCollection>, RemoteError> {
+) -> (Vec<RemoteCollection>, Option<RemoteError>) {
     let host = if mailbox.imap_host.is_empty() { found.imap_host.as_str() } else { mailbox.imap_host.as_str() };
     let mut collections = Vec::new();
+    let mut error = None;
     for kind in kinds {
         let Some(server) = servers(found, mailbox, host, *kind) else { continue };
         let found_here = match client::discover(remote, dns, &mailbox.old_address, server.as_deref(), &[*kind]).await {
@@ -368,10 +371,17 @@ async fn find(
                 RemoteError::NotFound | RemoteError::Unreachable | RemoteError::Status(_) | RemoteError::NotAllowed(_),
             ) if server.is_none() => client::discover(remote, dns, &mailbox.old_address, Some(host), &[*kind]).await,
             other => other,
-        }?;
-        collections.extend(found_here.collections);
+        };
+        match found_here {
+            Ok(found) => collections.extend(found.collections),
+            // Asking on with a refused password only fills the provider's lockout counter.
+            Err(err @ (RemoteError::WrongPassword | RemoteError::RedirectedElsewhere)) => {
+                return (collections, Some(err));
+            }
+            Err(err) => error = Some(err),
+        }
     }
-    Ok(collections)
+    (collections, error)
 }
 
 /// Brings the contacts and calendars of one mailbox over. How many came, an error code (empty
@@ -395,16 +405,18 @@ async fn pull_dav(
     }
     let mut remote = Remote::with_login(env.transport.as_ref(), &mailbox.login, password);
     let kept: Vec<Kept> = serde_json::from_str(&mailbox.dav_found).unwrap_or_default();
+    let mut error = String::new();
     let (collections, newly_found) = if kept.is_empty() {
-        match find(&mut remote, env.dns.as_deref(), found, mailbox, &kinds).await {
-            Ok(collections) => (collections, true),
-            Err(err) => return (0, 0, err.code().to_owned(), None),
-        }
+        let (collections, failed) = find(&mut remote, env.dns.as_deref(), found, mailbox, &kinds).await;
+        // Not kept when a kind is missing: the last round looks for it again.
+        let complete = failed.is_none();
+        error = failed.map(|err| err.code().to_owned()).unwrap_or_default();
+        (collections, complete)
     } else {
         (kept.iter().filter_map(Kept::collection).filter(|c| kinds.contains(&c.kind)).collect(), false)
     };
     let mut budget = client::MAX_IMPORT_BYTES;
-    let (mut contacts, mut events, mut error) = (0, 0, String::new());
+    let (mut contacts, mut events) = (0, 0);
     for collection in &collections {
         // Another UwUMail's holidays or week numbers: made here from the setting, not copied.
         if let Some(builtin) = collection.builtin.as_deref().filter(|_| collection.kind == DavKind::Calendar) {
@@ -415,8 +427,8 @@ async fn pull_dav(
             }
             continue;
         }
-        let texts = match client::fetch_collection(&mut remote.fork(), collection, &mut budget).await {
-            Ok(texts) => texts,
+        let fetched = match client::fetch_collection(&mut remote.fork(), collection, &mut budget).await {
+            Ok(fetched) => fetched,
             Err(err) => {
                 error = err.code().to_owned();
                 if matches!(err, RemoteError::WrongPassword | RemoteError::RedirectedElsewhere) {
@@ -425,12 +437,16 @@ async fn pull_dav(
                 continue;
             }
         };
+        if !fetched.skipped.is_empty() {
+            tracing::warn!(count = fetched.skipped.len(), mailbox = %mailbox.address, "the old server did not hand out some contacts or calendar entries");
+            error = "someNotFetched".to_owned();
+        }
         let new = NewImportCollection {
             name: collection.name.clone(),
             description: collection.description.clone(),
             color: collection.color.clone(),
         };
-        match import(store, mailbox.account_id, collection.kind, new, &env.names, texts.concat()).await {
+        match import(store, mailbox.account_id, collection.kind, new, &env.names, fetched.texts.concat()).await {
             Ok(count) if collection.kind == DavKind::Addressbook => contacts += count,
             Ok(count) => events += count,
             Err(err) => {

@@ -103,7 +103,11 @@ fn decode_entities(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let entity = rest[1..].find(';').filter(|end| *end <= 10).map(|end| &rest[1..=end]);
+        let entity = {
+            // Looked for only as far as an entity reaches, not to the end of the link for every `&`.
+            let end = rest.bytes().skip(1).take(11).position(|byte| byte == b';');
+            end.map(|end| &rest[1..=end])
+        };
         let decoded = entity.and_then(|name| match name {
             "amp" => Some('&'),
             "quot" => Some('"'),

@@ -23,6 +23,8 @@ pub struct Honeypot {
     hostname: String,
     names: (String, String),
     fake: OnceCell<Router>,
+    /// One send at a time, so each is logged with the address and client it came from.
+    sending: tokio::sync::Mutex<()>,
 }
 
 /// Puts the switch in front of `services` (JMAP and DAV) and adds `/l/{token}`.
@@ -33,6 +35,7 @@ pub fn wrap(services: Router, store: Store, hostname: &str, names: (&str, &str))
         hostname: hostname.to_owned(),
         names: (names.0.to_owned(), names.1.to_owned()),
         fake: OnceCell::new(),
+        sending: tokio::sync::Mutex::new(()),
     });
     services
         .layer(middleware::from_fn_with_state(honeypot.clone(), switch))
@@ -101,6 +104,13 @@ async fn webmail_login(honeypot: &Honeypot, path: &str, headers: &HeaderMap, cli
     Some(session.account.login)
 }
 
+async fn answer(fake: Router, request: Request) -> Response {
+    match fake.oneshot(request).await {
+        Ok(response) => response,
+        Err(never) => match never {},
+    }
+}
+
 async fn switch(State(honeypot): State<Arc<Honeypot>>, request: Request, next: Next) -> Response {
     let client = request.extensions().get::<ClientInfo>().copied().unwrap_or_default();
     let login = match basic_login(request.headers()) {
@@ -133,12 +143,14 @@ async fn switch(State(honeypot): State<Arc<Honeypot>>, request: Request, next: N
     let path = request.uri().path().to_owned();
     let protocol = if path.starts_with("/jmap") || path.starts_with("/.well-known/jmap") { "jmap" } else { "dav" };
     let client = user_agent(request.headers());
+    let mut submissions = false;
     let (request, detail) = if request.method() == Method::POST && path.starts_with("/jmap/api") {
         let (parts, body) = request.into_parts();
         let Ok(bytes) = axum::body::to_bytes(body, uwumail_jmap::MAX_REQUEST_BYTES).await else {
             return StatusCode::PAYLOAD_TOO_LARGE.into_response();
         };
         let detail = method_names(&bytes);
+        submissions = detail.contains("EmailSubmission/");
         (Request::from_parts(parts, Body::from(bytes)), detail)
     } else {
         let detail = format!("{} {path}", request.method());
@@ -151,10 +163,23 @@ async fn switch(State(honeypot): State<Arc<Honeypot>>, request: Request, next: N
     if path.starts_with("/jmap/ws") {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let response = match fake.oneshot(request).await {
-        Ok(response) => response,
-        Err(never) => match never {},
-    };
+    if submissions {
+        // Its own task, so a client that hangs up right after sending does not escape the log.
+        let task = tokio::spawn(async move {
+            let _slot = slot;
+            let _turn = honeypot.sending.lock().await;
+            if let Err(err) = honeypot.store.honeypot_finish_held(&login).await {
+                tracing::warn!(%err, "finishing held sends in the honeypot failed");
+            }
+            let response = answer(fake, request).await;
+            if let Err(err) = honeypot.store.honeypot_log_queued(&ip, &login, &client).await {
+                tracing::warn!(%err, "keeping a mail sent in the honeypot failed");
+            }
+            response
+        });
+        return task.await.unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
+    let response = answer(fake, request).await;
     if !path.starts_with("/jmap/eventsource") {
         return response;
     }
@@ -226,7 +251,8 @@ mod tests {
     }
 
     async fn jmap(app: &Router, authorization: &str, calls: Value) -> (StatusCode, Value) {
-        let body = json!({ "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"], "methodCalls": calls });
+        let using = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"];
+        let body = json!({ "using": using, "methodCalls": calls });
         let request = Request::post("/jmap/api")
             .header(header::AUTHORIZATION, authorization)
             .header(header::CONTENT_TYPE, "application/json");
@@ -311,6 +337,54 @@ mod tests {
             store.honeypot_events(None, None, 50).await.unwrap().into_iter().map(|event| event.kind).collect();
         assert!(kinds.contains(&"link".to_owned()) && kinds.contains(&"login".to_owned()), "{kinds:?}");
         assert_eq!(kinds.iter().filter(|kind| *kind == "login").count(), 1, "one login per session, not per request");
+
+        // Mail to a stranger on the decoy's own domain looks sent and is logged with its text.
+        let (_, response) = jmap(
+            &app,
+            &decoy,
+            json!([
+                ["Mailbox/get", { "accountId": account, "properties": ["id"] }, "m"],
+                ["Identity/get", { "accountId": account }, "i"]
+            ]),
+        )
+        .await;
+        let mailbox = response["methodResponses"][0][1]["list"][0]["id"].as_str().unwrap().to_owned();
+        let identity = response["methodResponses"][1][1]["list"][0]["id"].clone();
+        let send = |hold: Value| {
+            json!([
+                ["Email/set", { "accountId": account, "create": { "e": {
+                    "mailboxIds": { mailbox.as_str(): true },
+                    "from": [{ "email": "admin@example.org" }], "to": [{ "email": "nobody@example.org" }],
+                    "subject": "Invoice", "bodyValues": { "t": { "value": "pay now" } },
+                    "textBody": [{ "partId": "t", "type": "text/plain" }]
+                } } }, "e"],
+                ["EmailSubmission/set", { "accountId": account, "create": { "s": {
+                    "identityId": identity, "emailId": "#e",
+                    "envelope": { "mailFrom": { "email": "admin@example.org", "parameters": hold },
+                                  "rcptTo": [{ "email": "nobody@example.org" }] }
+                } } }, "s"]
+            ])
+        };
+        for hold in [Value::Null, json!({ "HOLDFOR": "60" })] {
+            let (_, response) = jmap(&app, &decoy, send(hold)).await;
+            assert!(response["methodResponses"][1][1]["created"]["s"]["id"].is_string(), "{response}");
+        }
+        let sent: Vec<_> = store
+            .honeypot_events(None, None, 50)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|event| event.kind == "send")
+            .collect();
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        for event in &sent {
+            let mail = store.honeypot_mail(event.id).await.unwrap().unwrap();
+            assert_eq!(
+                (mail.subject.as_str(), mail.recipients.as_slice()),
+                ("Invoice", ["nobody@example.org".to_owned()].as_slice())
+            );
+            assert!(mail.text.contains("pay now"));
+        }
 
         // No WebSocket into the fake mailbox: its method calls would pass the log.
         let (status, _, _) =

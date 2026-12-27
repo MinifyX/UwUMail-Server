@@ -1,5 +1,5 @@
 //! The MCP endpoint (docs/mcp.md): AI assistants of the person's choice work with their mail,
-//! calendars, contacts and notes about people over the Model Context Protocol (Streamable HTTP,
+//! calendars and contacts over the Model Context Protocol (Streamable HTTP,
 //! protocol version 2025-11-25).
 //!
 //! | Route | Purpose |

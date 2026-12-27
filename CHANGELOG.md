@@ -3,6 +3,105 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.63.0
+
+**This update deletes data for good.** The PRM, Space and the receipts are gone from the server, and
+migration 0123 deletes everything stored in them. There is no export and no way back except a
+backup made before the update. Update the webmail and the apps too: older ones lose these areas.
+Migrations 0123 to 0126. The webmail moves to 0.58.0. Findings and fixes of the audit before this
+release: docs/security-audit-0.63.0.md.
+
+- PRM removed: notes, activities and reminders about people, chats, call and photo sources,
+  suggestions, the "today" page, its calendars (one with events of your own in it stays, without
+  the PRM's events), its AI and its assistant tools (`mcp:prm.*`; a connection keeps its other
+  rights, one that had only these may do nothing). Contacts, groups, pictures and the birthday
+  calendar stay as they are.
+- Space removed: notes, journal, year reviews, their AI and pushes. Its tasks stay: the CalDAV list
+  "Space" is an ordinary task list now. Reminders of tasks no longer ring through the server,
+  reminders of events do.
+- Receipts removed: the recognition, the receipts stored so far, the mails kept for them after their
+  deletion, and the link to parcels. The label for invoices stays.
+- Contacts: one contact, an address book or all of them download as vCard, exactly as stored
+  (docs/jmap-contacts.md), and in the webmail a contact shows the mail from and to its addresses.
+- UwUDocs: filing a mail or an attachment by hand works as before; `autoReceipts` and `serverKey` are
+  gone from `UwUDocs/get` and `UwUDocs/set`, and nothing is filed by itself any more.
+- New: mails and attachments can go to Paperless-ngx or Papra instead of UwUDocs, one of them per
+  account (docs/jmap-uwudocs.md). Connections to UwUDocs stay. For a Paperless-ngx or Papra in the local
+  network, switch on *Document services may be in the local network* under *Settings → Extra services*
+  (`filing.allow_private`). It is off, except where own AI providers in the local network were allowed
+  before the update (migration 0125); from then on neither switch affects the other.
+- UwUDocs is reached like every other service outside: through the proxy of `[egress]` when one is set,
+  never at the server itself, and an error no longer names hosts or ports. In the local network it
+  works as before. The connection goes when an account becomes a service or a shared mailbox.
+- Shared mailboxes: the right to change a flag counts however a client spells the keyword.
+- Honeypot: a blocked network gets in through an OpenID Connect provider no more either.
+- Honeypot: the log shows the mail a decoy login tried to send, with recipients, text and source as plain
+  text. Kept are the newest 500, at most 50 per network, up to 64 KB each, for 90 days (migration 0126, docs/honeypot.md).
+- LDAP: an entry that cannot be read is a refused login. When the directory has no address for a person,
+  the filter or DN template has to look at `{email}`; one with only `{user}` refuses the login now
+  (docs/login-oidc-ldap.md).
+- AI assistants: a draft that replies to, forwards or attaches a stranger's mail sets the write lock like
+  reading that mail, and showing an assistant a hidden folder asks for the password.
+- `update.sh`: a run that stops before the new version starts puts `compose.yaml` and `.env` back.
+  `--force` (*Take the new one* in the portal) counts even after `--keep-compose`, a relative `--dir`
+  works through a self-update, and a run after a rollback follows the tag from before again.
+- `.env`: `UWUMAIL_EGRESS_FALLBACK` is empty now, so the portal can change what happens while the proxy
+  is away; `update.sh` empties an untouched `block`, which stays the default. `install.sh --language`
+  takes all six languages.
+- The machine's helper and the gateway's: a failed `apt` step is reported as failed, a gateway update
+  that does not come up brings the old gateway back, two jobs in a row both run, and a long log keeps
+  its end while the job runs. `install.sh` for the machine notices that UwUMail moved.
+- Gateway `install.sh` opens every port `sshd` listens on, and `--check` no longer asks apt.
+- Parcels: an invoice that also names a parcel stays in the Inbox, a mail about several parcels leaves
+  only with the last of them, and neither ends up in the Trash. A carrier whose requests are used up
+  no longer holds back the others, and a look back that was started again is not ended by the old one.
+- Backups take the list of mails from the same snapshot as the database, so mail that goes or comes
+  meanwhile cannot leave a gap. A damaged snapshot is kept, named in the portal and no longer stops
+  later backups or restores from the others.
+- Mail is written to disk for good before it counts as taken, so a power cut cannot leave a mail
+  without its text. Files left over from a crash are cleaned up.
+- After a restart, mail that was just being sent goes out at once instead of after the old wait.
+- Event alerts survive an error while they are worked out and changes made at that moment, and those due
+  within seconds ring too.
+- AI assistants: the last announced news include newsletters.
+- Portal: lists such as networks and allowed servers take a new line while typing, the *More* sheet on
+  phones is a real dialog, every page names itself in the browser tab, the rule scope works by keyboard
+  and closes with Escape, and copying says when it did not work. Error messages are read aloud, file
+  buttons and choices show the keyboard focus, and a failed DNS check in the setup can be repeated.
+- Signing in from an app fills in the address the app names (`login_hint`, docs/oauth.md).
+- Webmail, filing: it says when something is already filed and offers *File again*. The address of a
+  connected document service can be changed in place, and disconnecting asks first.
+- Webmail, writing: an address still being typed is taken along when sending, and one that is not
+  complete stops the mail. Sending and closing wait until every file is read in, a draft opened
+  from another app is updated instead of doubled, and a mail that could not go out stays a draft.
+- Webmail, conversations: archiving, moving and marking as spam leave sent mail, drafts and what is in
+  the trash where they are. A selection stays until the action worked, and an action that failed says why.
+- Webmail: mails, parcels and news sources that could not be loaded show an error with *Try again*
+  instead of an empty list.
+- Webmail: mail rules changed elsewhere meanwhile are no longer overwritten, and editing a contact
+  keeps the fields the editor does not show.
+- Webmail: an event keeps its length when its start is changed.
+- Sending: a server that answers too slowly or without end no longer holds up the queue, a mail with
+  umlauts in its headers goes only to servers that take them, and servers that only offer `AUTH LOGIN`
+  work as a relay. Bounces are plain ASCII and name the right arrival time, and a database error while
+  a mail is taken or sent is tried again instead of losing a copy, a forward or an invitation.
+- Submission removes `Resent-Bcc` like `Bcc`.
+- Masked addresses: a mail to a switched-off address and to another one of the same person goes to the
+  Inbox, not to the Trash.
+- Vacation replies and "seen before" count only what was really sent.
+- Spam filter: the text and the HTML version of a mail are both read, and links in unusual spellings are
+  recognized, also when tags or hidden text split the name a link shows. Learning goes on after a database error.
+- A mail or calendar file made to cost much work is read within limits: many parts, deep nesting, long
+  repeat rules, HTML that grows while it is cleaned. A mail whose HTML cannot be cleaned within them
+  shows its text.
+- IMAP: `SENTON`, `SENTSINCE` and `SENTBEFORE` go by the sender's own date, a client that stops reading
+  is let go after a minute, and a `LIST` takes 100 patterns at most.
+- Moving calendars and contacts: entries the other server did not hand out are named in the report, and
+  when only the calendars or only the contacts can be found, these come and the other is shown as failed.
+- An update of the machine or the gateway that was cut off, by a restart for example, counts as failed
+  after 50 minutes and no longer blocks every later one.
+- The setting presets (`presets`, `UserSettings/applyPreset`) are gone, they only served PRM and Space.
+
 ## 0.62.0
 
 No migration. Update the server before the apps that offer „Als Paket erkennen“. The webmail moves
@@ -3203,7 +3302,7 @@ until the server is restarted. If you run UwUMail, this is the release to take.
   (`crates/uwumail-imap/tests/robustness.rs`).
 
 **Updates from the portal.** With a small helper installed beside the container
-([docs/install.md](docs/install.md#buttons-instead-of-commands-optional)), *Server → Updates* now
+([docs/install.md](docs/install.md#buttons-for-the-machine-itself-optional)), *Server → Updates* now
 does it instead of showing a command:
 
 - **Update now**, or on a day and time you choose. It backs up first, and a failed backup means

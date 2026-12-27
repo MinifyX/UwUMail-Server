@@ -159,7 +159,7 @@ once, is sent as the Bearer token, works only for `/mcp` and follows the same
 | `mcp:news.write` | Marking items, adding, changing and removing sources, collections | – |
 
 - `mcp:mail` is short for `mcp:mail.read mcp:mail.write`, likewise
-  `mcp:calendar`, `mcp:contacts`, `mcp:rules`, `mcp:prm` and `mcp:news`. `mcp` alone means every
+  `mcp:calendar`, `mcp:contacts`, `mcp:rules` and `mcp:news`. `mcp` alone means every
   `.read` scope.
 - Write scopes need their read scope; asking for `mcp:mail.write` alone grants
   `mcp:mail.read` with it, and the consent page shows both.
@@ -259,8 +259,12 @@ picture) of a mail that is
 
 - from an `unknown` sender,
 - not `authenticated`,
-- over the spam warning threshold, or
-- an attachment of a mail from an unknown sender,
+- over the spam warning threshold,
+- an attachment of a mail from an unknown sender, or
+- a draft here that replies, forwards, quotes or has attachments: its text may
+  be a stranger's,
+
+or puts the content of such a mail into a draft (`create_draft`),
 
 or is shown an event (title, place, description) that someone else wrote and
 whose author is not `known`: an invitation from an organizer, or an event of a
@@ -663,11 +667,6 @@ else is a tool result with `isError: true`, a short sentence for the model and
   The `401` with `WWW-Authenticate` and
   `/.well-known/oauth-protected-resource/mcp` are there, so OAuth can be
   added without changing clients.
-- **People's notes.** Two more scopes, `mcp:prm.read` and `mcp:prm.write`, for
-  the [PRM](jmap-prm.md) notes: `get_person_notes`, `search_person_notes`,
-  `list_reminders`, `create_person_note`, `update_person_note`,
-  `set_person_details` and `delete_person_notes`. Deleting entries waits for
-  the person's yes (approval kind `prmDelete`).
 - **News.** Two more scopes, `mcp:news.read` and `mcp:news.write`, for
   [News](#news) (named like the others, `mcp:<area>.<right>`), with the
   resource `uwumail://news/unread`.

@@ -81,6 +81,20 @@ pub async fn maybe_reply(ctx: &Context, account_id: i64, envelope_from: &str, se
         return;
     }
 
+    // Looked up before the reply counts as given: a failed lookup must neither use it up nor send
+    // mail for someone here out over the queue.
+    let local = match ctx.store.resolve_recipient(envelope_from).await {
+        Ok(Some(account_id)) => ctx.store.delivery_target(account_id).await,
+        Ok(None) => Ok(None),
+        Err(err) => Err(err),
+    };
+    let local = match local {
+        Ok(local) => local,
+        Err(err) => {
+            tracing::warn!(%err, account_id, "looking up whom to answer failed, no vacation response");
+            return;
+        }
+    };
     let Ok(Some(vacation)) = ctx.store.take_vacation_reply(account_id, envelope_from).await else { return };
 
     let original_subject = message.subject().unwrap_or_default().to_owned();
@@ -115,10 +129,6 @@ pub async fn maybe_reply(ctx: &Context, account_id: i64, envelope_from: &str, se
     let mut signed = signatures.into_bytes();
     signed.extend_from_slice(&reply);
 
-    let local = match ctx.store.resolve_recipient(envelope_from).await.ok().flatten() {
-        Some(account_id) => ctx.store.delivery_target(account_id).await.ok().flatten(),
-        None => None,
-    };
     let result = match local {
         Some(local_account) => ctx
             .store

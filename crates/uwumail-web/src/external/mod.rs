@@ -289,8 +289,8 @@ impl ExternalLogin {
 
 impl ExternalPasswords for ExternalLogin {
     /// The password of an account that checks it at the directory. The person the directory finds
-    /// has to have the account's address, when the directory keeps addresses at all: a filter or DN
-    /// template that only looks at the part before the @ must not open `leni@` of another domain.
+    /// has to have the account's address: a filter or DN template that only looks at the part before
+    /// the @ must not open `leni@` of another domain.
     fn check<'a>(&'a self, login: &'a str, password: &'a str) -> ExternalFuture<'a, Result<bool, String>> {
         Box::pin(async move {
             let user = self.ldap_login(login, password).await?;

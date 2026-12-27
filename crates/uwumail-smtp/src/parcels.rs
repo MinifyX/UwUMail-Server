@@ -302,23 +302,27 @@ impl Parcels {
     /// The parcels due at `now`, asked about one after the other within each carrier's budget.
     /// Returns whether some were held back by a budget.
     pub async fn run_due(&self, store: &Store, now: i64) -> bool {
-        let due = match store.shipment_lookups_due(self.carriers(), now, BATCH).await {
-            Ok(due) => due,
-            Err(err) => {
-                tracing::error!(%err, "listing the parcels to ask carriers about failed");
-                return false;
-            }
-        };
         let mut held = false;
-        for lookup in due {
-            let result = self.lookup(&lookup.carrier, &lookup.number, now, Asker::Worker).await;
-            // Held back by the budget, it stays due and is asked about next round.
-            if result.error == Some(RATE_LIMITED) {
-                held = true;
-                continue;
-            }
-            if let Err(err) = store.record_shipment_lookup(lookup.account_id, lookup.id, now, result).await {
-                tracing::error!(%err, "noting what a carrier said failed");
+        // Each service on its own, so that parcels waiting for one do not stand in front of the others'.
+        for service in [Service::Dhl, Service::Ups, Service::Fedex] {
+            let carriers = self.carriers().into_iter().filter(|id| Service::of(id) == Some(service)).collect();
+            let due = match store.shipment_lookups_due(carriers, now, BATCH).await {
+                Ok(due) => due,
+                Err(err) => {
+                    tracing::error!(%err, "listing the parcels to ask carriers about failed");
+                    return held;
+                }
+            };
+            for lookup in due {
+                let result = self.lookup(&lookup.carrier, &lookup.number, now, Asker::Worker).await;
+                // Held back by the budget, the rest stays due and is asked about next round.
+                if result.error == Some(RATE_LIMITED) {
+                    held = true;
+                    break;
+                }
+                if let Err(err) = store.record_shipment_lookup(lookup.account_id, lookup.id, now, result).await {
+                    tracing::error!(%err, "noting what a carrier said failed");
+                }
             }
         }
         held

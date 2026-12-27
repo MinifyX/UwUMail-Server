@@ -6,6 +6,7 @@
 //! - [`dkim`] creates and uses the signing keys of hosted domains.
 
 mod abuse;
+pub mod archive;
 pub mod autoconfig;
 pub mod avatars;
 pub mod bimi;

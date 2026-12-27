@@ -388,22 +388,6 @@ impl ChangeLog {
         before: Option<&str>,
         after: Option<&str>,
     ) -> Result<()> {
-        // Tasks of a Space list are SpaceTasks, for its owner (docs/jmap-space.md).
-        if crate::space::is_list(conn, collection)? {
-            let change = match (before == Some("VTODO"), after == Some("VTODO")) {
-                (false, true) => Some("created"),
-                (true, true) => Some("updated"),
-                (true, false) => Some("destroyed"),
-                (false, false) => None,
-            };
-            if let Some(change) = change {
-                self.record_for(conn, collection.account_id, crate::space::TASK_TYPE, resource_id, change)?;
-                // Its alarms ring as Space reminders (docs/jmap-space.md#reminders).
-                if change != "destroyed" {
-                    crate::calendar_alerts::mark(conn, &[collection.account_id], resource_id)?;
-                }
-            }
-        }
         // Only events are CalendarEvents; tasks and journal entries stay CalDAV's.
         let (_, entry_type, component) = collection.kind.jmap_types();
         let change = match (before == Some(component), after == Some(component)) {
@@ -432,13 +416,6 @@ impl ChangeLog {
         resource_id: i64,
         component: &str,
     ) -> Result<()> {
-        if component == "VTODO" {
-            for (collection, change) in [(source, "destroyed"), (target, "created")] {
-                if crate::space::is_list(conn, collection)? {
-                    self.record_for(conn, collection.account_id, crate::space::TASK_TYPE, resource_id, change)?;
-                }
-            }
-        }
         let (_, entry_type, wanted) = target.kind.jmap_types();
         if component != wanted {
             return Ok(());
@@ -651,25 +628,10 @@ pub(crate) fn set_default(tx: &Transaction<'_>, log: &mut ChangeLog, collection:
 /// Deletes a collection with everything in it, telling JMAP which collection and entries went away.
 pub(crate) fn delete_collection(tx: &Transaction<'_>, log: &mut ChangeLog, collection: &DavCollection) -> Result<()> {
     crate::birthdays::drop_address_book(tx, log, collection)?;
-    if collection.kind == DavKind::Addressbook {
-        let mut stmt = tx.prepare("SELECT id FROM dav_resources WHERE collection_id = ?1")?;
-        let cards: Vec<i64> = stmt.query_map([collection.id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
-        drop(stmt);
-        crate::prm::cards_gone(tx, log, &cards)?;
-    }
     for account_id in audience(tx, collection)? {
         log.whole_collection(tx, account_id, collection, "destroyed")?;
     }
-    if crate::space::is_list(tx, collection)? {
-        let mut stmt = tx.prepare("SELECT id FROM dav_resources WHERE collection_id = ?1 AND component = 'VTODO'")?;
-        let tasks: Vec<i64> = stmt.query_map([collection.id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
-        drop(stmt);
-        for task in tasks {
-            log.record_for(tx, collection.account_id, crate::space::TASK_TYPE, task, "destroyed")?;
-        }
-    }
     tx.execute("DELETE FROM dav_collections WHERE id = ?1", [collection.id])?;
-    crate::prm::calendar_deleted(tx, log, collection)?;
     if collection.is_default {
         ensure_default(tx, log, collection.account_id, collection.kind)?;
     }
@@ -721,7 +683,6 @@ pub(crate) fn move_entry(
     };
     check_entries_writable(target)?;
     check_entries_writable(&collection_by_id(tx, source_id)?)?;
-    crate::prm::check_writable_name(&write.name)?;
     let name = write.name.as_str();
     let count: i64 =
         tx.query_row("SELECT count(*) FROM dav_resources WHERE collection_id = ?1", [target.id], |row| row.get(0))?;
@@ -773,9 +734,6 @@ pub(crate) fn move_entry(
         crate::birthdays::index_card(tx, log, &source, id, None)?;
     }
     crate::birthdays::index_card(tx, log, target, id, Some(&write.content))?;
-    // shortcut: only the target's audience is refreshed; who lost the entry by the move keeps the old date until the card's next refresh. Upgrade if moves between people's collections get common.
-    crate::prm::event_changed(tx, log, target, id, &new_name, Some((&write.content, write.starts_at)), now())?;
-    crate::prm::card_written(tx, log, target, id, now())?;
     let before = crate::calendar_notifications::Side { component: &write.component, content: &old_content };
     let after = crate::calendar_notifications::Side { component: &write.component, content: &write.content };
     crate::calendar_notifications::entry_changed(tx, log, &source, Some(target), id, Some(before), Some(after))?;
@@ -844,7 +802,6 @@ impl Store {
                 if kind == DavKind::Calendar {
                     crate::birthdays::follow_language(tx, &mut log, account_id)?;
                     crate::holidays::refresh(tx, &mut log, account_id)?;
-                    crate::prm::follow_language(tx, &mut log, account_id)?;
                 }
                 let mut stmt = tx.prepare(&format!(
                     "SELECT {COLLECTION_COLUMNS} FROM dav_collections c WHERE c.account_id = ?1 AND c.kind = ?2
@@ -1071,7 +1028,6 @@ pub(crate) fn put_entry(
     condition: &DavPrecondition,
 ) -> Result<(DavWriteOutcome, Option<i64>)> {
     check_entries_writable(collection)?;
-    crate::prm::check_writable_name(&write.name)?;
     put_entry_unchecked(tx, log, collection, write, condition)
 }
 
@@ -1163,8 +1119,6 @@ pub(crate) fn put_entry_unchecked(
     )?;
     crate::contact_photos::index_card(tx, id, collection, &write.content)?;
     crate::birthdays::index_card(tx, log, collection, id, Some(&write.content))?;
-    crate::prm::event_changed(tx, log, collection, id, &write.name, Some((&write.content, write.starts_at)), now())?;
-    crate::prm::card_written(tx, log, collection, id, now())?;
     log.entry(
         tx,
         collection,
@@ -1200,7 +1154,6 @@ pub(crate) fn delete_entry(
     if_match: Option<&str>,
 ) -> Result<bool> {
     check_entries_writable(collection)?;
-    crate::prm::check_writable_name(name)?;
     delete_entry_unchecked(tx, log, collection, name, if_match)
 }
 
@@ -1228,11 +1181,6 @@ pub(crate) fn delete_entry_unchecked(
     let before =
         crate::calendar_notifications::Side { component: &component, content: content.as_deref().unwrap_or_default() };
     crate::calendar_notifications::entry_changed(tx, log, collection, None, id, Some(before), None)?;
-    if collection.kind == DavKind::Addressbook {
-        crate::prm::cards_gone(tx, log, &[id])?;
-    } else {
-        crate::prm::event_changed(tx, log, collection, id, name, None, now())?;
-    }
     let change = next_change(tx, collection.id)?;
     tx.execute("DELETE FROM dav_resources WHERE id = ?1", [id])?;
     tx.execute(

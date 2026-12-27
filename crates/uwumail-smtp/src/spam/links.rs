@@ -114,13 +114,10 @@ const FILE_ENDINGS: &[&str] = &[
 /// Mail, phone and in-page links have no target.
 pub(crate) fn target(href: &str) -> Option<Target> {
     let href = href.trim();
-    let lower = href.get(..8).unwrap_or(href).to_ascii_lowercase();
-    let url = if lower.starts_with("http://") || lower.starts_with("https://") {
-        Url::parse(href).ok()?
-    } else if lower.starts_with("www.") {
+    let url = if href.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("www.")) {
         Url::parse(&format!("http://{href}")).ok()?
     } else {
-        return None;
+        web_url(href)?
     };
     match url.host()? {
         Host::Domain(domain) => Some(Target::Domain(domain.trim_end_matches('.').to_ascii_lowercase())),
@@ -129,14 +126,15 @@ pub(crate) fn target(href: &str) -> Option<Target> {
     }
 }
 
+/// An http or https address, told by the URL parser and not by how the text starts: it accepts what
+/// browsers do, like `https:\\\\host`, one slash or none, and a line break inside.
+fn web_url(href: &str) -> Option<Url> {
+    Url::parse(href).ok().filter(|url| matches!(url.scheme(), "http" | "https"))
+}
+
 /// A web address the way lists of known links write it: scheme and host in lower case, without a fragment.
 pub(crate) fn normalized_url(href: &str) -> Option<String> {
-    let href = href.trim();
-    let lower = href.get(..8).unwrap_or(href).to_ascii_lowercase();
-    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
-        return None;
-    }
-    let mut url = Url::parse(href).ok()?;
+    let mut url = web_url(href.trim())?;
     url.set_fragment(None);
     Some(url.to_string())
 }
@@ -471,6 +469,15 @@ mod tests {
     fn link_targets_are_read_like_a_browser_would() {
         assert_eq!(domain(target("https://Login.Bank.Example./konto")).as_deref(), Some("login.bank.example"));
         assert_eq!(domain(target("www.shop.example/angebot")).as_deref(), Some("www.shop.example"));
+        for odd in [
+            "https:\\\\Login.example\\x",
+            "https:/login.example/x",
+            "https:login.example/x",
+            "ht\ntps://login.example/x",
+        ] {
+            assert_eq!(domain(target(odd)).as_deref(), Some("login.example"), "{odd:?}");
+            assert_eq!(normalized_url(odd).as_deref(), Some("https://login.example/x"), "{odd:?}");
+        }
         assert_eq!(target("http://192.0.2.1/x"), Some(Target::Ip("192.0.2.1".parse().unwrap())));
         // A number is an address in disguise; browsers go there.
         assert_eq!(target("http://3221225985/"), Some(Target::Ip("192.0.2.1".parse().unwrap())));

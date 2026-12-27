@@ -36,6 +36,10 @@ const MAX_UID_BYTES: usize = 255;
 pub const JMAP_PROPERTIES: &[&str] =
     &["id", "baseEventId", "calendarIds", "isDraft", "isOrigin", "utcStart", "utcEnd", "blobId"];
 
+/// What the copies of a series in its changed instances may take. JSON is longer than iCalendar,
+/// so the exact limit is checked on the text.
+const MAX_COPIED_JSON: usize = 4 * uwumail_store::DAV_RESOURCE_MAX_BYTES;
+
 /// Properties an instance does not take over from its series when an override is written out whole.
 const NOT_IN_OVERRIDES: &[&str] = &[
     "@type",
@@ -76,7 +80,7 @@ impl Parsed {
             event.remove(*property);
         }
         fill_alert_actions(&mut event);
-        materialize_overrides(&mut event);
+        materialize_overrides(&mut event)?;
         let mut zones = timezones::write(&mut event);
         let mut group = self.group.clone();
         group["entries"][self.index] = Value::Object(event);
@@ -240,21 +244,26 @@ fn fill_alert_actions(event: &mut Map<String, Value>) {
 }
 
 /// The opposite for writing: each override becomes the whole instance, so CalDAV clients find
-/// title, time and place in it, as iCalendar has it.
-fn materialize_overrides(event: &mut Map<String, Value>) {
-    let base = event.clone();
-    let Some(Value::Object(overrides)) = event.get_mut("recurrenceOverrides") else { return };
+/// title, time and place in it, as iCalendar has it. Refused when the copies take more than any
+/// event that can be stored: a long description times thousands of instances.
+fn materialize_overrides(event: &mut Map<String, Value>) -> Result<(), String> {
+    let base: Map<String, Value> = event
+        .iter()
+        .filter(|(key, _)| !NOT_IN_OVERRIDES.contains(&key.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let Some(Value::Object(overrides)) = event.get_mut("recurrenceOverrides") else { return Ok(()) };
+    let copies = overrides.values().filter(|patch| patch.get("excluded") != Some(&Value::Bool(true))).count();
+    if serde_json::to_string(&base).map_or(0, |base| base.len()).saturating_mul(copies) > MAX_COPIED_JSON {
+        return Err("the event is too large with all its changed instances".into());
+    }
     for (rid, patch) in overrides.iter_mut() {
         let Value::Object(changes) = patch else { continue };
         if changes.get("excluded") == Some(&Value::Bool(true)) {
             *patch = serde_json::json!({ "excluded": true });
             continue;
         }
-        let mut whole: Map<String, Value> = base
-            .iter()
-            .filter(|(key, _)| !NOT_IN_OVERRIDES.contains(&key.as_str()))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
+        let mut whole = base.clone();
         whole.insert("start".into(), Value::String(rid.clone()));
         if let Some(converted) = changes.get("iCalendar") {
             whole.insert("iCalendar".into(), converted.clone());
@@ -265,6 +274,7 @@ fn materialize_overrides(event: &mut Map<String, Value>) {
         }
         *patch = Value::Object(whole);
     }
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1042,6 +1052,20 @@ mod tests {
         assert_eq!(parse_utc("2026-01-31T12:00:00.250Z"), Some(1_769_860_800));
         assert_eq!(parse_utc("2026-01-31T12:00:00"), None);
         assert_eq!(parse_local("2026-02-30T00:00:00"), None);
+    }
+
+    #[test]
+    fn a_long_series_with_many_changed_instances_is_refused() {
+        let event = |description: usize| {
+            let day = |n: i64| parse_local("2026-01-01T10:00:00").unwrap() + chrono::Duration::days(n);
+            let overrides: Map<String, Value> =
+                (0..5_000).map(|n| (day(n).format("%Y-%m-%dT%H:%M:%S").to_string(), json!({ "title": "x" }))).collect();
+            object(json!({ "description": "d".repeat(description), "recurrenceOverrides": overrides }))
+        };
+        assert!(materialize_overrides(&mut event(10_000)).is_err());
+        let mut small = event(100);
+        materialize_overrides(&mut small).unwrap();
+        assert_eq!(small["recurrenceOverrides"]["2026-01-02T10:00:00"]["title"], "x");
     }
 
     #[test]

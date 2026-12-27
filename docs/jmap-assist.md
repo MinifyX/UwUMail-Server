@@ -58,7 +58,7 @@ account others share with them):
 | --- | --- |
 | `features` | per feature, whether this person can use it right now: the admin allows it and some provider the person may use is allowed it. `autoLabels: true` means it *can* be switched on; whether it is on is in [`AssistSettings`](#assistsettings). |
 | `mayAddProviders` | the admin lets people add providers with their own keys |
-| `mayUsePrivateAddresses` | such a provider may point into the local network (Ollama on the LAN) |
+| `mayUsePrivateAddresses` | such a provider may point into the local network (Ollama on the LAN). |
 | `maxProviders` | how many providers of their own one person may have |
 | `maxLabels` | how many labels one person may have |
 | `maxLabelConditions` | how many conditions the `rules` of one label may have |
@@ -203,7 +203,7 @@ without a list (ChatGPT) answers the models known to work. Errors:
 
 **Experimental.** Signs a `chatgpt` provider in with a ChatGPT subscription
 through OpenAI's device-code login, the way the Codex CLI does it. See the
-warning in [llm.md](llm.md#chatgpt-subscription-experimental).
+warning in [llm.md](llm.md#chatgpt-experimental).
 
 `AssistProvider/chatgptLogin { accountId, providerId }` answers
 `{ accountId, providerId, userCode, verificationUri, interval, expiresAt }`:

@@ -186,26 +186,6 @@ function EventDetails({ details, t }: { details: Record<string, unknown>; t: T }
   );
 }
 
-function PrmDetails({ details, t }: { details: Record<string, unknown>; t: T }) {
-  const entries = Array.isArray(details.entries) ? (details.entries as Record<string, unknown>[]) : [];
-  return (
-    <Row label={t("ai.approval.entries")}>
-      <ul className="flex flex-col gap-3">
-        {entries.map((entry, index) => (
-          <li key={text(entry.id) || index} className="flex flex-col gap-1">
-            <span className="font-semibold">
-              {text(entry.contactName)}
-              {text(entry.title) && ` · ${text(entry.title)}`}
-            </span>
-            {text(entry.kind) && <span className="text-[12px] text-muted">{text(entry.kind)}</span>}
-            {text(entry.text) && <PlainText value={text(entry.text)} />}
-          </li>
-        ))}
-      </ul>
-    </Row>
-  );
-}
-
 function Details({ approval }: { approval: AiApproval }) {
   const { t } = useT();
   const details = approval.details ?? {};
@@ -221,8 +201,6 @@ function Details({ approval }: { approval: AiApproval }) {
     case "respond":
     case "cancel":
       return <EventDetails details={details} t={t} />;
-    case "prmDelete":
-      return <PrmDetails details={details} t={t} />;
     default:
       return <PlainText value={JSON.stringify(details, null, 2)} />;
   }

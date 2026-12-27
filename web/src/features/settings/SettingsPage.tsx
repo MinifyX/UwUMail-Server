@@ -2,8 +2,10 @@ import { Button, Field, Segmented, Select, TextInput, Toggle, Card, ICONS, Icon,
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
+import { ListTextarea } from "@/components/ui/ListTextarea";
 import { LANGUAGE_NAMES, LANGUAGES, useT } from "@/i18n";
 import { api, type SettingsView, type SettingValue } from "@/lib/api";
+import { Notice } from "@/features/assist/parts";
 import { useErrorText } from "@/lib/errors";
 import { Link } from "@/lib/router";
 import { toast } from "@/state/toasts";
@@ -481,21 +483,12 @@ export function SettingsPage({ tab = "general" }: { tab?: SettingsTab }) {
                   hint={form.locked("smtp.trusted_relays") ? <LockedHint /> : t("settings.receiving.trustedRelaysHint")}
                 >
                   {(id) => (
-                    <textarea
+                    <ListTextarea
                       id={id}
                       rows={3}
                       disabled={form.locked("smtp.trusted_relays")}
-                      className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
-                      value={((form.value("smtp.trusted_relays") as string[] | null) ?? []).join("\n")}
-                      onChange={(event) =>
-                        form.set(
-                          "smtp.trusted_relays",
-                          event.target.value
-                            .split(/\s+/)
-                            .map((line) => line.trim())
-                            .filter(Boolean),
-                        )
-                      }
+                      value={form.value("smtp.trusted_relays") as string[] | null}
+                      onChange={(list) => form.set("smtp.trusted_relays", list)}
                     />
                   )}
                 </Field>
@@ -581,6 +574,28 @@ export function SettingsPage({ tab = "general" }: { tab?: SettingsTab }) {
           >
             {(form) => <ParcelLookupFields form={form} />}
           </Section>
+          <Section
+            title={t("settings.filing.title")}
+            intro={t("settings.filing.intro")}
+            view={view}
+            keys={["filing.allow_private"]}
+          >
+            {(form) => (
+              <>
+                <ToggleField
+                  form={form}
+                  settingKey="filing.allow_private"
+                  label={t("settings.filing.allowPrivate")}
+                  hint={t("settings.filing.allowPrivateHint")}
+                />
+                {Boolean(form.value("filing.allow_private")) && (
+                  <Notice tone="danger" title={t("assist.admin.ssrfTitle")}>
+                    {t("assist.admin.ssrfWarning")}
+                  </Notice>
+                )}
+              </>
+            )}
+          </Section>
         </div>
       )}
     </div>
@@ -629,24 +644,12 @@ function NewsFields({ form }: { form: Form }) {
         hint={allowlistLocked ? <LockedHint /> : t("settings.news.allowlistHint")}
       >
         {(id) => (
-          <textarea
+          <ListTextarea
             id={id}
             rows={3}
             disabled={allowlistLocked}
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
-            value={((form.value("news.allowlist") as string[] | null) ?? []).join("\n")}
-            onChange={(event) =>
-              form.set(
-                "news.allowlist",
-                event.target.value
-                  .split(/\s+/)
-                  .map((line) => line.trim())
-                  .filter(Boolean),
-              )
-            }
+            value={form.value("news.allowlist") as string[] | null}
+            onChange={(list) => form.set("news.allowlist", list)}
           />
         )}
       </Field>
@@ -885,21 +888,11 @@ export function SpamFields({ form }: { form: Form }) {
             hint={form.locked("spam.traps") ? <LockedHint /> : t("settings.spam.trapsHint")}
           >
             {(id) => (
-              <textarea
+              <ListTextarea
                 id={id}
-                rows={2}
                 disabled={form.locked("spam.traps")}
-                className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
-                value={((form.value("spam.traps") as string[] | null) ?? []).join("\n")}
-                onChange={(event) =>
-                  form.set(
-                    "spam.traps",
-                    event.target.value
-                      .split(/\s+/)
-                      .map((line) => line.trim())
-                      .filter(Boolean),
-                  )
-                }
+                value={form.value("spam.traps") as string[] | null}
+                onChange={(list) => form.set("spam.traps", list)}
               />
             )}
           </Field>

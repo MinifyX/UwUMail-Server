@@ -145,12 +145,12 @@ fn stored_error(err: StoreError) -> String {
     }
 }
 
-/// Removes Bcc headers: blind copies must not show up for anyone.
+/// Removes Bcc and Resent-Bcc headers: blind copies must not show up for anyone.
 fn strip_bcc(raw: &[u8]) -> Vec<u8> {
     let (fields, _) = headers::split(raw);
     let mut out = Vec::with_capacity(raw.len());
     let mut pos = 0;
-    for field in fields.iter().filter(|h| h.name.eq_ignore_ascii_case("Bcc")) {
+    for field in fields.iter().filter(|h| ["Bcc", "Resent-Bcc"].iter().any(|name| h.name.eq_ignore_ascii_case(name))) {
         let start = field.raw.as_ptr() as usize - raw.as_ptr() as usize;
         out.extend_from_slice(&raw[pos..start]);
         pos = start + field.raw.len();
@@ -250,17 +250,17 @@ impl Smtp {
     /// not while the sender is suspended, and not when it is spam. Otherwise writing to one's own
     /// forwarding mailbox would get around both (security review 0.28.0 OA-03). Asked once per
     /// message, and only when a forward elsewhere comes up.
-    async fn may_leave(&self, account: &Account, may_leave: &mut MayLeave, raw: &[u8]) -> bool {
+    async fn may_leave(&self, account: &Account, may_leave: &mut MayLeave, raw: &[u8]) -> Result<bool, StoreError> {
         if let Some(known) = may_leave.0 {
-            return known;
+            return Ok(known);
         }
-        let suspended = self.inner.store.send_suspension(account.id, crate::now()).await.ok().flatten().is_some();
+        let suspended = self.inner.store.send_suspension(account.id, crate::now()).await?.is_some();
         let known = !suspended && !self.looks_like_spam(account, raw).await;
         if !known {
             tracing::warn!(login = %account.login, "not forwarding submitted mail to other servers");
         }
         may_leave.0 = Some(known);
-        known
+        Ok(known)
     }
 
     /// The checks [`Smtp::submit`] makes before it touches the message: may this account send at
@@ -304,7 +304,9 @@ impl Smtp {
         if raw.len() > live.smtp.max_message_size {
             return Err(SubmitError::TooLarge);
         }
-        if mail_from.is_empty() || !ctx.store.account_owns_address(account.id, mail_from).await.unwrap_or(false) {
+        if mail_from.is_empty()
+            || !ctx.store.account_owns_address(account.id, mail_from).await.map_err(SubmitError::Queue)?
+        {
             return Err(SubmitError::ForbiddenFrom(mail_from.clone()));
         }
         let raw = headers::normalize_line_endings(raw);
@@ -312,7 +314,7 @@ impl Smtp {
         // Every address the message shows as its author or submitter must belong to this account,
         // so a login cannot send mail that displays as someone else.
         for address in from.iter().chain(&sender) {
-            if !ctx.store.account_owns_address(account.id, address).await.unwrap_or(false) {
+            if !ctx.store.account_owns_address(account.id, address).await.map_err(SubmitError::Queue)? {
                 return Err(SubmitError::ForbiddenFrom(address.clone()));
             }
         }
@@ -328,7 +330,7 @@ impl Smtp {
                 return Err(SubmitError::InvalidRecipient(recipient.address.clone()));
             };
             if !(any_internal && any_outside) {
-                match ctx.store.is_local_domain(&domain).await.unwrap_or(false) {
+                match ctx.store.is_local_domain(&domain).await.map_err(SubmitError::Queue)? {
                     true => any_internal = true,
                     false => any_outside = true,
                 }
@@ -453,13 +455,41 @@ impl Smtp {
         // People here get a message once, however many of their addresses and groups it names.
         let mut reached: Vec<i64> = Vec::new();
         let delivered_to = headers::values(&signed, "Delivered-To");
+        // Addresses people switched off come last, as in `inbound::receive`: whoever is also named
+        // by another of their addresses gets the message the usual way, not into the Trash.
+        let (mut ordered, mut switched_off) = (Vec::with_capacity(recipients.len()), Vec::new());
         for recipient in &recipients {
             let Ok((local, domain)) = uwumail_store::normalize_address(&recipient.address) else {
                 return Err(SubmitError::InvalidRecipient(recipient.address.clone()));
             };
             let address = format!("{local}@{domain}");
+            let masked = ctx.store.masked_delivery(&address).await.map_err(SubmitError::Queue)?;
+            match masked.as_ref().is_some_and(|masked| masked.state == MaskedState::Disabled) {
+                true => switched_off.push((recipient, address, domain, masked)),
+                false => ordered.push((recipient, address, domain, masked)),
+            }
+        }
+        ordered.append(&mut switched_off);
+        for (recipient, address, domain, masked) in ordered {
+            // Some copies may be stored already, so a lookup that fails here fails this recipient
+            // for now, in a bounce, and not the whole message.
+            macro_rules! looked_up {
+                ($lookup:expr) => {
+                    match $lookup.await {
+                        Ok(found) => found,
+                        Err(err) => {
+                            tracing::warn!(%id, %err, "looking up a recipient failed");
+                            failed.push(FailedRecipient {
+                                address: address.clone(),
+                                error: format!("451 4.3.0 <{address}>: Temporary lookup failure"),
+                            });
+                            continue;
+                        }
+                    }
+                };
+            }
             // Nothing leaves this server for an internal-only account (docs/jmap-sending.md).
-            if internal_only && !ctx.store.is_local_domain(&domain).await.unwrap_or(false) {
+            if internal_only && !looked_up!(ctx.store.is_local_domain(&domain)) {
                 failed.push(FailedRecipient {
                     address: address.clone(),
                     error: format!("550 5.7.1 <{address}>: This account may only send to addresses on this server"),
@@ -467,8 +497,8 @@ impl Smtp {
                 continue;
             }
             // A group: the sender has to be allowed to write to it, and then every member gets it.
-            if let Some(group) = ctx.store.group_delivery(&address).await.ok().flatten() {
-                if !ctx.store.group_accepts(&group, &mail_from, Some(account.id)).await.unwrap_or(false) {
+            if let Some(group) = looked_up!(ctx.store.group_delivery(&address)) {
+                if !looked_up!(ctx.store.group_accepts(&group, &mail_from, Some(account.id))) {
                     failed.push(FailedRecipient {
                         address: address.clone(),
                         error: format!("550 5.7.1 <{address}>: You may not write to this group"),
@@ -483,12 +513,19 @@ impl Smtp {
                 let mut got_it = false;
                 let mut failure = None;
                 for member in &group.members {
-                    let Some(target) = ctx.store.delivery_target(*member).await.ok().flatten() else { continue };
+                    let target = match ctx.store.delivery_target(*member).await {
+                        Ok(Some(target)) => target,
+                        Ok(None) => continue,
+                        Err(err) => {
+                            tracing::warn!(%id, %err, group = %group.address, account = member, "looking up a group member failed");
+                            failure = Some(stored_error(err));
+                            continue;
+                        }
+                    };
                     if reached.contains(&target) {
                         got_it = true;
                         continue;
                     }
-                    reached.push(target);
                     match self
                         .deliver_locally(
                             target,
@@ -503,8 +540,14 @@ impl Smtp {
                         )
                         .await
                     {
-                        Ok(()) => got_it = true,
-                        Err(error) => failure = Some(error),
+                        Ok(()) => {
+                            reached.push(target);
+                            got_it = true;
+                        }
+                        Err(error) => {
+                            tracing::info!(%id, group = %group.address, account = target, %error, "a group member could not get the message");
+                            failure = Some(error);
+                        }
                     }
                 }
                 if got_it {
@@ -517,8 +560,8 @@ impl Smtp {
             }
             // The recipient is looked up again here, so the mailbox-less service has to be
             // asked about again too: mail for it belongs to the address it hands its mail to.
-            let resolved = match ctx.store.resolve_recipient(&address).await.ok().flatten() {
-                Some(account_id) => match ctx.store.delivery_target(account_id).await.ok().flatten() {
+            let resolved = match looked_up!(ctx.store.resolve_recipient(&address)) {
+                Some(account_id) => match looked_up!(ctx.store.delivery_target(account_id)) {
                     Some(target) => Some(target),
                     None => {
                         failed.push(FailedRecipient {
@@ -536,10 +579,8 @@ impl Smtp {
                         local_deliveries += 1;
                         continue;
                     }
-                    reached.push(account_id);
                     // A disabled masked address takes the message into the Trash, as from anyone.
-                    let masked = ctx.store.masked_delivery(&address).await.ok().flatten();
-                    if let Some(masked) = masked
+                    if let Some(masked) = &masked
                         && let Err(err) = ctx.store.note_masked_message(masked.id).await
                     {
                         tracing::warn!(%id, %err, "noting mail for a masked address failed");
@@ -559,12 +600,16 @@ impl Smtp {
                         )
                         .await
                     {
-                        Ok(()) => local_deliveries += 1,
+                        Ok(()) => {
+                            reached.push(account_id);
+                            local_deliveries += 1;
+                        }
                         Err(error) => failed.push(FailedRecipient { address, error }),
                     }
                 }
-                None if ctx.store.is_local_domain(&domain).await.unwrap_or(false) => {
-                    match ctx.store.forward_address_targets(&address).await.ok().flatten() {
+                // In the honeypot's fake store nothing is refused, so it can log what was tried.
+                None if !ctx.store.is_honeypot_fake() && looked_up!(ctx.store.is_local_domain(&domain)) => {
+                    match looked_up!(ctx.store.forward_address_targets(&address)) {
                         Some(mut targets) => {
                             // An internal-only sender's mail does not leave through a forwarding
                             // address either: its people here get it, the targets elsewhere are
@@ -583,7 +628,7 @@ impl Smtp {
                                 }
                             }
                             if targets.iter().any(|(_, local)| local.is_none())
-                                && !self.may_leave(&account, &mut may_leave, &signed).await
+                                && !looked_up!(self.may_leave(&account, &mut may_leave, &signed))
                             {
                                 targets.retain(|(_, local)| local.is_some());
                             }
@@ -657,7 +702,7 @@ impl Smtp {
             return Err(SubmitError::NobodyAccepted);
         }
         if !failed.is_empty() {
-            dsn::bounce(ctx, &mail_from, &signed, &failed).await;
+            dsn::bounce(ctx, &mail_from, &signed, crate::now(), &failed).await;
         }
         // Sent as a shared mailbox: its own Sent folder keeps a copy too, so everyone who uses it
         // sees what was answered. The sender's own copy is up to their mail app, as always.
@@ -799,13 +844,13 @@ impl Smtp {
         if internal_only {
             plan = plan.only_here();
         } else if plan.targets.iter().any(|(_, local)| local.is_none())
-            && !self.may_leave(sender, may_leave, signed).await
+            && !self.may_leave(sender, may_leave, signed).await.map_err(stored_error)?
         {
             plan.targets.retain(|(_, local)| local.is_some());
             plan.keep_copy = true;
         }
         if !plan.targets.is_empty()
-            && let Ok(Some(target)) = ctx.store.account_by_id(account_id).await
+            && let Some(target) = ctx.store.account_by_id(account_id).await.map_err(stored_error)?
         {
             let forwarder = forward::Forwarder {
                 name: &target.login,
@@ -855,7 +900,7 @@ mod tests {
 
     #[test]
     fn strips_bcc_headers() {
-        let raw = b"From: a@x\r\nBcc: secret@x,\r\n other@x\r\nSubject: hi\r\n\r\nBcc: stays in the body\r\n";
+        let raw = b"From: a@x\r\nBcc: secret@x,\r\n other@x\r\nResent-Bcc: too@x\r\nSubject: hi\r\n\r\nBcc: stays in the body\r\n";
         assert_eq!(strip_bcc(raw), b"From: a@x\r\nSubject: hi\r\n\r\nBcc: stays in the body\r\n");
     }
 

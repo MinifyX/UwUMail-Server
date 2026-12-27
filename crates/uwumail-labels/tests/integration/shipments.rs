@@ -379,6 +379,11 @@ fn carrier_hosts_are_exact() {
     let mut links = Vec::new();
     uwumail_labels::links_in("<a href=\"https://a.example/?x=1&#34;onclick=y&amp;z=2\">", &mut links);
     assert_eq!(links, ["https://a.example/?x=1"]);
+    // One long link full of `&` without a `;` is read once, not again for every `&`.
+    let started = std::time::Instant::now();
+    uwumail_labels::links_in(&format!("https://a.example/{}", "&".repeat(2_000_000)), &mut links);
+    assert_eq!(links.len(), 1);
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
 }
 
 #[test]

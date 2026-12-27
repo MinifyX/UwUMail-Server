@@ -2,6 +2,7 @@ import { Button, Field, Segmented, ICONS, Icon } from "@uwusuite/design";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
+import { ListTextarea } from "@/components/ui/ListTextarea";
 import {
   ChoiceField,
   LockedHint,
@@ -60,7 +61,6 @@ function LokiFields({ form }: { form: Form }) {
     }
     if (next !== "token") form.set("log.loki.token", null);
   };
-  const labels = (form.value("log.loki.labels") as string[] | null) ?? [];
   const locked = form.locked("log.loki.labels");
   const state = status.data;
 
@@ -147,22 +147,12 @@ function LokiFields({ form }: { form: Form }) {
       </div>
       <Field label={t("logs.loki.labels")} hint={locked ? <LockedHint /> : t("logs.loki.labelsHint")}>
         {(id) => (
-          <textarea
+          <ListTextarea
             id={id}
-            rows={2}
             disabled={locked}
             placeholder="env=production"
-            className="w-full rounded-control border border-line bg-surface px-3.5 py-2.5 font-mono text-[13px] focus:border-accent focus:shadow-focus focus:outline-none disabled:opacity-60"
-            value={labels.join("\n")}
-            onChange={(event) =>
-              form.set(
-                "log.loki.labels",
-                event.target.value
-                  .split(/\s+/)
-                  .map((line) => line.trim())
-                  .filter(Boolean),
-              )
-            }
+            value={form.value("log.loki.labels") as string[] | null}
+            onChange={(list) => form.set("log.loki.labels", list)}
           />
         )}
       </Field>

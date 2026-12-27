@@ -201,7 +201,8 @@ async fn newsletters_follow_the_mail_rules() {
     switch(&s, true);
     let account = s.id("mini").await;
     let rule = uwumail_store::NewsMailRule::Domain("shop.example.com".into());
-    let source = s.store.create_news_mail_source(account, rule, Default::default()).await.unwrap();
+    let settings = uwumail_store::NewsSourceSettings { notify: true, ..Default::default() };
+    let source = s.store.create_news_mail_source(account, rule, settings).await.unwrap();
     s.know("mini", "letter@shop.example.com").await;
     let kept = s.deliver("mini", &mail_from("letter@shop.example.com", "Neue Kratzbäume", "Im Angebot", true)).await;
     s.store.add_newsletter_item(account, source, kept).await.unwrap();
@@ -217,6 +218,8 @@ async fn newsletters_follow_the_mail_rules() {
     assert_eq!(hits.len(), 1, "{found}");
     assert_eq!(hits[0]["emailId"], format!("e{kept}"));
     assert_eq!(hits[0]["trust"]["sender"], "known", "{found}");
+    let notified = client.ok("news_notifications", json!({})).await;
+    assert_eq!(notified["hits"][0]["id"], hits[0]["id"], "newsletters are listed too: {notified}");
     assert!(found["total"].is_null(), "no count of what it may not see: {found}");
 
     // Nor can it change what it may not see.
