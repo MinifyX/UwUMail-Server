@@ -616,9 +616,11 @@ pub async fn from_email(ctx: &Ctx<'_>, args: &Value) -> MethodResult<Value> {
     }
     let raw = store.blob_prefix(&record.blob, MAX_ASKED_BYTES).await?;
     // The sender's text, read off the async runtime.
-    let facts = tokio::task::spawn_blocking(move || uwumail_labels::shipment_asked(&uwumail_labels::Mail::parse(&raw)))
-        .await
-        .map_err(|_| MethodError::server_fail("reading the mail failed"))?;
+    let facts = tokio::task::spawn_blocking(move || {
+        uwumail_labels::shipment_asked(&uwumail_store::mime_limits::label_mail(&raw, MAX_ASKED_BYTES))
+    })
+    .await
+    .map_err(|_| MethodError::server_fail("reading the mail failed"))?;
     let suggestion = json!({
         "carrier": facts.carrier.as_ref().map(Carrier::id),
         "merchant": facts.merchant,

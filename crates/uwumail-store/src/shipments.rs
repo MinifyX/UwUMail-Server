@@ -35,6 +35,8 @@ pub const SHIPMENT_RESCAN_MAX_DAYS: i64 = 90;
 /// What a look back reaches when the person switches shipments on.
 pub const SHIPMENT_RESCAN_DEFAULT_DAYS: i64 = 14;
 const TEXT_MAX_CHARS: usize = 500;
+/// How much of a mail is read to tell whether it is an invoice.
+const MAX_INVOICE_BYTES: usize = 4 * 1024 * 1024;
 const SHOP_URL_MAX_BYTES: usize = 2048;
 const LOCATION_MAX_CHARS: usize = 200;
 const TITLE_MAX_CHARS: usize = 200;
@@ -1261,17 +1263,25 @@ impl Store {
             })
             .await?;
         let Some(hash) = hash else { return Ok(true) };
-        let raw = match self.blob(&BlobHash(hash)).await {
+        let raw = match self.blob_prefix(&BlobHash(hash), MAX_INVOICE_BYTES).await {
             Ok(raw) => raw,
             Err(err) => {
                 tracing::warn!(%err, email = email_id, "a tracking mail could not be read and stays");
                 return Ok(true);
             }
         };
-        let mut mail = uwumail_labels::Mail::parse(&raw);
-        mail.from_trusted = true;
-        let found = uwumail_labels::detect(uwumail_labels::Detector::Invoice, &mail);
-        Ok(found.is_some_and(|found| found.confidence >= uwumail_labels::MAIN_THRESHOLD))
+        tokio::task::spawn_blocking(move || {
+            // Unreadable counts as an invoice, see above.
+            if crate::mime_limits::check(&raw).is_err() {
+                return true;
+            }
+            let mut mail = uwumail_labels::Mail::parse(&raw);
+            mail.from_trusted = true;
+            let found = uwumail_labels::detect(uwumail_labels::Detector::Invoice, &mail);
+            found.is_some_and(|found| found.confidence >= uwumail_labels::MAIN_THRESHOLD)
+        })
+        .await
+        .map_err(|err| StoreError::Internal(err.to_string()))
     }
 
     /// Takes the tracking mail that came before tracking mail left the Inbox out of it, once per

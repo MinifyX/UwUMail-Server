@@ -45,7 +45,7 @@ impl Parsed {
             .get_or_try_init(|| async {
                 let raw = message[..message.len().min(MAX_PARSE_BYTES)].to_vec();
                 tokio::task::spawn_blocking(move || {
-                    let mail = Mail::parse(&raw);
+                    let mail = uwumail_store::mime_limits::label_mail(&raw, MAX_PARSE_BYTES);
                     let tokens: Vec<i64> =
                         uwumail_labels::tokens(&mail).iter().map(|token| uwumail_labels::token_hash(token)).collect();
                     Arc::new((mail, tokens))

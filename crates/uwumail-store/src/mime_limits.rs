@@ -103,6 +103,14 @@ pub fn parse_message(raw: &[u8]) -> Option<Message<'_>> {
     MessageParser::default().parse(raw)
 }
 
+/// Reads up to `max` bytes of a message for the label rules. `uwumail-labels` depends on no other
+/// crate of ours, so the limits are checked here, and on exactly the bytes that are parsed: a cut
+/// message can nest deeper than the whole one. One over the limits reads as an empty mail.
+pub fn label_mail(raw: &[u8], max: usize) -> uwumail_labels::Mail {
+    let cut = &raw[..raw.len().min(max)];
+    if check(cut).is_ok() { uwumail_labels::Mail::parse(cut) } else { uwumail_labels::Mail::default() }
+}
+
 struct Budget {
     shape: MimeShape,
     search_left: usize,
@@ -515,6 +523,20 @@ mod tests {
             base64(&nested_rfc822(100_000))
         );
         assert_eq!(check(raw.as_bytes()), Err(MimeFault::TooDeep));
+    }
+
+    /// A broken end makes an enclosed message plain text; cut off before it, the same mail nests.
+    #[test]
+    fn the_cut_of_a_message_is_checked_itself() {
+        let deep = base64(&nested_rfc822(1_000));
+        let cut = format!(
+            "From: a@example.org\r\nContent-Type: message/rfc822\r\nContent-Transfer-Encoding: base64\r\n\r\n{deep}\r\n"
+        );
+        let whole = format!("{cut}!!!!\r\n");
+        assert_eq!(check(whole.as_bytes()), Ok(()));
+        assert_eq!(label_mail(whole.as_bytes(), usize::MAX).from, "a@example.org");
+        assert_eq!(check(cut.as_bytes()), Err(MimeFault::TooDeep));
+        assert_eq!(label_mail(whole.as_bytes(), cut.len()), uwumail_labels::Mail::default());
     }
 
     #[test]

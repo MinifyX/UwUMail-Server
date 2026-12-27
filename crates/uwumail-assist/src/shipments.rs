@@ -157,7 +157,7 @@ impl Assist {
         // A mail the sender wrote is parsed off the async runtime (security review SPAM-4).
         let hostname = self.hostname().to_owned();
         let found = tokio::task::spawn_blocking(move || {
-            let mut mail = Mail::parse(&raw[..raw.len().min(MAX_PARSE_BYTES)]);
+            let mut mail = uwumail_store::mime_limits::label_mail(&raw, MAX_PARSE_BYTES);
             // As at delivery: only our own Authentication-Results, aligned with the From domain.
             let headers = MailText::read(&record, &raw, 0).headers;
             let auth = authentication(delivered_headers(&record, &headers), Some(&hostname), &record.from);

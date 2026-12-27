@@ -26,7 +26,7 @@ use uwumail_dav::client::{self, Remote, RemoteCollection, RemoteError, Transport
 use uwumail_smtp::dnscheck::DnsChecker;
 use uwumail_store::{
     DavKind, DavMode, MigrationProgress, MigrationRun, Move, MoveMailbox, MoveTurn, NewDavCollection,
-    NewImportCollection, SkippedOf, Store, split_ics, split_vcf,
+    NewImportCollection, SkippedOf, Store, split_file,
 };
 
 use crate::fetch::Detour;
@@ -276,10 +276,11 @@ async fn import(
     names: &(String, String),
     text: String,
 ) -> uwumail_store::Result<i64> {
-    let (split, default) = match kind {
-        DavKind::Calendar => (split_ics(&text, false), NewDavCollection::default_calendar(&names.0)),
-        DavKind::Addressbook => (split_vcf(&text), NewDavCollection::default_address_book(&names.1)),
+    let default = match kind {
+        DavKind::Calendar => NewDavCollection::default_calendar(&names.0),
+        DavKind::Addressbook => NewDavCollection::default_address_book(&names.1),
     };
+    let split = split_file(kind, text, false).await?;
     let (_, report) = store.move_dav_import(account_id, kind, new, default, split).await?;
     Ok((report.created + report.updated + report.unchanged) as i64)
 }

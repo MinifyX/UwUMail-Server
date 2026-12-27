@@ -154,7 +154,7 @@ pub use dav::{
 };
 pub use dav_import::{
     DavImportMode, DavImportReport, DavMirrorReport, IMPORT_MAX_OBJECTS, IMPORT_MAX_PROBLEMS, IcsMeta, ImportProblem,
-    NewImportCollection, Split, SplitObject, dav_color, decode_text, split_ics, split_vcf,
+    NewImportCollection, Split, SplitObject, dav_color, decode_text, split_file, split_ics, split_vcf,
 };
 pub use directory::{Account, DkimKey, DkimKeyAlgorithm, DkimKeyState, Domain, NewAccount, Protocols, Role};
 pub use external::{BoxFuture as ExternalFuture, ExternalPasswords};

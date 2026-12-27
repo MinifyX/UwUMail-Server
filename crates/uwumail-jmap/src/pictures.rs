@@ -224,7 +224,9 @@ async fn mail_brand(inner: &Inner, account_id: i64, record: &uwumail_store::Emai
     if let Ok(raw) = inner.store.blob_prefix(&record.blob, BRAND_LINK_BYTES).await {
         // The body is the sender's text, read off the async runtime.
         let links =
-            tokio::task::spawn_blocking(move || uwumail_labels::Mail::parse(&raw).links).await.unwrap_or_default();
+            tokio::task::spawn_blocking(move || uwumail_store::mime_limits::label_mail(&raw, BRAND_LINK_BYTES).links)
+                .await
+                .unwrap_or_default();
         if let Some(shop) = link_shop(&links, &name) {
             return Some(format!("shop@{shop}"));
         }
