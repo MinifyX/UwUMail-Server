@@ -17,7 +17,8 @@ export function ListTextarea({ value, onChange, parse = parseLines, ...rest }: P
   const list = value ?? [];
   const [text, setText] = useState(() => list.join("\n"));
   const outside = list.join("\n");
-  if (parse(text).join("\n") !== outside) setText(outside);
+  // Both sides parsed: an entry that reads differently itself (a space, a capital) must not loop here.
+  if (parse(text).join("\n") !== parse(outside).join("\n")) setText(outside);
   return (
     <textarea
       rows={2}

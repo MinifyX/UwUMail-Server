@@ -28,3 +28,9 @@ it("keeps what is typed and follows a list changed elsewhere", () => {
   fireEvent.click(screen.getByText("reset"));
   expect(box.value).toBe("198.51.100.1");
 });
+
+it("shows an entry that is read differently than it is kept", () => {
+  const parse = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
+  render(<ListTextarea aria-label="list" value={["Example.com", "a b"]} onChange={() => {}} parse={parse} />);
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("Example.com\na b");
+});
