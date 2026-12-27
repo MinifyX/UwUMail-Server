@@ -91,6 +91,10 @@ it for the mail domains whose people should use it.
 | `disabled` | accepted without a word and filed into the **Trash**, marked as read, past rules and forwarding |
 | `deleted` | refused at RCPT with `550 5.1.1`, and no catch-all takes it |
 
+When a mail goes to a `disabled` address and to another address of the same
+person as well, that other address decides and the mail is not put into the
+Trash.
+
 A `pending` address that got no mail within **24 hours** of being made is
 deleted by the hourly housekeeping; this is for addresses a password manager
 made for a sign-up that never happened. Addresses made in the portal start

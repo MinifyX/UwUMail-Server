@@ -294,6 +294,10 @@ xmlns:cs=\"http://calendarserver.org/ns/\" xmlns:ical=\"http://apple.com/ns/ical
                 4 * 1024 * 1024,
             )
             .await?;
+        // A server in trouble is not one that has nothing there.
+        if reply.answer.status == 429 || reply.answer.status >= 500 {
+            return Err(RemoteError::Status(reply.answer.status));
+        }
         multistatus(reply)
     }
 
@@ -327,8 +331,8 @@ xmlns:cs=\"http://calendarserver.org/ns/\" xmlns:ical=\"http://apple.com/ns/ical
 pub struct Entry {
     pub href: Url,
     pub props: Vec<Element>,
-    /// The status of the response itself, as multiget reports missing entries.
-    pub missing: bool,
+    /// Deleted there: the status of the response itself, as multiget reports it.
+    pub gone: bool,
 }
 
 impl Entry {
@@ -375,7 +379,10 @@ fn multistatus(reply: Reply) -> Result<Option<Multistatus>, RemoteError> {
     for response in root.children_named(DAV, "response") {
         let Some(href) = response.child(DAV, "href").map(Element::all_text) else { continue };
         let Ok(href) = reply.url.join(href.trim()) else { continue };
-        let missing = response.child(DAV, "status").is_some_and(|status| !status.all_text().contains(" 200"));
+        let gone = response.child(DAV, "status").is_some_and(|status| {
+            let status = status.all_text();
+            status.contains(" 404") || status.contains(" 410")
+        });
         let mut props = Vec::new();
         for propstat in response.children_named(DAV, "propstat") {
             let ok = propstat.child(DAV, "status").is_none_or(|status| status.all_text().contains(" 200"));
@@ -383,7 +390,7 @@ fn multistatus(reply: Reply) -> Result<Option<Multistatus>, RemoteError> {
                 props.extend(prop.children.iter().cloned());
             }
         }
-        entries.push(Entry { href, props, missing });
+        entries.push(Entry { href, props, gone });
     }
     Ok(Some(Multistatus { url: reply.url, entries }))
 }

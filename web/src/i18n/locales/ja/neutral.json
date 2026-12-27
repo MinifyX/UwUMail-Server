@@ -4143,6 +4143,7 @@
       "reasons": {
         "invalid": "読み取れません",
         "tooLarge": "大きすぎます",
+        "notFetched": "サーバーから取得できませんでした",
         "unsupportedComponent": "予定・タスク・連絡先ではありません",
         "mixedComponents": "予定とタスクが混在しています",
         "uidElsewhere": "別のカレンダーにすでにあります",
@@ -5113,6 +5114,7 @@
       "wrongPassword": "旧サーバーがログインを拒否しました",
       "providerNotFound": "カレンダーもアドレス帳も見つかりませんでした",
       "providerUnreachable": "サーバーに接続できませんでした",
+      "someNotFetched": "一部の項目をサーバーから取得できませんでした",
       "providerError": "サーバーがエラーを返しました",
       "feedTooLarge": "大きすぎました",
       "feedNotFound": "コレクションがなくなっていました",

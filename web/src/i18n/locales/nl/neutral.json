@@ -4230,6 +4230,7 @@
       "reasons": {
         "invalid": "niet leesbaar",
         "tooLarge": "te groot",
+        "notFetched": "niet door de server verstrekt",
         "unsupportedComponent": "geen afspraak, taak of contact",
         "mixedComponents": "afspraak en taak tegelijk",
         "uidElsewhere": "al in een andere agenda",
@@ -5221,6 +5222,7 @@
       "wrongPassword": "de oude server weigerde de aanmelding",
       "providerNotFound": "er zijn geen agenda's of adresboeken gevonden",
       "providerUnreachable": "de server was niet bereikbaar",
+      "someNotFetched": "de server heeft enkele items niet verstrekt",
       "providerError": "de server antwoordde met een fout",
       "feedTooLarge": "het was te groot",
       "feedNotFound": "een verzameling was weg",

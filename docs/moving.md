@@ -212,7 +212,9 @@ and *finished*.
   does not fit into the quota here, the row says so before it runs full.
 - Contacts and calendars come in the first complete round and again in the
   last one; the collections found then are kept, so a DNS change after the MX
-  switch does not send them elsewhere. When they cannot be fetched, the row
+  switch does not send them elsewhere. When only one of the two could be looked
+  up, or the old server did not hand out some entries, the row says so and the
+  last round tries again. When they cannot be fetched, the row
   says why and offers an upload of `.vcf` and `.ics` files instead. Contact and
   calendar folders on the IMAP server (Kolab style: top-level folders named
   Contacts/Kontakte/Adressbuch or Calendar/Kalender holding vCards or

@@ -4301,6 +4301,7 @@
       "reasons": {
         "invalid": "illisible",
         "tooLarge": "trop grand",
+        "notFetched": "non fourni par le serveur",
         "unsupportedComponent": "ni événement, ni tâche, ni contact",
         "mixedComponents": "événement et tâche à la fois",
         "uidElsewhere": "déjà dans un autre agenda",
@@ -5313,6 +5314,7 @@
       "wrongPassword": "l'ancien serveur a refusé la connexion",
       "providerNotFound": "aucun agenda ni carnet d'adresses trouvé",
       "providerUnreachable": "le serveur était injoignable",
+      "someNotFetched": "le serveur n'a pas fourni certaines entrées",
       "providerError": "le serveur a répondu par une erreur",
       "feedTooLarge": "c'était trop volumineux",
       "feedNotFound": "une collection avait disparu",

@@ -16,7 +16,8 @@ use serde_json::{Value, json};
 use uwumail_dav::client::{self, Remote, RemoteError};
 use uwumail_store::{
     CalendarSubscriptionUpdate, DavCollection, DavCollectionUpdate, DavImportMode, DavImportReport, DavKind,
-    NewCalendarSubscription, NewDavCollection, NewImportCollection, Split, dav_color, decode_text, split_file,
+    ImportProblem, NewCalendarSubscription, NewDavCollection, NewImportCollection, Split, dav_color, decode_text,
+    split_file,
 };
 
 use crate::Web;
@@ -415,16 +416,20 @@ pub async fn import_remote(
         .map_err(|_| remote_error(RemoteError::Timeout))?
         .map_err(remote_error)?;
     let mut results = Vec::new();
-    for (remote_collection, texts) in found.collections.iter().zip(fetched) {
+    for (kind, err) in &found.failed {
+        results.push(json!({ "kind": kind, "name": default_of(&web, *kind).display_name, "error": err.code() }));
+    }
+    for (remote_collection, fetched) in found.collections.iter().zip(fetched) {
         let kind = remote_collection.kind;
-        let texts = match texts {
-            Ok(texts) => texts,
+        let fetched = match fetched {
+            Ok(fetched) => fetched,
             Err(err) => {
                 results.push(json!({ "kind": kind, "name": remote_collection.name, "error": err.code() }));
                 continue;
             }
         };
-        let split = split_file(kind, texts.concat(), false).await?;
+        let mut split = split_file(kind, fetched.texts.concat(), false).await?;
+        split.problems.extend(fetched.skipped.into_iter().map(|item| ImportProblem { item, reason: "notFetched" }));
         let new = NewImportCollection {
             name: remote_collection.name.clone(),
             description: remote_collection.description.clone(),

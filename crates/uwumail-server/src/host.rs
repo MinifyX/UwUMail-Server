@@ -27,6 +27,8 @@ const LOG_MAX: usize = 64 * 1024;
 const STALE_SECS: i64 = 6 * 3600;
 /// A job the helper has not picked up within this long is not going to be; the helper drops it too.
 const WAITING_SECS: i64 = 1800;
+/// Longer than uwumail-host-task.service lets one run (`TimeoutStartSec`).
+const JOB_SECS: i64 = 50 * 60;
 
 pub struct HostBridge {
     dir: PathBuf,
@@ -102,6 +104,11 @@ impl HostBackend for HostBridge {
         let id = self.current.lock().expect("host job poisoned").clone();
         let job: Option<HostJob> = id.as_ref().and_then(|id| {
             match self.read(&format!("job-{id}.json")).and_then(|raw| serde_json::from_str(&raw).ok()) {
+                // Cut off by a restart or by systemd: nobody writes its end any more, and it would hold
+                // up every later one.
+                Some(HostJob { id, state, at, .. }) if state == "running" && unix_now() - at > JOB_SECS => {
+                    Some(HostJob { id, state: "failed".into(), error: "it was cut off before it finished".into(), at })
+                }
                 Some(job) => Some(job),
                 // Asked for, but the helper has not started it yet: say so, so the portal keeps
                 // following it instead of showing the state from before.
@@ -222,8 +229,15 @@ mod tests {
         assert!(std::fs::read_to_string(dir.path().join("jobs.jsonl")).unwrap().contains("vpn-stop"));
         assert!(bridge.ask("os-update", &[]).await.is_err(), "one at a time, also before it starts");
 
-        let answer = serde_json::json!({ "id": id, "state": "done", "error": "", "at": unix_now() });
-        std::fs::write(dir.path().join(format!("job-{id}.json")), answer.to_string()).unwrap();
+        let state = |state: &str, at: i64| {
+            let answer = serde_json::json!({ "id": id, "state": state, "error": "", "at": at });
+            std::fs::write(dir.path().join(format!("job-{id}.json")), answer.to_string()).unwrap();
+        };
+        state("running", unix_now() - 40 * 60);
+        assert_eq!(bridge.view().job.unwrap().state, "running", "still within its time");
+        state("running", unix_now() - JOB_SECS - 60);
+        assert_eq!(bridge.view().job.unwrap().state, "failed", "cut off, and not in the way for ever");
+        state("done", unix_now());
         assert_eq!(bridge.view().job.unwrap().state, "done");
         assert!(bridge.ask("reboot-everything", &[]).await.is_err(), "only known verbs");
         assert!(bridge.ask("uwumail-update", &[("channel", "latest; reboot")]).await.is_err(), "only known options");

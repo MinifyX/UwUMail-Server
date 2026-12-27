@@ -21,6 +21,7 @@ use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use uwumail_tunnel::proto::GatewayStatus;
@@ -54,6 +55,8 @@ const REPORT_STALE_SECS: i64 = 36 * 3600;
 /// QUIC over UDP, so it reaches the gateway even from an address that is banned, and says where it
 /// is now the moment it arrives.
 const TRUSTED_SECS: i64 = 15 * 60;
+/// Longer than uwumail-gateway-task.service lets one run (`TimeoutStartSec`).
+const JOB_LIMIT: Duration = Duration::from_secs(50 * 60);
 /// A ban file that nobody empties means the helper is not running. Dropping the oldest lines keeps
 /// a flood of failed logins from filling the disk.
 const BANS_MAX_BYTES: u64 = 256 * 1024;
@@ -209,13 +212,19 @@ impl Machine {
         }
     }
 
-    /// The task asked for last, with whatever it has printed so far.
+    /// The task asked for last, failed when it has been silent for longer than one may run, with whatever it has printed so far.
     fn job(&self) -> Option<uwumail_tunnel::proto::TaskState> {
-        let id = self.newest_job()?;
-        let answer: JobAnswer = std::fs::read(self.dir.join(format!("job-{id}.json")))
+        let (touched, id) = self.newest_job()?;
+        let mut answer: JobAnswer = std::fs::read(self.dir.join(format!("job-{id}.json")))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or(JobAnswer { id: id.clone(), state: "running".into(), ..JobAnswer::default() });
+        // Cut off by a restart or by systemd: nobody writes its end any more, and it would hold up
+        // every later one.
+        if answer.state == "running" && touched.elapsed().is_ok_and(|silent| silent > JOB_LIMIT) {
+            answer.state = "failed".into();
+            answer.error = "it was cut off before it finished".into();
+        }
         let log = std::fs::read_to_string(self.dir.join(format!("job-{id}.log")))
             .map(|text| {
                 let start = text.len().saturating_sub(LOG_MAX);
@@ -228,7 +237,7 @@ impl Machine {
 
     /// The task whose files were touched last. After a gateway restart -- which an update causes --
     /// this is how the answer is found again.
-    fn newest_job(&self) -> Option<String> {
+    fn newest_job(&self) -> Option<(std::time::SystemTime, String)> {
         let mut newest: Option<(std::time::SystemTime, String)> = None;
         for entry in std::fs::read_dir(&self.dir).ok()?.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -240,7 +249,7 @@ impl Machine {
                 newest = Some((at, id.to_owned()));
             }
         }
-        newest.map(|(_, id)| id)
+        newest
     }
 
     fn write_ban(&self, ban: &Ban) -> bool {
@@ -523,5 +532,11 @@ mod tests {
         assert!(!machine.ask("abc9", "os-update", None), "one at a time");
         let job = machine.status(String::new()).job.expect("the running one is reported");
         assert_eq!((job.id.as_str(), job.state.as_str()), ("abc3", "running"));
+
+        // One that was cut off does not hold up the next for ever.
+        let file = OpenOptions::new().append(true).open(dir.path().join("job-abc3.json")).unwrap();
+        file.set_modified(std::time::SystemTime::now() - JOB_LIMIT - Duration::from_secs(60)).unwrap();
+        assert_eq!(machine.status(String::new()).job.unwrap().state, "failed");
+        assert!(machine.ask("abc9", "os-update", None));
     }
 }

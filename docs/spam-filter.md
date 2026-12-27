@@ -541,8 +541,9 @@ line has `uwumail-server spam words`.
 | Expression | `/\sviagra\s/i` | a regular expression with the flags `i`, `m`, `s`, `x` (and `u`, which changes nothing), like Rspamd's regexp maps |
 
 Each matching entry gives 2.5 points unless it was added with points of its
-own, and all word lists together give at most 10. The subject and the text a
-reader sees are searched, HTML turned into text, up to 200 KB. The server's
+own, and all word lists together give at most 10. The subject and the text of a
+mail are searched, its text version and its HTML version turned into text, up
+to 200 KB together. The server's
 list counts as `BAD_WORDS` for everyone and shows in the headers; a domain's
 and a person's own lists count for that recipient only, within the same 10
 points.

@@ -74,6 +74,25 @@ backup made before the update. Update the webmail and the apps too: older ones l
 - Webmail: mail rules changed elsewhere meanwhile are no longer overwritten, and editing a contact
   keeps the fields the editor does not show.
 - Webmail: an event keeps its length when its start is changed.
+- Sending: a server that answers too slowly or without end no longer holds up the queue, a mail with
+  umlauts in its headers goes only to servers that take them, and servers that only offer `AUTH LOGIN`
+  work as a relay. Bounces are plain ASCII and name the right arrival time, and a database error while
+  a mail is taken or sent is tried again instead of losing a copy, a forward or an invitation.
+- Submission removes `Resent-Bcc` like `Bcc`.
+- Masked addresses: a mail to a switched-off address and to another one of the same person goes to the
+  Inbox, not to the Trash.
+- Vacation replies and "seen before" count only what was really sent.
+- Spam filter: the text and the HTML version of a mail are both read, and links in unusual spellings are
+  recognized. Learning goes on after a database error.
+- A mail or calendar file made to cost much work is read within limits: many parts, deep nesting, long
+  repeat rules, HTML that grows while it is cleaned. A mail whose HTML cannot be cleaned within them
+  shows its text.
+- IMAP: `SENTON`, `SENTSINCE` and `SENTBEFORE` go by the sender's own date, a client that stops reading
+  is let go after a minute, and a `LIST` takes 100 patterns at most.
+- Moving calendars and contacts: entries the other server did not hand out are named in the report, and
+  when only the calendars or only the contacts can be found, these come and the other is shown as failed.
+- An update of the machine or the gateway that was cut off, by a restart for example, counts as failed
+  after 50 minutes and no longer blocks every later one.
 - The setting presets (`presets`, `UserSettings/applyPreset`) are gone, they only served PRM and Space.
 
 ## 0.62.0

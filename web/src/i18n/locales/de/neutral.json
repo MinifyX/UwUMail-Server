@@ -4230,6 +4230,7 @@
       "reasons": {
         "invalid": "nicht lesbar",
         "tooLarge": "zu groß",
+        "notFetched": "vom Server nicht herausgegeben",
         "unsupportedComponent": "kein Termin, keine Aufgabe, kein Kontakt",
         "mixedComponents": "Termin und Aufgabe zugleich",
         "uidElsewhere": "schon in einem anderen Kalender",
@@ -5221,6 +5222,7 @@
       "wrongPassword": "der alte Server hat die Anmeldung abgelehnt",
       "providerNotFound": "es wurden keine Kalender oder Adressbücher gefunden",
       "providerUnreachable": "der Server war nicht erreichbar",
+      "someNotFetched": "einige Einträge hat der Server nicht herausgegeben",
       "providerError": "der Server hat mit einem Fehler geantwortet",
       "feedTooLarge": "es war zu groß",
       "feedNotFound": "eine Sammlung war nicht mehr da",

@@ -4143,6 +4143,7 @@
       "reasons": {
         "invalid": "无法读取",
         "tooLarge": "太大",
+        "notFetched": "服务器未提供",
         "unsupportedComponent": "不是日程、任务或联系人",
         "mixedComponents": "同时是日程和任务",
         "uidElsewhere": "已在另一个日历中",
@@ -5113,6 +5114,7 @@
       "wrongPassword": "旧服务器拒绝了登录",
       "providerNotFound": "未找到日历或通讯录",
       "providerUnreachable": "无法连接服务器",
+      "someNotFetched": "服务器未提供部分条目",
       "providerError": "服务器返回了错误",
       "feedTooLarge": "内容过大",
       "feedNotFound": "某个集合已不存在",

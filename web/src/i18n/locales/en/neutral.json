@@ -4230,6 +4230,7 @@
       "reasons": {
         "invalid": "not readable",
         "tooLarge": "too large",
+        "notFetched": "not handed out by the server",
         "unsupportedComponent": "not an event, task or contact",
         "mixedComponents": "event and task at once",
         "uidElsewhere": "already in another calendar",
@@ -5221,6 +5222,7 @@
       "wrongPassword": "the old server refused the login",
       "providerNotFound": "no calendars or address books were found",
       "providerUnreachable": "the server could not be reached",
+      "someNotFetched": "the server did not hand out some entries",
       "providerError": "the server answered with an error",
       "feedTooLarge": "it was too large",
       "feedNotFound": "a collection was gone",
