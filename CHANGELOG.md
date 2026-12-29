@@ -3,6 +3,18 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## 0.64.0
+
+The honeypot says more about who came. Migration 0127. A server with a decoy or bait now downloads the
+list of networks from iptoasn.com once a week (switch: `spam.feeds.ip2asn`); no address is sent there.
+
+- Honeypot: the log names the program behind a login (User-Agent, EHLO name or IMAP `ID`) and what kind of
+  password was tried: a common default, one with our domain's name, the bait's own or something else. The
+  password itself is never stored.
+- Honeypot: country and network operator of each address, for blocks too. They come from a list the server
+  downloads weekly from iptoasn.com while there is a decoy or bait (`spam.feeds.ip2asn`, on by default);
+  no address is ever sent anywhere. Migration 0127.
+
 ## 0.63.1
 
 Findings of the audit of 29 December 2026, and quieter honeypot alerts. No migrations. The webmail
@@ -22,12 +34,6 @@ moves to 0.58.1.
 - Honeypot: opening a link with a decoy's login in it no longer blocks the network.
 - Honeypot: a wave of bots is one alert mail, not one per visit and another when it is over. A login
   with a bait's password is a problem and mailed at once.
-- Honeypot: the log names the program behind a login (User-Agent, EHLO name or IMAP `ID`) and what kind of
-  password was tried: a common default, one with our domain's name, the bait's own or something else. The
-  password itself is never stored.
-- Honeypot: country and network operator of each address, for blocks too. They come from a list the server
-  downloads weekly from iptoasn.com while there is a decoy or bait (`spam.feeds.ip2asn`, on by default);
-  no address is ever sent anywhere. Migration 0127.
 - AI assistants: attached pictures are read within limits, one at a time.
 - Downloads: a type with a comma is served as plain bytes.
 - VPN: a setting may not contain a backslash, which could end a line of `.env.vpn` early.
