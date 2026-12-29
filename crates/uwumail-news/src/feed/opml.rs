@@ -102,7 +102,7 @@ pub fn read(bytes: &[u8]) -> Result<Opml> {
 }
 
 pub fn write(opml: &Opml) -> String {
-    let mut writer = Writer::new_with_indent(Vec::new(), b' ', 2);
+    let mut writer = Writer::new_with_indent(Vec::new(), ' ', 2);
     let outline = |w: &mut Writer<Vec<u8>>, o: &Outline| {
         let mut tag = BytesStart::new("outline");
         tag.push_attribute(("type", "rss"));

@@ -75,7 +75,10 @@ export function RecoveryCodesBox({ codes }: { codes: string[] }) {
 }
 
 /** "Firefox on Windows" from a user agent string; good enough to recognise one's own devices. */
-export function describeDevice(userAgent: string, t: (key: string, values?: Record<string, string>) => string) {
+export function describeDevice(
+  userAgent: string,
+  t: { (key: string): string; (key: string, values: Record<string, string>): string },
+) {
   const browser = /Edg\//.test(userAgent)
     ? "Edge"
     : /OPR\//.test(userAgent)

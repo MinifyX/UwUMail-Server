@@ -22,6 +22,7 @@ Findings of the audit of 29 December 2026.
 - AI assistants: attached pictures are read within limits, one at a time.
 - Downloads: a type with a comma is served as plain bytes.
 - VPN: a setting may not contain a backslash, which could end a line of `.env.vpn` early.
+- Dependencies updated, among them rusqlite 0.44, russh 0.67 and quick-xml 0.43.
 
 ## 0.63.0
 
