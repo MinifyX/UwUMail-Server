@@ -3,9 +3,10 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
-## Unreleased
+## 0.63.1
 
-Findings of the audit of 29 December 2026.
+Findings of the audit of 29 December 2026, and quieter honeypot alerts. No migrations. The webmail
+moves to 0.58.1.
 
 - Sending: the checks on who a message is from read it exactly as it goes out.
 - Forwarding to other servers: mail with broken line ends in its headers stays in the mailbox.
