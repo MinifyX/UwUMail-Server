@@ -117,9 +117,9 @@ fn look_up(path: &Path, mut wanted: Vec<IpAddr>) -> Result<Vec<(IpAddr, Origin)>
     let mut found = Vec::new();
     scan(file, |start, end, origin| {
         let first = wanted.partition_point(|ip| *ip < start);
-        for ip in wanted[first..].iter().take_while(|ip| **ip <= end) {
-            found.push((*ip, origin()));
-        }
+        let count = wanted[first..].partition_point(|ip| *ip <= end);
+        // Taken out once found, so a broken list that names an address over and over costs nothing.
+        found.extend(wanted.drain(first..first + count).map(|ip| (ip, origin())));
     })?;
     Ok(found)
 }
@@ -210,6 +210,8 @@ mod tests {
         let list = "192.0.2.0\t192.0.2.255\t0\tNone\tNot routed\n\
             198.51.100.0\t198.51.100.127\t64496\tDE\tNYU-NET - Nyu\u{202E} Hosting\n\
             198.51.100.128\t198.51.100.255\t64497\tNone\t\n\
+            198.51.100.0\t198.51.100.255\t64499\tFR\tOverlapping\n\
+            198.51.100.255\t198.51.100.0\t64500\tFR\tBackwards\n\
             garbage\n\
             2001:db8::\t2001:db8:0:ffff:ffff:ffff:ffff:ffff\t64498\tNL\tV6 Net\n";
         std::fs::write(&path, pack(list.as_bytes())).unwrap();
@@ -229,7 +231,7 @@ mod tests {
         );
 
         let packed = pack(list.as_bytes());
-        assert_eq!(scan(packed.as_slice(), |_, _, _| {}), Ok(3));
+        assert_eq!(scan(packed.as_slice(), |_, _, _| {}), Ok(5));
         assert!(scan(&packed[..packed.len() - 12], |_, _, _| {}).is_err(), "cut off");
         assert!(scan(&b"<html>error</html>"[..], |_, _, _| {}).is_err(), "not packed");
         assert!(scan(pack(&vec![b'x'; 10_000]).as_slice(), |_, _, _| {}).is_err(), "an endless line");

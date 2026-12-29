@@ -129,8 +129,8 @@ Each log line has the time, address, login, protocol, what was done, and:
   its length or a hash, as somebody real may have mistyped a login name:
   `common` (a short built-in list of default passwords, also with digits or
   signs at the end, digit rows, the login or its local part), `domain`
-  (contains the name of one of our domains; the bare name without its ending
-  from 4 letters on), `bait` (a bait's own password), else `other`. Common means
+  (contains the name of one of our domains; its parts without the ending
+  count from 4 letters on, except host names such as `mail` or `newsletter`), `bait` (a bait's own password), else `other`. Common means
   guessing; `domain` means somebody tries this server in particular.
 - **Country and network operator** of the address, for blocks too. The portal
   looks them up when the page is opened, in a list the server downloaded, so

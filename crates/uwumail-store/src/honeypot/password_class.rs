@@ -75,6 +75,8 @@ const COMMON: &[&str] = &[
 ];
 /// A domain's bare name counts only from this many letters: shorter ones turn up in any password.
 const LABEL_MIN: usize = 4;
+/// Parts of a domain that only say what a host does.
+const HOST_LABELS: &[&str] = &["email", "imap", "mail", "mailer", "newsletter", "smtp", "webmail"];
 
 /// `text` without the digits and signs at its end. All of it when it is nothing else (`123456`).
 fn base(text: &str) -> &str {
@@ -106,11 +108,15 @@ pub(super) fn class_of(password: &str, login: &str, domains: &[String]) -> &'sta
         return "common";
     }
     let names = domains.iter().map(|domain| domain.to_lowercase()).chain([own.to_owned()]);
+    // Domains are kept as `xn--…`, which nobody types into a password.
+    let names = names.flat_map(|name| [idna::domain_to_unicode(&name).0, name]);
     for name in names.filter(|name| !name.is_empty()) {
-        // The longest part before the ending is the name people know: `example` of `mail.example.co.uk`.
+        // Every part before the ending may be the name people know: `example` of `news.example.co.uk`.
         let parts = name.rsplit_once('.').map_or(name.as_str(), |(parts, _)| parts);
-        let label = parts.split('.').max_by_key(|part| part.len()).unwrap_or_default();
-        if password.contains(&name) || (label.len() >= LABEL_MIN && password.contains(label)) {
+        let known = |label: &str| {
+            label.chars().count() >= LABEL_MIN && !HOST_LABELS.contains(&label) && password.contains(label)
+        };
+        if password.contains(&name) || parts.split('.').any(known) {
             return "domain";
         }
     }
@@ -149,6 +155,14 @@ mod tests {
         for other in ["Seifenblase-Wanderweg-17", "839201", "xabcx-klar", "ümlaut-weg"] {
             assert_eq!(class(other), "other", "{other}");
         }
+        // An international name, and one behind a longer host name.
+        let domains = [idna::domain_to_ascii("nyupöst.example").unwrap(), "newsletter.acme.example".to_owned()];
+        for (password, expected) in
+            [("NyuPÖst-2024", "domain"), ("Acme-2024", "domain"), ("Newsletter-Abo-7", "other"), ("nyupost-7", "other")]
+        {
+            assert_eq!(class_of(password, "scans@example.org", &domains), expected, "{password}");
+        }
+        assert_eq!(class_of("nyupöst-7", "scans@xn--nyupst-zxa.example", &[]), "domain");
         assert_eq!(class_of("admin1", "no-address", &[]), "common");
         assert_eq!(class_of("irgendwas", "no-address", &[]), "other");
     }
