@@ -5,19 +5,53 @@ import { useState, type FormEvent } from "react";
 import { LoadError, Loading } from "@/components/StatusViews";
 import { CopyButton } from "@/components/ui/Page";
 import { useT } from "@/i18n";
-import { api, type HoneypotMail, type HoneypotTrap, type HoneypotView, type TrapBlock } from "@/lib/api";
+import {
+  api,
+  type AddressOrigin,
+  type HoneypotEvent,
+  type HoneypotMail,
+  type HoneypotTrap,
+  type HoneypotView,
+  type TrapBlock,
+} from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { toast } from "@/state/toasts";
 
 type TrapKind = "decoys" | "baits";
 
-function languageName(code: string, language: string) {
+function displayName(code: string, language: string, type: "language" | "region" = "language") {
   try {
-    return new Intl.DisplayNames([language], { type: "language" }).of(code) ?? code;
+    return new Intl.DisplayNames([language], { type }).of(code) ?? code;
   } catch {
     return code;
   }
+}
+
+/** Country and network operator of an address, where the server's list knows it. */
+function Origin({ origin }: { origin?: AddressOrigin }) {
+  const { t, i18n } = useT();
+  if (!origin) return null;
+  const operator = `AS${origin.asn} ${origin.operator}`.trim();
+  return (
+    <span className="block font-sans text-[12px] break-words text-muted">
+      <span className="sr-only">{t("logs.honeypot.events.origin")}: </span>
+      {origin.country ? `${displayName(origin.country, i18n.language, "region")} · ${operator}` : operator}
+    </span>
+  );
+}
+
+const PASSWORD_KINDS = ["common", "domain", "bait", "other"];
+
+/** What was done; for a login the server only says what kind of password it was. */
+function EventDetail({ event }: { event: HoneypotEvent }) {
+  const { t } = useT();
+  if (!event.detail) return null;
+  if ((event.kind === "login" || event.kind === "loginFailed") && PASSWORD_KINDS.includes(event.detail)) {
+    const kind = t(`logs.honeypot.events.passwordKinds.${event.detail}`);
+    return <span className="block text-muted">{t("logs.honeypot.events.password", { kind })}</span>;
+  }
+  return <span className="block font-mono break-all text-muted">{event.detail}</span>;
 }
 
 /** Decoys or baits: the list, an add form and, for decoys, logins attackers already tried. */
@@ -73,7 +107,7 @@ function TrapCard({ kind, view }: { kind: TrapKind; view: HoneypotView }) {
                 <span className="min-w-0">
                   <span className="block font-mono text-sm break-all">{trap.login}</span>
                   <span className="block text-[12px] text-muted">
-                    {languageName(trap.language, i18n.language)} · {formatDateTime(trap.createdAt, i18n.language)}
+                    {displayName(trap.language, i18n.language)} · {formatDateTime(trap.createdAt, i18n.language)}
                     {trap.hidden && <> · {t("logs.honeypot.hidden")}</>}
                   </span>
                 </span>
@@ -124,7 +158,7 @@ function TrapCard({ kind, view }: { kind: TrapKind; view: HoneypotView }) {
                 <Select id={id} value={language} onChange={(event) => setLanguage(event.target.value)}>
                   {view.languages.map((code) => (
                     <option key={code} value={code}>
-                      {languageName(code, i18n.language)}
+                      {displayName(code, i18n.language)}
                     </option>
                   ))}
                 </Select>
@@ -185,6 +219,7 @@ function BlocksCard({ view }: { view: HoneypotView }) {
                       until: formatDateTime(block.until, i18n.language),
                     })}
                   </span>
+                  <Origin origin={view.origins[block.ip]} />
                 </span>
                 <Button
                   size="sm"
@@ -418,20 +453,23 @@ function EventsCard({
                     <td className="px-3 py-1.5 whitespace-nowrap text-muted tabular-nums">
                       {formatDateTime(event.at, i18n.language)}
                     </td>
-                    <td className="px-3 py-1.5 font-mono break-all">{event.ip}</td>
+                    <td className="px-3 py-1.5">
+                      <span className="font-mono break-all">{event.ip}</span>
+                      <Origin origin={view.origins[event.ip]} />
+                    </td>
                     <td className="px-3 py-1.5 font-mono break-all">{event.login}</td>
                     <td className="px-3 py-1.5">
                       <span className="font-semibold">
                         {event.protocol.toUpperCase()} · {t(`logs.honeypot.kinds.${event.kind}`, event.kind)}
                       </span>
-                      {event.detail && <span className="block font-mono break-all text-muted">{event.detail}</span>}
+                      <EventDetail event={event} />
                       {event.mail && (
                         <Button size="sm" className="mt-1" icon={ICONS.mail} onClick={() => setMail(event.id)}>
                           {t("logs.honeypot.events.mail.open")}
                         </Button>
                       )}
                     </td>
-                    <td className="px-3 py-1.5 break-all text-muted">{event.client}</td>
+                    <td className="px-3 py-1.5 wrap-anywhere text-muted">{event.client}</td>
                   </tr>
                 ))}
               </tbody>

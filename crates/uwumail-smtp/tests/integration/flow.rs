@@ -2761,8 +2761,9 @@ async fn a_decoy_login_sends_into_nowhere() {
     assert!(store.queue_entries().await.unwrap().is_empty(), "nothing is queued");
     assert!(a.inbox("mini@a.test").await.is_empty(), "nothing is delivered here either");
     let events = store.honeypot_events(None, None, 100).await.unwrap();
-    assert!(events.iter().any(|e| e.kind == "login" && e.protocol == "smtp"), "{events:?}");
+    let login = events.iter().find(|e| e.kind == "login" && e.protocol == "smtp").expect("the login is logged");
     let sent = events.iter().find(|e| e.kind == "send" && e.protocol == "smtp").expect("the attempt is logged");
+    assert!(!login.client.is_empty() && login.client == sent.client, "the EHLO name: {events:?}");
     let kept = store.honeypot_mail(sent.id).await.unwrap().expect("the mail is kept for the admin");
     assert_eq!(kept.recipients, ["victim@b.test", "mini@a.test"]);
     assert_eq!(kept.subject, "spam run");

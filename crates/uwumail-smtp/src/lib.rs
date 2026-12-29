@@ -93,7 +93,7 @@ pub use inbound::{ListenerKind, Taken, deliver_fetched, serve, serve_stream};
 pub use outbound::run_queue;
 pub use relay::IpNetwork;
 pub use spam::{Authentication, Score, phishing, score_offline};
-pub use spam::{FEEDS, Feed, feed, run_learning, run_list_updates, run_recheck};
+pub use spam::{FEEDS, Feed, Origin, feed, run_learning, run_list_updates, run_recheck};
 pub use stream::{BoxIo, Io};
 pub use submission::{Submission, SubmissionRecipient, SubmitError, Submitted};
 pub use tlsrpt::run_tls_reports;
@@ -146,6 +146,8 @@ pub(crate) struct Context {
     pub bayes_key: tokio::sync::OnceCell<[u8; 32]>,
     /// The word lists and built-in lists, compiled again when they change.
     pub(crate) lists: spam::CompiledLists,
+    /// Recent answers about where addresses in the honeypot's log come from.
+    pub(crate) origins: tokio::sync::Mutex<spam::Origins>,
     /// Fetches lists from the web.
     pub(crate) fetcher: fetch::Fetcher,
     /// Sized at start; changing these limits takes a restart.
@@ -277,6 +279,7 @@ impl Smtp {
                 uri_cache: spam::UriCache::default(),
                 bayes_key: tokio::sync::OnceCell::new(),
                 lists: Default::default(),
+                origins: Default::default(),
                 fetcher: fetch::Fetcher::new(),
                 inflight: Mutex::new(HashSet::new()),
                 stats: health::DeliveryStats::default(),

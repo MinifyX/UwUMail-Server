@@ -9,14 +9,18 @@ import { toast } from "@/state/toasts";
 
 const feedsKey = ["admin", "spam", "feeds"] as const;
 const KEY_SETTING = "spam.feeds.abuse_ch_key";
-const ORDER = ["urlhaus", "malware_bazaar", "bad_subjects", "disposable", "freemail", "redirectors"];
+const ORDER = ["urlhaus", "malware_bazaar", "bad_subjects", "disposable", "freemail", "redirectors", "ip2asn"];
 
 function Status({ feed, onRefresh, busy }: { feed: FeedStatus; onRefresh: () => void; busy: boolean }) {
   const { t, i18n } = useT();
   const language = i18n.language;
   let text: string;
   if (!feed.active) {
-    text = feed.needsKey ? t("spam.feeds.waitsForKey") : t("spam.feeds.off");
+    text = feed.waitsForTrap
+      ? t("spam.feeds.waitsForTrap")
+      : feed.needsKey
+        ? t("spam.feeds.waitsForKey")
+        : t("spam.feeds.off");
   } else if (feed.error) {
     text = t("spam.feeds.failed", { error: feed.error });
   } else if (feed.fetchedAt === null) {

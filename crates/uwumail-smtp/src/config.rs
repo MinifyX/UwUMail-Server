@@ -187,6 +187,9 @@ pub struct FeedsConfig {
     pub freemail: bool,
     /// Link shorteners and redirectors (Rspamd).
     pub redirectors: bool,
+    /// Which country and network operator an address belongs to (iptoasn.com), for the honeypot's log.
+    /// Only fetched while the honeypot has a decoy or bait.
+    pub ip2asn: bool,
     /// One's own Auth-Key from auth.abuse.ch; free for non-commercial use only.
     pub abuse_ch_key: Option<String>,
 }
@@ -200,6 +203,7 @@ impl Default for FeedsConfig {
             disposable: true,
             freemail: true,
             redirectors: true,
+            ip2asn: true,
             abuse_ch_key: None,
         }
     }

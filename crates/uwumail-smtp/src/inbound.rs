@@ -1222,7 +1222,8 @@ impl Session {
             self.reply("454 4.7.0 Too many failed logins, try again later\r\n").await?;
             return Ok(Next::Continue);
         };
-        let checked = ctx.store.authenticate_mail(login, password, AppScope::Smtp, "smtp", &peer).await;
+        let client = self.helo.as_deref().unwrap_or_default();
+        let checked = ctx.store.authenticate_mail_with(login, password, AppScope::Smtp, "smtp", &peer, client).await;
         drop(attempt);
         match checked {
             Ok(MailAuth::Ok { account, app_password, .. }) => {
@@ -1623,7 +1624,7 @@ impl Session {
             // Looks queued, goes nowhere: only kept in the honeypot's log.
             let recipients = std::mem::take(&mut self.decoy_recipients);
             let peer = self.peer.to_string();
-            let who = [decoy.account.login.as_str(), "smtp", ""];
+            let who = [decoy.account.login.as_str(), "smtp", self.helo.as_deref().unwrap_or_default()];
             if let Err(err) = decoy.store.honeypot_log_mail(&peer, who, &recipients, &raw, raw.len()).await {
                 tracing::warn!(%err, "honeypot log failed");
             }

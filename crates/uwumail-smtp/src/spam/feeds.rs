@@ -1,5 +1,6 @@
 //! Built-in lists the server fetches itself: malware links and files from abuse.ch, spam subjects from
-//! mailcow, and throwaway, freemail and link-shortener domains from Rspamd. Settings switch each of them on
+//! mailcow, throwaway, freemail and link-shortener domains from Rspamd, and whose networks addresses are
+//! in from iptoasn.com, for the honeypot. Settings switch each of them on
 //! and off; the abuse.ch lists also need the admin's own Auth-Key. Subscribed word lists are fetched here too.
 
 use std::collections::{HashMap, HashSet};
@@ -8,7 +9,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use uwumail_store::{WORD_SOURCE_MAX_BYTES, WordSource, normalize_domain, parse_word_lines, word_regex};
 
-use super::links;
+use super::{links, networks};
 use crate::config::FeedsConfig;
 use crate::fetch::Fetched;
 use crate::{Context, Smtp};
@@ -40,6 +41,8 @@ pub(crate) enum Kind {
     Subjects,
     /// Domain names, one per line.
     Domains,
+    /// Address ranges with country and operator, a packed file of its own ([`networks`]).
+    Networks,
 }
 
 /// A built-in list.
@@ -120,6 +123,16 @@ pub const FEEDS: &[Feed] = &[
         max_bytes: 4 * 1024 * 1024,
         kind: Kind::Domains,
     },
+    Feed {
+        key: networks::KEY,
+        source: "IPtoASN",
+        page: "https://iptoasn.com/",
+        url: "https://iptoasn.com/data/ip2asn-combined.tsv.gz",
+        needs_key: false,
+        interval_secs: 7 * DAY,
+        max_bytes: 32 * 1024 * 1024,
+        kind: Kind::Networks,
+    },
 ];
 
 pub fn feed(key: &str) -> Option<&'static Feed> {
@@ -136,6 +149,7 @@ impl Feed {
             "disposable" => config.disposable,
             "freemail" => config.freemail,
             "redirectors" => config.redirectors,
+            networks::KEY => config.ip2asn,
             _ => false,
         };
         on && (!self.needs_key || self.abuse_ch_key(config).is_some())
@@ -203,6 +217,8 @@ pub(crate) fn parse(kind: Kind, text: &str) -> Result<Vec<String>, String> {
             .filter_map(|domain| normalize_domain(domain).ok())
             .filter(|domain| domain.contains('.'))
             .collect(),
+        // Kept as a file: see `networks::replace`.
+        Kind::Networks => Vec::new(),
     };
     values.sort();
     values.dedup();
@@ -267,13 +283,22 @@ pub(crate) async fn refresh_feed(ctx: &Context, feed: &Feed) -> Result<usize, St
     let config = ctx.live().spam.feeds.clone();
     let result: Result<Option<usize>, String> = async {
         let url = feed.url(&config).ok_or_else(|| "the abuse.ch Auth-Key is missing or invalid".to_owned())?;
-        let validator = ctx.store.feed_validator(feed.key).await.map_err(|err| err.to_string())?;
+        let validator = match feed.kind {
+            // Its file is not in backups: after a restore an unchanged list has to come all the same.
+            Kind::Networks if !networks::stored(ctx) => None,
+            _ => ctx.store.feed_validator(feed.key).await.map_err(|err| err.to_string())?,
+        };
         let shown = format!("the {} list", feed.source);
         let allow_http = url.starts_with("http://");
         match ctx.fetcher.get(&url, allow_http, validator.as_deref(), feed.max_bytes, &shown).await? {
             Fetched::Unchanged => {
                 ctx.store.feed_fetched(feed.key, None).await.map_err(|err| err.to_string())?;
                 Ok(None)
+            }
+            Fetched::Fresh { body, validator } if feed.kind == Kind::Networks => {
+                let count = networks::replace(ctx, body).await?;
+                ctx.store.feed_file_replaced(feed.key, count, validator).await.map_err(|err| err.to_string())?;
+                Ok(Some(count))
             }
             Fetched::Fresh { body, validator } => {
                 let kind = feed.kind;
@@ -352,10 +377,11 @@ async fn update_due(ctx: &Context) {
     };
     for feed in FEEDS.iter().filter(|feed| feed.active(&config)) {
         let due = match states.get(feed.key) {
+            Some((_, false)) if feed.kind == Kind::Networks && !networks::stored(ctx) => true,
             Some((Some(at), failed)) => now - at >= if *failed { RETRY } else { feed.interval_secs },
             _ => true,
         };
-        if due {
+        if due && !networks::waits_for_trap(ctx, feed).await {
             let _ = refresh_feed(ctx, feed).await;
         }
     }

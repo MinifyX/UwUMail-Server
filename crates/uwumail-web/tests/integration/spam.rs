@@ -273,7 +273,7 @@ async fn people_and_admins_keep_word_lists_and_see_the_built_in_lists() {
 
     let (status, feeds) = call(&app, "GET", "/api/admin/spam/feeds", None, Some(&chef)).await;
     assert_eq!(status, StatusCode::OK, "{feeds}");
-    assert_eq!(feeds["feeds"].as_array().map(Vec::len), Some(6));
+    assert_eq!(feeds["feeds"].as_array().map(Vec::len), Some(7));
     let urlhaus = feeds["feeds"].as_array().unwrap().iter().find(|feed| feed["key"] == "urlhaus").unwrap();
     assert_eq!((urlhaus["needsKey"].as_bool(), urlhaus["active"].as_bool()), (Some(true), Some(false)));
     assert_eq!(feeds["abuseChKeySet"], false);

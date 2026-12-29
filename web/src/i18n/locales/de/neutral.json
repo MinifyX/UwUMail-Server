@@ -1745,6 +1745,14 @@
         "when": "Wann",
         "what": "Was",
         "client": "Client",
+        "origin": "Herkunft",
+        "password": "Versuchtes Passwort: {{kind}}",
+        "passwordKinds": {
+          "common": "ein bekanntes Standardpasswort",
+          "domain": "enthält den Namen unserer Domain",
+          "bait": "das richtige Köder-Passwort",
+          "other": "etwas anderes"
+        },
         "filter": "Filtern",
         "empty": {
           "title": "Noch nichts",
@@ -3724,6 +3732,10 @@
         "redirectors": {
           "label": "Link-Kürzer (Rspamd)",
           "hint": "0,5 Punkte für Links über Kürzer wie bit.ly. Der Server ruft die Links nie auf."
+        },
+        "ip2asn": {
+          "label": "Herkunft der Adressen im Honeypot (IPtoASN)",
+          "hint": "Zeigt Land und Netzbetreiber einer Adresse im Honeypot. Nachgeschlagen wird auf diesem Server; keine Adresse wird je verschickt. Etwa 11 MB, wöchentlich geholt und nur, solange es ein Lockkonto oder einen Köder gibt."
         }
       },
       "key": "abuse.ch Auth-Key",
@@ -3732,6 +3744,7 @@
       "keyRemove": "Key entfernen",
       "off": "Ausgeschaltet",
       "waitsForKey": "Wartet auf den Auth-Key",
+      "waitsForTrap": "Wartet auf ein Lockkonto oder einen Köder im Honeypot",
       "notYet": "Noch nicht geholt",
       "failed": "Letzter Abruf fehlgeschlagen: {{error}}",
       "fetched_one": "{{entries}} Eintrag · geholt {{when}}",

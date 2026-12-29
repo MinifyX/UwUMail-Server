@@ -104,7 +104,8 @@ pub enum CommandBody {
     Noop,
     Logout,
     StartTls,
-    Id,
+    /// What the client says about itself, in one line.
+    Id(String),
     Login {
         username: String,
         password: String,

@@ -1777,6 +1777,14 @@
         "when": "Quand",
         "what": "Quoi",
         "client": "Client",
+        "origin": "Origine",
+        "password": "Mot de passe essayé : {{kind}}",
+        "passwordKinds": {
+          "common": "un mot de passe par défaut connu",
+          "domain": "contient le nom de notre domaine",
+          "bait": "le bon mot de passe de l'appât",
+          "other": "autre chose"
+        },
         "filter": "Filtrer",
         "empty": {
           "title": "Rien pour l'instant",
@@ -3783,6 +3791,10 @@
         "redirectors": {
           "label": "Raccourcisseurs de liens (Rspamd)",
           "hint": "0.5 point pour les liens passant par des raccourcisseurs comme bit.ly. Le serveur n'ouvre jamais les liens."
+        },
+        "ip2asn": {
+          "label": "Origine des adresses du honeypot (IPtoASN)",
+          "hint": "Affiche le pays et l'opérateur réseau d'une adresse du honeypot. La recherche se fait sur ce serveur ; aucune adresse n'est jamais envoyée. Environ 11 Mo, récupérés chaque semaine, uniquement tant qu'il existe un leurre ou un appât."
         }
       },
       "key": "abuse.ch Auth-Key",
@@ -3791,6 +3803,7 @@
       "keyRemove": "Supprimer la clé",
       "off": "Désactivée",
       "waitsForKey": "Attend l'Auth-Key",
+      "waitsForTrap": "Attend un leurre ou un appât dans le honeypot",
       "notYet": "Pas encore récupérée",
       "failed": "La dernière récupération a échoué : {{error}}",
       "fetched_one": "{{entries}} entrée · récupérée {{when}}",

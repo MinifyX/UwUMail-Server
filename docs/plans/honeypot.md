@@ -189,6 +189,8 @@ Später kommen die Spamfallen aus Teil A dazu.
   geloggt, Fake-SMTP ohne DNS, bestehende Portal-/JMAP-Sitzungen aus gesperrten Netzen werden
   abgewiesen (nicht gelöscht). Fix: IMAP/SMTP/ManageSieve geben `ip:port` weiter, das kannte der
   Honeypot nicht (Lockvogel-Login und Sperre griffen dort nicht). Integrationstests IMAP, SMTP, Webmail.
+- 29.12.: Protokoll erweitert: Client auch bei Logins (User-Agent, EHLO-Name, IMAP `ID`), Art des
+  versuchten Passworts (nie das Passwort), Land und Netzbetreiber aus einer lokalen Liste (IPtoASN).
 
 ## Offene Punkte
 

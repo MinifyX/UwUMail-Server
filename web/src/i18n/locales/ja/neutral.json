@@ -1703,6 +1703,14 @@
         "when": "日時",
         "what": "内容",
         "client": "クライアント",
+        "origin": "発信元",
+        "password": "試されたパスワード：{{kind}}",
+        "passwordKinds": {
+          "common": "よく知られた初期パスワード",
+          "domain": "当サーバーのドメイン名を含む",
+          "bait": "おとりの正しいパスワード",
+          "other": "その他"
+        },
         "filter": "絞り込む",
         "empty": {
           "title": "まだ何もありません",
@@ -3649,6 +3657,10 @@
         "redirectors": {
           "label": "短縮 URL（Rspamd）",
           "hint": "bit.ly などの短縮サービスを経由するリンクに0.5ポイント。サーバーがリンクを開くことはありません。"
+        },
+        "ip2asn": {
+          "label": "ハニーポットのアドレスの発信元（IPtoASN）",
+          "hint": "ハニーポットに記録されたアドレスの国とネットワーク事業者を表示します。照合はこのサーバー上で行い、アドレスが外部に送られることはありません。約11 MB を毎週、おとりがある間だけ取得します。"
         }
       },
       "key": "abuse.ch Auth-Key",
@@ -3657,6 +3669,7 @@
       "keyRemove": "キーを削除",
       "off": "オフ",
       "waitsForKey": "Auth-Key 待ち",
+      "waitsForTrap": "ハニーポットのおとり待ち",
       "notYet": "未取得",
       "failed": "前回の取得に失敗しました：{{error}}",
       "fetched_other": "{{entries}}件のエントリー · 取得：{{when}}",

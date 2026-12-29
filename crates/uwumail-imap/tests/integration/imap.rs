@@ -665,8 +665,13 @@ async fn a_decoy_login_sees_fake_mail_and_shuts_the_address_for_real_accounts() 
     server.store.add_honeypot_decoy("admin@example.net", "de").await.unwrap();
 
     let mut client = Client::connect_from(&server, "203.0.113.9:40000").await;
+    // The answer to ID says nothing about the honeypot and is the same before and after the login.
+    let (id, _) = client.command("ID (\"name\" \"Probe\" \"version\" \"1\")").await;
+    assert_eq!(id.len(), 1, "{id:?}");
+    assert_eq!(id[0].trim_end(), "* ID (\"name\" \"UwUMail\" \"vendor\" \"UwUMail\")");
     let (_, done) = client.command("LOGIN admin@example.net irgendwas").await;
     assert!(done.contains("OK"), "{done}");
+    assert_eq!(client.command("ID (\"name\" \"Other\")").await.0, id);
     // The fake mailbox holds 10 MB, so no bigger APPEND is read either.
     assert!(done.contains(&format!("APPENDLIMIT={}]", uwumail_store::HONEYPOT_QUOTA_BYTES)), "{done}");
     let (lines, done) = client.command("SELECT INBOX").await;
@@ -682,9 +687,14 @@ async fn a_decoy_login_sees_fake_mail_and_shuts_the_address_for_real_accounts() 
     client.command("LOGOUT").await;
 
     let mut client = Client::connect_from(&server, "203.0.113.9:40001").await;
+    client.command("ID (\"name\" \"Mini's app\")").await;
     let (_, denied) = client.command(&format!("LOGIN mini@example.org \"{PASSWORD}\"")).await;
     assert!(denied.contains("NO [AUTHENTICATIONFAILED]"), "{denied}");
     let events = server.store.honeypot_events(Some("203.0.113.9".into()), None, 100).await.unwrap();
-    assert!(events.iter().any(|e| e.kind == "login" && e.protocol == "imap"));
-    assert_eq!(events.iter().filter(|e| e.kind == "command").count(), 50);
+    let login = events.iter().find(|e| e.kind == "login" && e.protocol == "imap").expect("the login is logged");
+    assert_eq!((login.client.as_str(), login.detail.as_str()), ("name: Probe, version: 1", "other"));
+    let commands: Vec<_> = events.iter().filter(|e| e.kind == "command").collect();
+    assert_eq!(commands.len(), 50);
+    assert!(commands.iter().all(|e| e.client == "name: Other"), "an ID after the login has a line and stays");
+    assert!(events.iter().all(|e| !e.client.contains("Mini")), "nothing about a real account's login");
 }

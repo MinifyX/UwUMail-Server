@@ -93,6 +93,45 @@ async fn a_webmail_decoy_session_sees_the_fake_mailbox_and_nothing_else() {
     assert!(body.is_null(), "{body}");
 }
 
+/// "203.0.113.0 203.0.113.255 64496 NL EXAMPLE-NET - Example Hosting", tab-separated and gzipped.
+const NETWORKS: &[u8] = &[
+    0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x33, 0x32, 0x30, 0xd6, 0x33, 0xd0, 0x33, 0x34, 0x04,
+    0x92, 0x9c, 0x46, 0x70, 0xb6, 0x91, 0xa9, 0x29, 0xa7, 0x99, 0x89, 0x89, 0xa5, 0x19, 0xa7, 0x9f, 0x0f, 0xa7, 0x6b,
+    0x84, 0xa3, 0x6f, 0x80, 0x8f, 0xab, 0xae, 0x9f, 0x6b, 0x88, 0x82, 0xae, 0x82, 0x6b, 0x45, 0x62, 0x6e, 0x41, 0x4e,
+    0xaa, 0x82, 0x47, 0x7e, 0x71, 0x49, 0x66, 0x5e, 0x3a, 0x17, 0x00, 0xb7, 0xce, 0x52, 0x01, 0x41, 0x00, 0x00, 0x00,
+];
+
+#[tokio::test]
+async fn the_overview_says_where_addresses_come_from_only_with_a_list_and_a_trap() {
+    let (app, store, dir) = setup().await;
+    let (cookie, csrf) = admin(&app).await;
+    let mine = Some((cookie.as_str(), csrf.as_str()));
+    let feed = async || {
+        let (_, body, _) = call(&app, ADMIN, "GET", "/api/admin/spam/feeds", None, mine).await;
+        body["feeds"].as_array().unwrap().iter().find(|feed| feed["key"] == "ip2asn").unwrap().clone()
+    };
+    assert_eq!((&feed().await["active"], &feed().await["waitsForTrap"]), (&json!(false), &json!(true)));
+    let (status, ..) = call(&app, ADMIN, "POST", "/api/admin/spam/feeds/ip2asn/refresh", None, mine).await;
+    assert_eq!(status, StatusCode::CONFLICT, "nothing is downloaded without a trap");
+
+    store.add_honeypot_decoy("admin@example.org", "de").await.unwrap();
+    assert_eq!((&feed().await["active"], &feed().await["waitsForTrap"]), (&json!(true), &json!(false)));
+    try_login(&app, SCANNER, "admin@example.org", "irgendwas").await;
+    store.honeypot_log("192.168.1.5", "admin@example.org", "imap", "", "command", "NOOP").await.unwrap();
+    let overview = async || {
+        let (status, body, _) = call(&app, ADMIN, "GET", "/api/admin/honeypot", None, mine).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    };
+    let body = overview().await;
+    assert_eq!(body["origins"], json!({}), "no list yet");
+    assert_eq!(body["blocks"][0]["ip"], SCANNER);
+    std::fs::create_dir_all(dir.path().join("cache")).unwrap();
+    std::fs::write(dir.path().join("cache/ip2asn-combined.tsv.gz"), NETWORKS).unwrap();
+    let origin = json!({ "country": "NL", "asn": 64496, "operator": "EXAMPLE-NET - Example Hosting" });
+    assert_eq!(overview().await["origins"], json!({ SCANNER: origin }), "and none for the private address");
+}
+
 #[tokio::test]
 async fn an_admin_behind_a_blocked_network_can_still_lift_the_block_and_nothing_else() {
     let (app, store, _dir) = setup().await;

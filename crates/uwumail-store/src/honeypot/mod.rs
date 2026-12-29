@@ -7,6 +7,7 @@
 //! used to check a login (one hash) and to write the log.
 
 mod content;
+mod password_class;
 mod traps;
 
 pub(crate) use traps::note_sent;
@@ -227,7 +228,7 @@ pub struct HoneypotAlert {
 
 /// Cuts `text` to [`TEXT_MAX`] characters without control, direction-changing or invisible characters, so
 /// whatever an attacker typed shows as the text it is.
-pub(crate) fn clean(text: &str) -> String {
+pub fn clean(text: &str) -> String {
     text.chars().filter(|c| harmless(*c)).take(TEXT_MAX).collect()
 }
 
@@ -364,13 +365,15 @@ impl Store {
     }
 
     /// Checks the password of a trap (exactly one hash, as for any other login). When it fits,
-    /// blocks the network for real accounts, logs the login and hands out the fake account.
+    /// blocks the network for real accounts, logs the login and hands out the fake account. Of the
+    /// password only its class is logged ([`password_class`]).
     pub(crate) async fn honeypot_grant(
         &self,
         trap: Trap,
         password: &str,
         protocol: &str,
         ip: &str,
+        client: &str,
     ) -> Result<Option<(Store, Account)>> {
         let home = self.honeypot_home();
         let fits = match &trap.hash {
@@ -381,16 +384,44 @@ impl Store {
             Some(hash) => home.verify_password(password, Some(hash.clone())).await?,
         };
         if !fits {
-            home.honeypot_log(ip, &trap.login, protocol, "", "loginFailed", "").await?;
+            let class = home.password_class(password, &trap.login).await?;
+            home.honeypot_log(ip, &trap.login, protocol, client, "loginFailed", class).await?;
             return Ok(None);
         }
         if home.first_login_lately(ip, &trap.login, protocol) {
             home.honeypot_block(ip, &trap.login).await?;
-            home.honeypot_log(ip, &trap.login, protocol, "", "login", "").await?;
+            let class = match trap.hash {
+                Some(_) => "bait",
+                None => home.password_class(password, &trap.login).await?,
+            };
+            home.honeypot_log(ip, &trap.login, protocol, client, "login", class).await?;
         }
         let decoy = home.honeypot_store().await?;
         let account = home.decoy_account(&decoy, &trap).await?;
         Ok(Some((decoy, account)))
+    }
+
+    async fn password_class(&self, password: &str, login: &str) -> Result<&'static str> {
+        let domains = self
+            .read(|conn| {
+                let mut stmt = conn.prepare("SELECT name FROM domains")?;
+                let names = stmt.query_map([], |row| row.get(0))?;
+                Ok(names.collect::<rusqlite::Result<Vec<String>>>()?)
+            })
+            .await?;
+        Ok(password_class::class_of(password, login, &domains))
+    }
+
+    /// Whether there is a decoy or a bait at all.
+    pub async fn has_honeypot_traps(&self) -> Result<bool> {
+        self.read(|conn| {
+            Ok(conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM honeypot_decoys) OR EXISTS (SELECT 1 FROM honeypot_baits)",
+                [],
+                |row| row.get(0),
+            )?)
+        })
+        .await
     }
 
     /// JMAP and DAV send the password with every request; only the first login of a while is
@@ -442,7 +473,7 @@ impl Store {
             home.verify_password(password, None).await?;
             return Ok(HoneypotWebLogin::Refused);
         }
-        let Some((decoy, account)) = home.honeypot_grant(trap, password, "web", ip).await? else {
+        let Some((decoy, account)) = home.honeypot_grant(trap, password, "web", ip, user_agent).await? else {
             return Ok(HoneypotWebLogin::Refused);
         };
         let session = decoy.create_web_session(account.id, WEB_SESSION_SECS, ip, &clean(user_agent)).await?;
@@ -1195,6 +1226,7 @@ impl Store {
         password: &str,
         protocol: &str,
         ip: &str,
+        client: &str,
     ) -> Result<Option<Account>> {
         let home = self.honeypot_home();
         let trap = if PROTOCOLS.contains(&protocol) { home.honeypot_trap(login).await? } else { None };
@@ -1202,7 +1234,7 @@ impl Store {
             home.verify_password(password, None).await?;
             return Ok(None);
         };
-        Ok(home.honeypot_grant(trap, password, protocol, ip).await?.map(|(_, account)| account))
+        Ok(home.honeypot_grant(trap, password, protocol, ip, client).await?.map(|(_, account)| account))
     }
 }
 
@@ -1462,6 +1494,38 @@ mod tests {
         assert!(store.honeypot_alert(now() + ALERT_SECS + 1).await.unwrap().is_none());
         let last = &store.honeypot_events(None, None, 1).await.unwrap()[0];
         assert_eq!((last.kind.as_str(), last.client.as_str()), ("link", "Mozilla"));
+    }
+
+    #[tokio::test]
+    async fn a_login_line_names_the_program_and_the_kind_of_password_but_never_the_password() {
+        let (_dir, store, _) = server().await;
+        assert!(!store.has_honeypot_traps().await.unwrap());
+        store.add_honeypot_decoy("admin@example.org", "en").await.unwrap();
+        assert!(store.has_honeypot_traps().await.unwrap());
+        let (bait, right) = store.add_honeypot_bait("backup@example.org", "en").await.unwrap();
+        let agent = "Mail\u{202E}er\r\n/1.0";
+        let tries = [
+            ("admin@example.org", "Admin1!", "common"),
+            ("admin@example.org", "Example-Büro", "domain"),
+            ("admin@example.org", REAL_PASSWORD, "other"),
+            (bait.login.as_str(), REAL_PASSWORD, "other"),
+            (bait.login.as_str(), right.as_str(), "bait"),
+        ];
+        for (name, password, class) in tries {
+            store.authenticate_mail_with(name, password, AppScope::Mail, "imap", ATTACKER, agent).await.unwrap();
+            let events = store.honeypot_events(None, None, 1).await.unwrap();
+            assert_eq!((events[0].detail.as_str(), events[0].client.as_str()), (class, "Mailer/1.0"), "{events:?}");
+        }
+        let lines = store.honeypot_events(None, None, 100).await.unwrap();
+        let lines = serde_json::to_string(&lines).unwrap();
+        assert!(!lines.contains("Seifenblase") && !lines.contains(&right), "{lines}");
+
+        // The fake store's own check, as behind JMAP and DAV, and the webmail's.
+        let fake = store.honeypot_store().await.unwrap();
+        fake.authenticate_mail_with("admin@example.org", "x", AppScope::Dav, "dav", ATTACKER, "DAVx5").await.unwrap();
+        store.honeypot_web_login("admin@example.org", "x", ATTACKER, "Firefox").await.unwrap();
+        let events = store.honeypot_events(None, None, 2).await.unwrap();
+        assert_eq!((events[1].client.as_str(), events[0].client.as_str()), ("DAVx5", "Firefox"));
     }
 
     #[tokio::test]

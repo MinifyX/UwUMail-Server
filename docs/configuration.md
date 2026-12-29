@@ -434,6 +434,7 @@ bad_subjects = true           # spam subjects (mailcow)
 disposable = true             # throwaway address domains (Rspamd)
 freemail = true               # freemail providers (Rspamd)
 redirectors = true            # link shorteners (Rspamd)
+ip2asn = true                 # origin of addresses in the honeypot's log (iptoasn.com), only with a decoy or bait
 # abuse_ch_key = "..."        # from auth.abuse.ch; free for non-commercial use only
 
 [spam.antivirus]              # ClamAV beside the server, see antivirus.md

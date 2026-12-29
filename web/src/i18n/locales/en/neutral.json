@@ -1745,6 +1745,14 @@
         "when": "When",
         "what": "What",
         "client": "Client",
+        "origin": "Origin",
+        "password": "Password tried: {{kind}}",
+        "passwordKinds": {
+          "common": "a common default password",
+          "domain": "contains our domain's name",
+          "bait": "the right bait password",
+          "other": "something else"
+        },
         "filter": "Filter",
         "empty": {
           "title": "Nothing yet",
@@ -3724,6 +3732,10 @@
         "redirectors": {
           "label": "Link shorteners (Rspamd)",
           "hint": "0.5 points for links through shorteners like bit.ly. The server never opens the links."
+        },
+        "ip2asn": {
+          "label": "Origin of addresses in the honeypot (IPtoASN)",
+          "hint": "Shows the country and network operator of an address in the honeypot. Looked up on this server; no address is ever sent anywhere. About 11 MB, fetched weekly, only while there is a decoy or bait."
         }
       },
       "key": "abuse.ch Auth-Key",
@@ -3732,6 +3744,7 @@
       "keyRemove": "Remove key",
       "off": "Switched off",
       "waitsForKey": "Waits for the Auth-Key",
+      "waitsForTrap": "Waits for a decoy or bait in the honeypot",
       "notYet": "Not fetched yet",
       "failed": "The last fetch failed: {{error}}",
       "fetched_one": "{{entries}} entry · fetched {{when}}",

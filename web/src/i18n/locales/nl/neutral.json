@@ -1745,6 +1745,14 @@
         "when": "Wanneer",
         "what": "Wat",
         "client": "Client",
+        "origin": "Herkomst",
+        "password": "Geprobeerd wachtwoord: {{kind}}",
+        "passwordKinds": {
+          "common": "een bekend standaardwachtwoord",
+          "domain": "bevat de naam van ons domein",
+          "bait": "het juiste wachtwoord van de lokgegevens",
+          "other": "iets anders"
+        },
         "filter": "Filteren",
         "empty": {
           "title": "Nog niets",
@@ -3724,6 +3732,10 @@
         "redirectors": {
           "label": "Linkverkorters (Rspamd)",
           "hint": "0,5 punt voor links via verkorters zoals bit.ly. De server opent de links nooit."
+        },
+        "ip2asn": {
+          "label": "Herkomst van adressen in de honeypot (IPtoASN)",
+          "hint": "Toont het land en de netwerkbeheerder van een adres in de honeypot. Het opzoeken gebeurt op deze server; er wordt nooit een adres verstuurd. Ongeveer 11 MB, wekelijks opgehaald en alleen zolang er een lokaccount of lokgegevens zijn."
         }
       },
       "key": "abuse.ch Auth-Key",
@@ -3732,6 +3744,7 @@
       "keyRemove": "Sleutel verwijderen",
       "off": "Uitgeschakeld",
       "waitsForKey": "Wacht op de Auth-Key",
+      "waitsForTrap": "Wacht op een lokaccount of lokgegevens in de honeypot",
       "notYet": "Nog niet opgehaald",
       "failed": "Het laatste ophalen is mislukt: {{error}}",
       "fetched_one": "{{entries}} vermelding · opgehaald {{when}}",

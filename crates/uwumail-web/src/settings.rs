@@ -97,6 +97,7 @@ pub const SETTINGS: &[SettingSpec] = &[
     spec("spam.feeds.disposable", SettingKind::Bool),
     spec("spam.feeds.freemail", SettingKind::Bool),
     spec("spam.feeds.redirectors", SettingKind::Bool),
+    spec("spam.feeds.ip2asn", SettingKind::Bool),
     spec("spam.feeds.abuse_ch_key", SettingKind::Secret),
     spec("spam.antivirus.enabled", SettingKind::Bool),
     spec("spam.antivirus.address", SettingKind::Text),
