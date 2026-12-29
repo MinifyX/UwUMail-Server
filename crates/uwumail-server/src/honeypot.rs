@@ -322,9 +322,16 @@ mod tests {
         assert_eq!(call(&app, request, Body::empty()).await.0, StatusCode::OK, "nobody is locked out");
 
         // The decoy takes any password and shows a mailbox full of mail.
-        let (status, session, _) =
-            call(&app, Request::get("/jmap/session").header(header::AUTHORIZATION, &decoy), Body::empty()).await;
+        let (status, session, _) = call(
+            &app,
+            Request::get("/jmap/session").header(header::AUTHORIZATION, &decoy).header(header::USER_AGENT, "Probe/1"),
+            Body::empty(),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{session}");
+        let events = store.honeypot_events(None, None, 50).await.unwrap();
+        let login = events.iter().find(|event| event.kind == "login").expect("the login is logged");
+        assert_eq!(login.client, "Probe/1");
         let account = session["primaryAccounts"]["urn:ietf:params:jmap:mail"].as_str().unwrap().to_owned();
         let (status, response) = jmap(
             &app,

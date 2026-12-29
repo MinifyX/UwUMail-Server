@@ -1678,6 +1678,8 @@ export interface FeedStatus {
   source: string;
   page: string;
   needsKey: boolean;
+  /** Switched on, but only fetched once the honeypot has a decoy or bait. */
+  waitsForTrap: boolean;
   intervalSecs: number;
   active: boolean;
   fetchedAt: number | null;
@@ -2496,8 +2498,10 @@ export interface HoneypotEvent {
   ip: string;
   login: string;
   protocol: string;
+  /** What the program said it is: User-Agent, EHLO name or IMAP ID. */
   client: string;
   kind: string;
+  /** For a login the class of the password tried (common, domain, bait, other), never the password. */
   detail: string;
   /** The mail it tried to send is kept: `/api/admin/honeypot/mails/{id}`. */
   mail: boolean;
@@ -2549,6 +2553,14 @@ export interface TrapCatches {
   lastAt: number;
 }
 
+/** Where an address comes from, looked up in a list on the server. */
+export interface AddressOrigin {
+  /** ISO 3166 code, or empty. */
+  country: string;
+  asn: number;
+  operator: string;
+}
+
 export interface HoneypotView {
   decoys: HoneypotTrap[];
   baits: HoneypotTrap[];
@@ -2556,6 +2568,8 @@ export interface HoneypotView {
   suggestions: string[];
   events: HoneypotEvent[];
   blocks: HoneypotBlock[];
+  /** By address of the events and blocks; unknown addresses are missing. */
+  origins: Partial<Record<string, AddressOrigin>>;
   trapCatches: TrapCatches[];
   trapBlocks: TrapBlock[];
   languages: string[];

@@ -116,6 +116,33 @@ appointments, all on reserved names (`example.com`, `*.example`). Some messages
 hold bait links `/l/<token>`; opening one is logged, raises the alarm and
 always shows the same harmless page, whether the token exists or not.
 
+### What is recorded
+
+Each log line has the time, address, login, protocol, what was done, and:
+
+- **Program:** what the client says it is, which it can make up: the
+  `User-Agent` for web, JMAP and DAV, the `EHLO` name for SMTP submission, the
+  `ID` command for IMAP. An `ID` sent after the login is on its own line and
+  the lines after it. A real account's `ID` is dropped with the connection
+  and never logged.
+- **Kind of password,** in the login line, never the password, a part of it,
+  its length or a hash, as somebody real may have mistyped a login name:
+  `common` (a short built-in list of default passwords, also with digits or
+  signs at the end, digit rows, the login or its local part), `domain`
+  (contains the name of one of our domains; its parts without the ending
+  count from 4 letters on, except host names such as `mail` or `newsletter`), `bait` (a bait's own password), else `other`. Common means
+  guessing; `domain` means somebody tries this server in particular.
+- **Country and network operator** of the address, for blocks too. The portal
+  looks them up when the page is opened, in a list the server downloaded, so
+  no attacker's address is ever sent anywhere and older lines have them as
+  well. The list is [IPtoASN's](https://iptoasn.com/) (public domain, PDDL
+  1.0; about 11 MB packed), fetched weekly like the other
+  [built-in lists](spam-filter.md#built-in-lists) and only while there is a
+  decoy or bait; within ten minutes after the first one is made. Switch:
+  `spam.feeds.ip2asn`. Without the list, for private addresses and for ones
+  nobody announces, the page shows none. It says where the network is
+  registered, not where the person sits.
+
 ### Reaction
 
 - Every step is logged: logins, IMAP commands, JMAP methods, DAV requests,

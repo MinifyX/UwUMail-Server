@@ -352,7 +352,8 @@ impl Authenticator {
         // lifetime (security-audit-0.5.2 S-21).
         let started = Instant::now();
         let started_unix = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-        let checked = self.store.authenticate_mail(login, password, self.scope, self.protocol, &ip).await;
+        let agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
+        let checked = self.store.authenticate_mail_with(login, password, self.scope, self.protocol, &ip, agent).await;
         drop(attempt);
         match checked {
             // Only the honeypot's own router serves a decoy (the HTTP switch sends it there first);

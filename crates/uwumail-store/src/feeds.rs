@@ -28,7 +28,7 @@ impl Store {
         self.read(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT s.key, s.fetched_at, s.changed_at, s.validator, s.error,
-                        (SELECT COUNT(*) FROM feed_entries e WHERE e.key = s.key)
+                        COALESCE(s.entries, (SELECT COUNT(*) FROM feed_entries e WHERE e.key = s.key))
                  FROM feed_state s ORDER BY s.key",
             )?;
             let rows = stmt.query_map([], |row| {
@@ -66,6 +66,22 @@ impl Store {
                 "INSERT INTO list_versions (name, version) VALUES (?1, 1)
                  ON CONFLICT (name) DO UPDATE SET version = version + 1",
                 [FEEDS],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Notes a fresh fetch of a list the caller keeps in a file, with `entries` in it.
+    pub async fn feed_file_replaced(&self, key: &str, entries: usize, validator: Option<String>) -> Result<()> {
+        let key = key.to_owned();
+        self.write(move |tx| {
+            tx.execute(
+                "INSERT INTO feed_state (key, fetched_at, changed_at, validator, error, entries)
+                 VALUES (?1, ?2, ?2, ?3, NULL, ?4)
+                 ON CONFLICT (key) DO UPDATE SET fetched_at = ?2, changed_at = ?2, validator = ?3, error = NULL,
+                     entries = ?4",
+                params![key, now(), validator, entries as i64],
             )?;
             Ok(())
         })

@@ -158,6 +158,8 @@ pub struct Session<R, W> {
     decoy: Option<std::sync::Arc<uwumail_store::HoneypotSession>>,
     /// Commands of the decoy session logged so far; see [`DECOY_COMMANDS_LOGGED`].
     decoy_logged: u32,
+    /// What the client says it is (`ID`), for the honeypot's log only.
+    client_id: String,
 }
 
 /// The commands one decoy session logs at most: each log line is a write on the main store, and
@@ -168,6 +170,8 @@ const DECOY_COMMANDS_LOGGED: u32 = 50;
 fn describe(body: &CommandBody) -> String {
     match body {
         CommandBody::Append { mailbox, message, .. } => format!("Append {mailbox:?} ({} bytes)", message.len()),
+        // Shown as the line's client already.
+        CommandBody::Id(_) => "Id".into(),
         // The store shortens it further; a command line is bounded already.
         other => format!("{other:?}"),
     }
@@ -226,6 +230,7 @@ where
             unauthenticated_since: tokio::time::Instant::now(),
             decoy: None,
             decoy_logged: 0,
+            client_id: String::new(),
         }
     }
 
@@ -389,7 +394,7 @@ where
                 | CommandBody::Check
         );
         match &command.body {
-            CommandBody::Capability | CommandBody::Noop | CommandBody::Logout | CommandBody::Id => {}
+            CommandBody::Capability | CommandBody::Noop | CommandBody::Logout | CommandBody::Id(_) => {}
             CommandBody::Login { .. } | CommandBody::Authenticate { .. } | CommandBody::StartTls if authenticated => {
                 self.send(format!("{tag} BAD Already logged in\r\n").as_bytes()).await?;
                 return Ok(Flow::Continue);
@@ -420,6 +425,11 @@ where
             self.recheck_rights(!closing).await?;
         }
 
+        if let CommandBody::Id(id) = &command.body
+            && !id.is_empty()
+        {
+            self.client_id.clone_from(id);
+        }
         if self.decoy.is_some()
             && self.decoy_logged < DECOY_COMMANDS_LOGGED
             && let Some(account) = &self.account
@@ -427,7 +437,7 @@ where
             self.decoy_logged += 1;
             let detail = describe(&command.body);
             let (ip, login) = (self.peer.ip().to_string(), account.login.clone());
-            if let Err(err) = self.store.honeypot_log(&ip, &login, "imap", "", "command", &detail).await {
+            if let Err(err) = self.store.honeypot_log(&ip, &login, "imap", &self.client_id, "command", &detail).await {
                 tracing::warn!(%err, "honeypot log failed");
             }
         }
@@ -452,7 +462,7 @@ where
                 return Ok(Flow::Logout);
             }
             CommandBody::StartTls => Ok(format!("{tag} BAD The connection is encrypted already\r\n")),
-            CommandBody::Id => {
+            CommandBody::Id(_) => {
                 self.send(b"* ID (\"name\" \"UwUMail\" \"vendor\" \"UwUMail\")\r\n").await?;
                 Ok(format!("{tag} OK Id completed\r\n"))
             }
@@ -691,7 +701,8 @@ where
             return Ok(Flow::Continue);
         };
         let peer = self.peer.to_string();
-        let checked = self.store.authenticate_mail(username, password, AppScope::Mail, "imap", &peer).await;
+        let checked =
+            self.store.authenticate_mail_with(username, password, AppScope::Mail, "imap", &peer, &self.client_id).await;
         drop(attempt);
         self.finish_login(tag, username, checked, None).await
     }

@@ -763,8 +763,22 @@ impl Store {
         protocol: &str,
         ip: &str,
     ) -> Result<MailAuth> {
+        self.authenticate_mail_with(login, password, scope, protocol, ip, "").await
+    }
+
+    /// [`Store::authenticate_mail`] with what the program says it is (`User-Agent`, `EHLO` name, IMAP
+    /// `ID`). Only the honeypot's log gets it; for a real account it goes nowhere.
+    pub async fn authenticate_mail_with(
+        &self,
+        login: &str,
+        password: &str,
+        scope: AppScope,
+        protocol: &str,
+        ip: &str,
+        client: &str,
+    ) -> Result<MailAuth> {
         if self.is_honeypot() {
-            return Ok(match self.decoy_login(login, password, protocol, ip).await? {
+            return Ok(match self.decoy_login(login, password, protocol, ip, client).await? {
                 Some(account) => MailAuth::Ok {
                     account,
                     app_password: None,
@@ -774,8 +788,10 @@ impl Store {
                 None => MailAuth::Denied(MailAuthDenied::Invalid),
             });
         }
-        let auth =
-            self.check_mail_login(login, password, scope, protocol, ip).await.map(|auth| self.honeypot_gate(auth, ip));
+        let auth = self
+            .check_mail_login(login, password, scope, protocol, ip, client)
+            .await
+            .map(|auth| self.honeypot_gate(auth, ip));
         if let Ok(MailAuth::Denied(_)) = &auth {
             self.stats().count(crate::Stat::login_failed(protocol));
         }
@@ -797,6 +813,7 @@ impl Store {
         scope: AppScope,
         protocol: &str,
         ip: &str,
+        client: &str,
     ) -> Result<MailAuth> {
         let typed = login.to_owned();
         let login = login_key(login).unwrap_or_default();
@@ -859,7 +876,7 @@ impl Store {
                     self.verify_password(password, None).await?;
                     return Ok(MailAuth::Denied(MailAuthDenied::Invalid));
                 };
-                return Ok(match self.honeypot_grant(trap, password, protocol, ip).await? {
+                return Ok(match self.honeypot_grant(trap, password, protocol, ip, client).await? {
                     Some((store, account)) => MailAuth::Decoy(Box::new(crate::Decoy {
                         store,
                         account,

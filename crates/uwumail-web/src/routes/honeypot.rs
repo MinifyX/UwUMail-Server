@@ -34,6 +34,10 @@ pub async fn overview(
 ) -> ApiResult<Json<Value>> {
     let store = web.store();
     let nonempty = |value: Option<String>| value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    let events = store.honeypot_events(nonempty(filter.ip), nonempty(filter.login), EVENTS_SHOWN).await?;
+    let blocks = store.honeypot_blocks().await?;
+    let addresses = events.iter().map(|event| &event.ip).chain(blocks.iter().map(|block| &block.ip));
+    let origins = web.smtp().origins(addresses.filter_map(|ip| ip.parse().ok())).await;
     Ok(Json(json!({
         "decoys": store.honeypot_decoys().await?,
         "baits": store.honeypot_baits().await?,
@@ -43,8 +47,9 @@ pub async fn overview(
             .into_iter()
             .filter(|login| !directory_may_own(&web, login))
             .collect::<Vec<_>>(),
-        "events": store.honeypot_events(nonempty(filter.ip), nonempty(filter.login), EVENTS_SHOWN).await?,
-        "blocks": store.honeypot_blocks().await?,
+        "events": events,
+        "blocks": blocks,
+        "origins": origins,
         "trapCatches": store.trap_catches().await?,
         "trapBlocks": store.trap_blocks(crate::health::unix_now()).await?,
         "languages": uwumail_store::HONEYPOT_LANGUAGES,

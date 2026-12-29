@@ -1703,6 +1703,14 @@
         "when": "时间",
         "what": "内容",
         "client": "客户端",
+        "origin": "来源",
+        "password": "尝试的密码：{{kind}}",
+        "passwordKinds": {
+          "common": "常见的默认密码",
+          "domain": "包含我们域名的名称",
+          "bait": "正确的诱饵密码",
+          "other": "其他"
+        },
         "filter": "筛选",
         "empty": {
           "title": "暂时没有",
@@ -3649,6 +3657,10 @@
         "redirectors": {
           "label": "短链接服务（Rspamd）",
           "hint": "经由 bit.ly 等短链接服务的链接加 0.5 分。服务器永远不会打开这些链接。"
+        },
+        "ip2asn": {
+          "label": "蜜罐中地址的来源（IPtoASN）",
+          "hint": "显示蜜罐中地址所属的国家/地区和网络运营商。查询只在本服务器上进行，绝不会向外发送任何地址。约 11 MB，每周获取一次，且仅在有诱饵时获取。"
         }
       },
       "key": "abuse.ch Auth-Key",
@@ -3657,6 +3669,7 @@
       "keyRemove": "移除密钥",
       "off": "已关闭",
       "waitsForKey": "等待 Auth-Key",
+      "waitsForTrap": "等待蜜罐中有诱饵",
       "notYet": "尚未获取",
       "failed": "上次获取失败：{{error}}",
       "fetched_other": "{{entries}} 个条目 · 获取于 {{when}}",

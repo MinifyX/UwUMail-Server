@@ -890,6 +890,7 @@ pub async fn spam(store: &Store, command: SpamCommand) -> anyhow::Result<()> {
         SpamCommand::Words(command) => words(store, command).await?,
         SpamCommand::Feeds => {
             let states = store.feed_states().await?;
+            let traps = store.has_honeypot_traps().await?;
             for feed in uwumail_smtp::FEEDS {
                 let state = states.iter().find(|state| state.key == feed.key);
                 let status = match state {
@@ -899,8 +900,12 @@ pub async fn spam(store: &Store, command: SpamCommand) -> anyhow::Result<()> {
                         None => format!("{} entries", state.entries),
                     },
                 };
-                let key = if feed.needs_key { " (needs spam.feeds.abuse_ch_key)" } else { "" };
-                println!("{:<15} {:<24} {status}{key}", feed.key, feed.source);
+                let needs = match feed.key {
+                    _ if feed.needs_key => " (needs spam.feeds.abuse_ch_key)",
+                    "ip2asn" if !traps => " (only with a honeypot decoy or bait)",
+                    _ => "",
+                };
+                println!("{:<15} {:<24} {status}{needs}", feed.key, feed.source);
             }
         }
     }

@@ -175,12 +175,15 @@ pub use held::{HeldSubmission, NewHeldSubmission};
 pub use honeypot::{
     Decoy, HONEYPOT_BLOCK_SECS, HONEYPOT_LANGUAGES, HONEYPOT_QUOTA_BYTES, HONEYPOT_RETENTION_SECS, HoneypotAlert,
     HoneypotBlock, HoneypotEvent, HoneypotMail, HoneypotSession, HoneypotTrap, HoneypotWebLogin, TRAP_BLOCK_SECS,
-    TRAP_KINDS, TrapBlock, TrapCatches, TrapKey,
+    TRAP_KINDS, TrapBlock, TrapCatches, TrapKey, clean as clean_foreign_text,
 };
 pub use imap::{DELETED_KEYWORD, FlagChange, ImapEmail, ImapMailbox, ImapMessage, ImapMessages, ImapStatus};
 pub use import::ImportProgress;
 pub use labels::{BASE_LABELS_VERSION, LabelSetup, LabelShot, LabelTokens, LabelTraining, LabelVector};
-pub use limiter::{Attempt, AuthLimiter, Block, Network, Reporter as BlockReporter, reason as block_reason};
+pub use limiter::{
+    Attempt, AuthLimiter, Block, Network, Reporter as BlockReporter, public as is_outside_address,
+    reason as block_reason,
+};
 pub use mail::{
     EmailSummary, IngestRequest, IngestedEmail, MAX_KEYWORDS_PER_EMAIL, Mailbox, MailboxRole, MailboxTarget,
     TestMessageStatus,

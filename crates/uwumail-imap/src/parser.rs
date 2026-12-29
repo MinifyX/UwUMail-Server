@@ -29,6 +29,16 @@ pub fn literal_announcement(line: &[u8]) -> Option<(usize, bool)> {
     Some((size, plus))
 }
 
+/// What is kept of an `ID` command; anybody may send one before logging in.
+const CLIENT_ID_MAX: usize = 300;
+
+/// The fields of an `ID` command as one line, without those that are `NIL`.
+fn client_id(fields: &[Option<String>]) -> String {
+    let known =
+        fields.as_chunks().0.iter().filter_map(|[key, value]| Some(format!("{}: {}", key.as_ref()?, value.as_ref()?)));
+    known.collect::<Vec<_>>().join(", ").chars().take(CLIENT_ID_MAX).collect()
+}
+
 /// How deeply a SEARCH key may nest.
 ///
 /// `(`, `NOT` and `OR` each make [`Parser::search_key`] call itself, and nothing else stopped it:
@@ -404,10 +414,8 @@ impl<'a> Parser<'a> {
             "EXPUNGE" => CommandBody::Expunge { uids: None },
             "ID" => {
                 self.sp()?;
-                if !self.try_keyword("NIL") {
-                    self.list_of(|p| p.nstring())?;
-                }
-                CommandBody::Id
+                let fields = if self.try_keyword("NIL") { Vec::new() } else { self.list_of(|p| p.nstring())? };
+                CommandBody::Id(client_id(&fields))
             }
             "LOGIN" => {
                 self.sp()?;
@@ -1288,8 +1296,15 @@ mod tests {
 
     #[test]
     fn id_and_enable() {
-        assert_eq!(parse("i ID (\"name\" \"iPhone Mail\" \"version\" NIL)\r\n"), CommandBody::Id);
-        assert_eq!(parse("i ID NIL\r\n"), CommandBody::Id);
+        assert_eq!(
+            parse("i ID (\"name\" \"iPhone Mail\" \"version\" NIL \"os\" \"iOS\")\r\n"),
+            CommandBody::Id("name: iPhone Mail, os: iOS".into())
+        );
+        let CommandBody::Id(long) = parse(&format!("i ID (\"name\" \"{}\")\r\n", "ü".repeat(4000))) else {
+            panic!("an ID")
+        };
+        assert_eq!(long.chars().count(), CLIENT_ID_MAX);
+        assert_eq!(parse("i ID NIL\r\n"), CommandBody::Id(String::new()));
         assert_eq!(
             parse("e ENABLE CONDSTORE qresync\r\n"),
             CommandBody::Enable(vec!["CONDSTORE".into(), "QRESYNC".into()])

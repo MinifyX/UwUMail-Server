@@ -596,6 +596,7 @@ providers under their terms.
 | Throwaway addresses (`disposable`) | [Rspamd](https://rspamd.com/) | daily | `DISPOSABLE_FROM`: the From domain or a parent of it is a throwaway service | +1.5 |
 | Freemail providers (`freemail`) | [Rspamd](https://rspamd.com/) | daily | `FREEMAIL_REPLYTO`: replies are meant to go to a freemail address although the sender has none | +2.0 |
 | Link shorteners (`redirectors`) | [Rspamd](https://rspamd.com/) | daily | `LINK_SHORTENER`: a link goes through a shortener or redirector | +0.5 |
+| Address origins (`ip2asn`) | [IPtoASN](https://iptoasn.com/), public domain (PDDL 1.0) | weekly | none: country and network operator in the [honeypot's log](honeypot.md#what-is-recorded) | – |
 
 - **abuse.ch** needs one's own Auth-Key from
   [auth.abuse.ch](https://auth.abuse.ch/). Its
@@ -609,6 +610,10 @@ providers under their terms.
 - **Links** are never opened: `LINK_SHORTENER` only looks at the host name.
   Reading a malware address list compares whole addresses, without the part
   after `#`.
+- **IPtoASN** (about 11 MB) is fetched only while the honeypot has a decoy or
+  bait. Addresses are looked up in the downloaded file on this server; none is
+  ever sent to the provider. The file lies in `cache/` of the data directory
+  and is not in backups.
 
 A fetch that fails, or brings no usable entries, keeps the values of the last
 good one and is tried again an hour later. The portal shows for each list how
@@ -703,6 +708,7 @@ bad_subjects = true
 disposable = true
 freemail = true
 redirectors = true
+ip2asn = true               # whose network an address is in, for the honeypot's log
 # abuse_ch_key = "..."      # from auth.abuse.ch, non-commercial use only
 ```
 

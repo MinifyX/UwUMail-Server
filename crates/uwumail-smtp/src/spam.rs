@@ -15,6 +15,7 @@ mod feeds;
 mod html;
 pub(crate) mod links;
 mod lists;
+mod networks;
 mod parcels;
 pub mod phishing;
 mod recheck;
@@ -26,6 +27,8 @@ pub use bayes::run_learning;
 pub(crate) use bayes::takes_more_ham;
 pub use feeds::{FEEDS, Feed, feed, run_list_updates};
 pub(crate) use feeds::{refresh_feed, refresh_word_source};
+pub use networks::Origin;
+pub(crate) use networks::Origins;
 pub use recheck::run_recheck;
 
 use std::net::{IpAddr, Ipv4Addr};

@@ -221,24 +221,24 @@ pub async fn admin_unsubscribe(
 async fn feeds_view(web: &Web) -> ApiResult<Value> {
     let config = web.smtp().spam_settings().feeds;
     let states = web.store().feed_states().await?;
-    let feeds: Vec<Value> = FEEDS
-        .iter()
-        .map(|feed| {
-            let state = states.iter().find(|state| state.key == feed.key);
-            json!({
+    let mut feeds = Vec::new();
+    for feed in FEEDS {
+        let state = states.iter().find(|state| state.key == feed.key);
+        let waits_for_trap = feed.active(&config) && web.smtp().feed_waits_for_trap(feed).await;
+        feeds.push(json!({
                 "key": feed.key,
                 "source": feed.source,
                 "page": feed.page,
                 "needsKey": feed.needs_key,
                 "intervalSecs": feed.interval_secs,
-                "active": feed.active(&config),
+                "active": feed.active(&config) && !waits_for_trap,
+                "waitsForTrap": waits_for_trap,
                 "fetchedAt": state.and_then(|state| state.fetched_at),
                 "changedAt": state.and_then(|state| state.changed_at),
                 "error": state.and_then(|state| state.error.clone()),
                 "entries": state.map_or(0, |state| state.entries),
-            })
-        })
-        .collect();
+        }));
+    }
     let key_set = config.abuse_ch_key.as_deref().is_some_and(|key| !key.trim().is_empty());
     Ok(json!({ "feeds": feeds, "abuseChKeySet": key_set }))
 }
@@ -256,8 +256,8 @@ pub async fn admin_refresh_feed(
 ) -> ApiResult<Json<Value>> {
     let feed = uwumail_smtp::feed(&key).ok_or_else(|| ApiError::NotFound(format!("built-in list {key}")))?;
     let config = web.smtp().spam_settings().feeds;
-    if !feed.active(&config) {
-        let message = format!("{} is switched off or waits for its Auth-Key", feed.source);
+    if !feed.active(&config) || web.smtp().feed_waits_for_trap(feed).await {
+        let message = format!("{} is switched off or waits for its Auth-Key or a honeypot trap", feed.source);
         return Err(ApiError::Rule("feedInactive", message));
     }
     let recent = web
