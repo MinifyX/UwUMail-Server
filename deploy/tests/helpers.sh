@@ -238,6 +238,7 @@ fail2ban-client() {
   refuses() { ! vpn_env_lines "$1" >/dev/null 2>&1; }
   check "host: a variable that is not on the list is refused" refuses '{"env":{"LD_PRELOAD":"/x"}}'
   check "host: a quote cannot end the value" refuses '{"env":{"OPENVPN_PASSWORD":"x'"'"'\nFOO=1"}}'
+  check "host: a backslash cannot escape the closing quote" refuses '{"env":{"OPENVPN_PASSWORD":"x\\"}}'
   check "host: a new line cannot start a variable" refuses '{"env":{"OPENVPN_PASSWORD":"x\nHTTPPROXY_LOG=on"}}'
   check "host: an unknown provider is refused" refuses '{"env":{"VPN_SERVICE_PROVIDER":"evil"}}'
   harmless() { printf '%s\n' "$1" | ovpn_is_harmless; }

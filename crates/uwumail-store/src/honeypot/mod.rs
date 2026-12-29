@@ -352,6 +352,12 @@ impl Store {
         Ok(self.honeypot_trap(login).await?.is_some())
     }
 
+    /// Hashes against nothing, for a trap's login that is refused without springing it: a quicker
+    /// answer than to any other wrong password would give the trap away.
+    pub async fn honeypot_refuse(&self) {
+        let _ = self.verify_password("", None).await;
+    }
+
     /// Checks the password of a trap (exactly one hash, as for any other login). When it fits,
     /// blocks the network for real accounts, logs the login and hands out the fake account.
     pub(crate) async fn honeypot_grant(

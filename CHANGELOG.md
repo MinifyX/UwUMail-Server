@@ -3,6 +3,26 @@
 Each release gets a section here before its tag is pushed; CI copies the section into the GitHub
 release. Versions follow semver; `-beta.N` versions are pre-releases.
 
+## Unreleased
+
+Findings of the audit of 29 December 2026.
+
+- Sending: the checks on who a message is from read it exactly as it goes out.
+- Forwarding to other servers: mail with broken line ends in its headers stays in the mailbox.
+- Outlook's winmail.dat: a series with very many exceptions is read in one go.
+- SMTP: a client that makes too many mistakes is really disconnected, and one that never pauses runs
+  into the time limit too.
+- Fetching from other providers: several people's mailboxes are fetched side by side, so a provider
+  that hardly answers holds up nobody else.
+- News: pages with an absurd number of links, tags or levels are left alone, and full texts are made
+  one at a time.
+- Gateway: a tunnel client has to show that its address is real before it gets a place, strangers have
+  five seconds, and one IPv6 site gets four places.
+- Honeypot: opening a link with a decoy's login in it no longer blocks the network.
+- AI assistants: attached pictures are read within limits, one at a time.
+- Downloads: a type with a comma is served as plain bytes.
+- VPN: a setting may not contain a backslash, which could end a line of `.env.vpn` early.
+
 ## 0.63.0
 
 **This update deletes data for good.** The PRM, Space and the receipts are gone from the server, and

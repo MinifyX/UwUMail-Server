@@ -190,7 +190,9 @@ impl Smtp {
     ) -> Result<Submitted, SubmitError> {
         let (internal_only, outside) = self.checked_account(&submission).await?;
         let Submission { account, mail_from, recipients, raw, env_id, trace } = submission;
-        let raw = headers::normalize_line_endings(&raw);
+        // The checks have to see the lines that go out: a lone CR becomes CRLF there (SMTP-9), and
+        // turned into one only afterwards it would add headers nobody checked.
+        let raw = headers::crlf_only(&raw);
         let (from, _) = claimed_addresses(&raw)?;
         // Our own people send viruses too, mostly without knowing. Turning one away here keeps it
         // out of other people's mailboxes and our name off their scanner's report.
@@ -309,7 +311,7 @@ impl Smtp {
         {
             return Err(SubmitError::ForbiddenFrom(mail_from.clone()));
         }
-        let raw = headers::normalize_line_endings(raw);
+        let raw = headers::crlf_only(raw);
         let (from, sender) = claimed_addresses(&raw)?;
         // Every address the message shows as its author or submitter must belong to this account,
         // so a login cannot send mail that displays as someone else.

@@ -336,6 +336,7 @@ impl Recurrence {
             2 => return None,
             _ => None,
         };
+        let modified: std::collections::HashSet<u32> = modified.into_iter().collect();
         let deleted_local =
             deleted.iter().filter(|d| !modified.contains(d)).take(1000).map(|d| minutes_1601(*d)).collect();
         Some(Recurrence {
@@ -766,6 +767,29 @@ mod tests {
             standard: Some(Transition { month: 10, week: 5, weekday: 0, hour: 3, minute: 0, second: 0 }),
             daylight: Some(Transition { month: 3, week: 5, weekday: 0, hour: 2, minute: 0, second: 0 }),
         }
+    }
+
+    /// Two long lists of dates were once compared each with each: hours for one mail.
+    #[test]
+    fn long_lists_of_exceptions_cost_no_time() {
+        const DATES: u32 = 1_000_000;
+        let mut data = vec![4, 0x30, 4, 0x30];
+        data.extend([0x0A, 0x20, 0, 0, 0, 0]);
+        for value in [0, 1440, 0, 0x2023, 0, 0, DATES] {
+            data.extend(u32::to_le_bytes(value));
+        }
+        for _ in 0..DATES {
+            data.extend(7u32.to_le_bytes());
+        }
+        data.extend(DATES.to_le_bytes());
+        for n in 0..DATES {
+            data.extend((if n + 1 == DATES { 7 } else { n + 8 }).to_le_bytes());
+        }
+        data.extend([0; 24]);
+        let started = std::time::Instant::now();
+        let found = Recurrence::parse(&data).expect("a daily series");
+        assert_eq!((found.frequency, found.deleted_local.len()), ("DAILY", 0));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
     }
 
     #[test]

@@ -11,7 +11,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
-use tokio::time::timeout;
+use tokio::time::{timeout, timeout_at};
 use uwumail_tunnel::proto::{
     self, GatewayMessage, Hello, HelloReply, Refusal, ServerMessage, Service, VERSION, Welcome,
 };
@@ -23,8 +23,10 @@ use crate::logs::LogQueue;
 use crate::machine::Machine;
 use crate::state::{Pairing, State};
 
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a tunnel may take from its first packet to a complete hello; strangers get less, since
+/// each holds one of a few places meanwhile.
+const HELLO_TIMEOUT: Duration = Duration::from_secs(20);
+const STRANGER_HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 /// How often the gateway looks whether the pairing changed on disk (`uwumail-gateway unpair`).
 const PAIRING_CHECK: Duration = Duration::from_secs(2);
 /// How often the machine's state goes to the server for the portal. The report behind it is
@@ -42,6 +44,7 @@ const LOG_BATCH_DELAY: Duration = Duration::from_secs(1);
 /// minute (security-audit-0.16.0 GW-5).
 const MAX_UNPAIRED_HANDSHAKES: usize = 16;
 const MAX_UNPAIRED_PER_NETWORK: usize = 2;
+const MAX_UNPAIRED_PER_SITE: usize = 4;
 const UNPAIRED_PER_MINUTE: u32 = 20;
 const MAX_REFUSALS: u32 = 10;
 const REFUSAL_WINDOW: Duration = Duration::from_secs(600);
@@ -165,7 +168,12 @@ pub async fn start_with_logs(
         hostname: RwLock::new(hostname),
         pairing_lock: tokio::sync::Mutex::new(()),
         refusals: Mutex::new(HashMap::new()),
-        handshakes: Handshakes::new(MAX_UNPAIRED_HANDSHAKES, MAX_UNPAIRED_PER_NETWORK, UNPAIRED_PER_MINUTE),
+        handshakes: Handshakes::new(
+            MAX_UNPAIRED_HANDSHAKES,
+            MAX_UNPAIRED_PER_NETWORK,
+            MAX_UNPAIRED_PER_SITE,
+            UNPAIRED_PER_MINUTE,
+        ),
         turned_away: Mutex::new(HashMap::new()),
         logs,
     });
@@ -338,6 +346,12 @@ async fn accept_tunnels(shared: Arc<Shared>, endpoint: Endpoint, mut shutdown: w
         tokio::select! {
             incoming = endpoint.accept() => match incoming {
                 Some(incoming) => {
+                    // A forged source address must not take a place, or pass for the paired server:
+                    // QUIC first has the sender show that it receives there.
+                    if !incoming.remote_address_validated() && incoming.may_retry() {
+                        let _ = incoming.retry();
+                        continue;
+                    }
                     // The paired server's own address never waits behind strangers; everyone else
                     // gets a few handshakes at once, and no more (GW-5).
                     let ip = incoming.remote_address().ip().to_canonical();
@@ -368,12 +382,14 @@ async fn accept_tunnels(shared: Arc<Shared>, endpoint: Endpoint, mut shutdown: w
 async fn handle_tunnel(shared: Arc<Shared>, incoming: Incoming, slot: Option<HandshakeSlot>) {
     let remote = incoming.remote_address();
     let ip = remote.ip().to_canonical();
+    let patience = if slot.is_some() { STRANGER_HELLO_TIMEOUT } else { HELLO_TIMEOUT };
+    let deadline = tokio::time::Instant::now() + patience;
     // A handshake that fails is not held against the address it claims to come from. QUIC answers
     // the very first packet before its sender has shown that it can receive anything there, so a
     // forged first packet per attempt -- or a neighbour behind the same carrier-grade NAT -- could
     // otherwise run the count up and lock the paired server out of its own gateway
     // (security-audit-0.16.0 GW-1).
-    let connection = match timeout(HANDSHAKE_TIMEOUT, incoming).await {
+    let connection = match timeout_at(deadline, incoming).await {
         Ok(Ok(connection)) => connection,
         Ok(Err(err)) => {
             tracing::debug!(%remote, %err, "a tunnel handshake failed");
@@ -392,7 +408,7 @@ async fn handle_tunnel(shared: Arc<Shared>, incoming: Incoming, slot: Option<Han
         connection.close(CLOSE_REFUSED, b"refused too often, try again later");
         return;
     }
-    let (send, recv) = match timeout(HELLO_TIMEOUT, connection.accept_bi()).await {
+    let (send, recv) = match timeout_at(deadline, connection.accept_bi()).await {
         Ok(Ok(streams)) => streams,
         _ => {
             connection.close(CLOSE_REFUSED, b"no hello");
@@ -400,7 +416,7 @@ async fn handle_tunnel(shared: Arc<Shared>, incoming: Incoming, slot: Option<Han
         }
     };
     let mut control = TunnelStream::new(send, recv);
-    let hello: Hello = match timeout(HELLO_TIMEOUT, proto::read_message(&mut control)).await {
+    let hello: Hello = match timeout_at(deadline, proto::read_message(&mut control)).await {
         Ok(Ok(hello)) => hello,
         _ => {
             connection.close(CLOSE_REFUSED, b"no hello");

@@ -742,6 +742,12 @@ impl Session {
                 deadline = now + TRANSFER_LIMIT;
             }
             let left = deadline.saturating_duration_since(now);
+            // A read that has bytes waiting wins against a timeout of nothing, so a client that
+            // never stops talking is only caught here.
+            if left.is_zero() {
+                let _ = self.reply("421 4.4.2 Session took too long, closing connection\r\n").await;
+                return Ok(());
+            }
             let read = match timeout(idle.min(left), self.stream().read(&mut buf)).await {
                 Ok(Ok(0)) => return Ok(()),
                 Ok(Ok(n)) => n,
@@ -894,6 +900,10 @@ impl Session {
                             _ => {}
                         }
                     }
+                }
+                // `error` has said goodbye already, whichever command it was that went too far.
+                if self.errors >= MAX_ERRORS {
+                    return Ok(());
                 }
                 // A BDAT chunk may be empty (`BDAT 0 LAST` ends many a message): it is complete
                 // without another byte, so it is taken now rather than after a read that never comes.

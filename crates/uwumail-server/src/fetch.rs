@@ -24,10 +24,13 @@
 //!   only when it is asked for, and then the way the migration import copies a mailbox: with its
 //!   own date, not judged again, and never twice -- see [`take_backlog`].
 
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail};
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
+use tokio::task::JoinSet;
 use uwumail_smtp::{FetchedMailbox, Smtp, Taken};
 use uwumail_store::{
     AfterFetch, BlobHash, FetchAccount, FetchFolder, FetchSecurity, IngestRequest, MailboxRole, MailboxTarget, Store,
@@ -45,6 +48,8 @@ const TICK: Duration = Duration::from_secs(30);
 const PER_RUN: usize = 200;
 /// How long one account's run may take before it is cut short and continued next time.
 const RUN_LIMIT: Duration = Duration::from_secs(300);
+/// Accounts fetched side by side.
+const AT_ONCE: usize = 8;
 
 /// Where to really connect instead of to the provider named in the fetch account. Always `None`
 /// outside tests, where the provider is a server of ours on localhost with a certificate it made
@@ -56,13 +61,18 @@ pub(crate) struct Detour {
     pub roots: rustls::RootCertStore,
 }
 
-/// Fetches from every mailbox whose turn it is, until `shutdown` changes.
+/// Fetches from every mailbox whose turn it is, until `shutdown` changes. One person's accounts go
+/// one after another, several people's side by side: a provider that hardly answers holds up nobody
+/// else's mail.
 pub async fn run_fetchers(
     store: Store,
     smtp: Smtp,
     egress: uwumail_smtp::egress::Egress,
     mut shutdown: watch::Receiver<bool>,
 ) {
+    let slots = Arc::new(Semaphore::new(AT_ONCE));
+    let busy: Arc<Mutex<HashSet<i64>>> = Arc::default();
+    let mut runs = JoinSet::new();
     loop {
         let due = match store.fetch_accounts_due().await {
             Ok(due) => due,
@@ -71,56 +81,94 @@ pub async fn run_fetchers(
                 Vec::new()
             }
         };
+        let mut people: BTreeMap<i64, Vec<FetchAccount>> = BTreeMap::new();
         for account in due {
-            if *shutdown.borrow() {
-                return;
-            }
-            let address = account.address.clone();
-            let id = account.id;
-            let owner = account.account_id;
-            let backlog = account.backlog_at.is_some();
-            let unproven = account.send_enabled && !account.sender_verified;
-            let run = tokio::time::timeout(
-                RUN_LIMIT,
-                run_once(&store, &smtp, account, None, Some(egress.dialer(uwumail_smtp::egress::Purpose::Fetch))),
-            );
-            let (fetched, error) = match run.await {
-                Ok(Ok(fetched)) => (fetched, None),
-                Ok(Err(err)) => {
-                    tracing::warn!(%address, err = %format!("{err:#}"), "fetching mail failed");
-                    (0, Some(format!("{err:#}")))
-                }
-                Err(_) => {
-                    tracing::warn!(%address, "fetching mail took too long and was cut short");
-                    (0, Some("the provider took too long to answer".to_owned()))
-                }
-            };
-            let went_well = error.is_none();
-            if let Err(err) = store.note_fetch_run(id, fetched, error).await {
-                tracing::warn!(%address, %err, "writing down how a fetch run went failed");
-            }
-            // An address that may send but has not shown it is the owner's gets its code by mail;
-            // a later run finds it in what it brings (docs/fetch.md, security audit 2026-11 M-01).
-            if went_well && unproven {
-                smtp.ask_for_sender_proof(id).await;
-            }
-            // While the mail that was already there is still coming, the next portion follows on
-            // the next tick instead of waiting out the interval. Only after a run that went well: a
-            // provider that is down is not asked every thirty seconds.
-            if backlog
-                && went_well
-                && matches!(store.fetch_account(owner, id).await, Ok(Some(account)) if account.backlog_at.is_some())
-            {
-                let _ = store.fetch_account_due_now(owner, id).await;
-            }
+            people.entry(account.account_id).or_default().push(account);
         }
+        for (owner, accounts) in people {
+            // Still at it since an earlier look: what is left is due again when that is done.
+            if !busy.lock().expect("busy fetchers poisoned").insert(owner) {
+                continue;
+            }
+            let guard = Busy { people: busy.clone(), owner };
+            let (store, smtp, egress) = (store.clone(), smtp.clone(), egress.clone());
+            let (slots, shutdown) = (slots.clone(), shutdown.clone());
+            runs.spawn(async move {
+                let _guard = guard;
+                for account in accounts {
+                    // Asked for anew for each account, so whoever has many waits in line again.
+                    let Ok(_slot) = slots.acquire().await else { return };
+                    if *shutdown.borrow() {
+                        return;
+                    }
+                    fetch_one(&store, &smtp, &egress, account).await;
+                }
+            });
+        }
+        while runs.try_join_next().is_some() {}
         if let Err(err) = store.prune_fetch_seen().await {
             tracing::debug!(%err, "forgetting old fetched messages failed");
         }
         tokio::select! {
             _ = tokio::time::sleep(TICK) => {}
-            _ = shutdown.changed() => return,
+            _ = shutdown.changed() => break,
         }
+    }
+    // What is under way ends properly; nothing new begins.
+    while runs.join_next().await.is_some() {}
+}
+
+/// One person whose accounts are being fetched. Off the list again when dropped, however it ends.
+struct Busy {
+    people: Arc<Mutex<HashSet<i64>>>,
+    owner: i64,
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.people.lock().expect("busy fetchers poisoned").remove(&self.owner);
+    }
+}
+
+/// One run of one fetch account, and what is written down about it.
+async fn fetch_one(store: &Store, smtp: &Smtp, egress: &uwumail_smtp::egress::Egress, account: FetchAccount) {
+    let address = account.address.clone();
+    let id = account.id;
+    let owner = account.account_id;
+    let backlog = account.backlog_at.is_some();
+    let unproven = account.send_enabled && !account.sender_verified;
+    let run = tokio::time::timeout(
+        RUN_LIMIT,
+        run_once(store, smtp, account, None, Some(egress.dialer(uwumail_smtp::egress::Purpose::Fetch))),
+    );
+    let (fetched, error) = match run.await {
+        Ok(Ok(fetched)) => (fetched, None),
+        Ok(Err(err)) => {
+            tracing::warn!(%address, err = %format!("{err:#}"), "fetching mail failed");
+            (0, Some(format!("{err:#}")))
+        }
+        Err(_) => {
+            tracing::warn!(%address, "fetching mail took too long and was cut short");
+            (0, Some("the provider took too long to answer".to_owned()))
+        }
+    };
+    let went_well = error.is_none();
+    if let Err(err) = store.note_fetch_run(id, fetched, error).await {
+        tracing::warn!(%address, %err, "writing down how a fetch run went failed");
+    }
+    // An address that may send but has not shown it is the owner's gets its code by mail;
+    // a later run finds it in what it brings (docs/fetch.md, security audit 2026-11 M-01).
+    if went_well && unproven {
+        smtp.ask_for_sender_proof(id).await;
+    }
+    // While the mail that was already there is still coming, the next portion follows on
+    // the next tick instead of waiting out the interval. Only after a run that went well: a
+    // provider that is down is not asked every thirty seconds.
+    if backlog
+        && went_well
+        && matches!(store.fetch_account(owner, id).await, Ok(Some(account)) if account.backlog_at.is_some())
+    {
+        let _ = store.fetch_account_due_now(owner, id).await;
     }
 }
 
