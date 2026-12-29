@@ -49,6 +49,10 @@ impl MailChoice {
 
     /// Whether this admin hears about this notice.
     pub(crate) fn wants(self, notice: &AlertNotice) -> bool {
+        // That bots stopped knocking is no news.
+        if notice.event == AlertEvent::Resolved && notice.alert.code == "honeypotActivity" {
+            return false;
+        }
         let level = match notice.event {
             // "Fine again" goes to whoever heard about it at its worst.
             AlertEvent::Resolved => notice.alert.notified_level.unwrap_or(notice.alert.level),
@@ -173,17 +177,13 @@ impl Web {
             })),
             Err(err) => tracing::debug!(%err, "reading send suspensions failed"),
         }
-        // Active while the honeypot saw something in the last 15 minutes; mailed when it starts.
+        // Active until the honeypot was quiet for a day, so a wave of bots is one mail. A bait's
+        // password in use means something leaked: worse, which is mailed in the middle of a wave too.
         match self.store().honeypot_alert(now).await {
             Ok(Some(alert)) => {
+                let level = if alert.bait { AlertLevel::Problem } else { AlertLevel::Warning };
                 let params = json!({ "events": alert.events, "lastAt": alert.last_at, "lastIp": alert.last_ip });
-                found.push(observation(
-                    "honeypot",
-                    "honeypotActivity",
-                    AlertLevel::Warning,
-                    params,
-                    "/admin/security/honeypot",
-                ));
+                found.push(observation("honeypot", "honeypotActivity", level, params, "/admin/security/honeypot"));
             }
             Ok(None) => {}
             Err(err) => tracing::debug!(%err, "reading the honeypot log failed"),
@@ -377,6 +377,9 @@ mod tests {
         assert!(all.wants(&yellow) && all.wants(&red) && all.wants(&fine_after_red));
         assert!(!problems.wants(&yellow) && problems.wants(&red) && problems.wants(&fine_after_red));
         assert!(!none.wants(&red));
+        let mut quiet = notice(AlertEvent::Resolved, AlertLevel::Warning, Some(AlertLevel::Warning));
+        quiet.alert.code = "honeypotActivity".into();
+        assert!(!all.wants(&quiet));
     }
 
     #[test]

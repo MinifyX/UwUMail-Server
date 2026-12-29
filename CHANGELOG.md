@@ -19,6 +19,8 @@ Findings of the audit of 29 December 2026.
 - Gateway: a tunnel client has to show that its address is real before it gets a place, strangers have
   five seconds, and one IPv6 site gets four places.
 - Honeypot: opening a link with a decoy's login in it no longer blocks the network.
+- Honeypot: a wave of bots is one alert mail, not one per visit and another when it is over. A login
+  with a bait's password is a problem and mailed at once.
 - AI assistants: attached pictures are read within limits, one at a time.
 - Downloads: a type with a comma is served as plain bytes.
 - VPN: a setting may not contain a backslash, which could end a line of `.env.vpn` early.

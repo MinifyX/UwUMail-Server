@@ -56,8 +56,11 @@ pub const HONEYPOT_RETENTION_SECS: i64 = 90 * 86_400;
 /// At most this many blocks in the admin overview.
 const BLOCKS_LISTED: i64 = 500;
 const TEXT_MAX: usize = 300;
-/// The alert stays on while something happened this recently.
-const ALERT_SECS: i64 = 15 * 60;
+/// JMAP and DAV logins from one network are logged once in this time.
+const LOGIN_LOG_SECS: i64 = 15 * 60;
+/// The admin alert stays on this long after the last activity. Bots come by every few hours, and a
+/// shorter time made each visit a mail of its own.
+const ALERT_SECS: i64 = 86_400;
 const SESSIONS_PER_NETWORK: usize = 5;
 const SESSIONS_TOTAL: usize = 50;
 const WEB_SESSIONS_PER_NETWORK: usize = 20;
@@ -218,6 +221,8 @@ pub struct HoneypotAlert {
     pub events: i64,
     pub last_at: i64,
     pub last_ip: String,
+    /// Somebody logged in with a bait's password, so wherever it was left lying has been read.
+    pub bait: bool,
 }
 
 /// Cuts `text` to [`TEXT_MAX`] characters without control, direction-changing or invisible characters, so
@@ -400,13 +405,13 @@ impl Store {
         let at = now();
         let mut logins = self.inner.honeypot.logins.lock().expect("honeypot logins poisoned");
         if logins.len() >= LOGINS_REMEMBERED {
-            logins.retain(|_, last| *last > at - ALERT_SECS);
+            logins.retain(|_, last| *last > at - LOGIN_LOG_SECS);
             if logins.len() >= LOGINS_REMEMBERED {
                 logins.clear();
             }
         }
         let last = logins.insert((network, login.to_owned(), protocol.to_owned()), at);
-        last.is_none_or(|last| last <= at - ALERT_SECS)
+        last.is_none_or(|last| last <= at - LOGIN_LOG_SECS)
     }
 
     /// A portal login with a trap's login: a session into the fake mailbox for the webmail, if
@@ -912,11 +917,13 @@ impl Store {
         .await
     }
 
-    /// Something happened in the honeypot in the last 15 minutes before `at`.
+    /// Something happened in the honeypot in the last [`ALERT_SECS`] before `at`.
     pub async fn honeypot_alert(&self, at: i64) -> Result<Option<HoneypotAlert>> {
         self.read(move |conn| {
             Ok(conn.query_row(
-                "SELECT count(*), max(at), (SELECT ip FROM honeypot_events WHERE at > ?1 ORDER BY id DESC LIMIT 1)
+                "SELECT count(*), max(at), (SELECT ip FROM honeypot_events WHERE at > ?1 ORDER BY id DESC LIMIT 1),
+                        EXISTS (SELECT 1 FROM honeypot_events WHERE at > ?1 AND kind = 'login'
+                            AND login IN (SELECT login FROM honeypot_baits))
                      FROM honeypot_events WHERE at > ?1",
                 [at - ALERT_SECS],
                 |row| {
@@ -924,6 +931,7 @@ impl Store {
                         events: row.get(0).unwrap_or_default(),
                         last_at,
                         last_ip: row.get::<_, Option<String>>(2).ok().flatten().unwrap_or_default(),
+                        bait: row.get(3).unwrap_or_default(),
                     }))
                 },
             )?)
@@ -1439,7 +1447,9 @@ mod tests {
         let (bait, password) = store.add_honeypot_bait("backup@example.org", "en").await.unwrap();
         assert!(matches!(login(&store, &bait.login, "wrong-password", "smtp", ATTACKER).await, MailAuth::Denied(_)));
         assert!(store.honeypot_blocks().await.unwrap().is_empty(), "a wrong password blocks nothing");
+        assert!(!store.honeypot_alert(now()).await.unwrap().unwrap().bait, "a wrong password is no leak");
         assert!(matches!(login(&store, &bait.login, &password, "smtp", ATTACKER).await, MailAuth::Decoy(_)));
+        assert!(store.honeypot_alert(now()).await.unwrap().unwrap().bait);
 
         assert!(!store.honeypot_link_opened("00", ATTACKER, "curl").await.unwrap());
         let token: String = store
