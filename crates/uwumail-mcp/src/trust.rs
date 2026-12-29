@@ -73,7 +73,7 @@ pub fn headers(raw: &[u8]) -> Vec<(String, String)> {
 
 /// Whether a message's text quotes or forwards another.
 fn quotes_text(raw: &[u8]) -> bool {
-    mail_parser::MessageParser::default().parse(raw).and_then(|m| m.body_text(0).map(|t| t.into_owned())).is_some_and(
+    uwumail_store::mime_limits::parse_message(raw).and_then(|m| m.body_text(0).map(|t| t.into_owned())).is_some_and(
         |text| text.lines().any(|line| line.starts_with('>')) || text.contains(crate::tools::mail::FORWARDED),
     )
 }

@@ -554,6 +554,32 @@ async fn secret_single_instances_stay_hidden_from_others() {
     assert_eq!(server.call(MINI, "CalendarEvent/query", window).await["ids"], json!([&id, &other]));
 }
 
+/// A CalDAV client can keep one instance of a public series private: others see no more of it than
+/// over CalDAV (audit 2026-12-29).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_private_instance_of_a_public_series_stays_private() {
+    let server = server().await;
+    let rights = json!({ "mayReadItems": true, "mayWriteAll": true, "mayWriteOwn": true, "mayUpdatePrivate": true, "mayRSVP": true });
+    server.share_with_nyu(rights).await;
+    let series = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//DE\r\nBEGIN:VEVENT\r\n\
+        UID:serie@example.org\r\nDTSTAMP:20260901T080000Z\r\nDTSTART;TZID=Europe/Berlin:20261027T100000\r\n\
+        DURATION:PT1H\r\nRRULE:FREQ=WEEKLY;COUNT=4\r\nSUMMARY:Offen\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\n\
+        UID:serie@example.org\r\nDTSTAMP:20260901T080000Z\r\nRECURRENCE-ID;TZID=Europe/Berlin:20261103T100000\r\n\
+        DTSTART;TZID=Europe/Berlin:20261103T100000\r\nDURATION:PT1H\r\nSUMMARY:Geheimnis\r\nCLASS:PRIVATE\r\n\
+        END:VEVENT\r\nEND:VCALENDAR\r\n";
+    let put = server.send(MINI, "PUT", &format!("/dav/calendars/{MINI}/personal/serie.ics"), &[], series.into()).await;
+    assert_eq!(put.status, StatusCode::CREATED, "{}", put.body);
+    let found = server.call(MINI, "CalendarEvent/query", json!({ "filter": { "uid": "serie@example.org" } })).await;
+    let id = found["ids"][0].as_str().unwrap_or_else(|| panic!("{found}")).to_owned();
+    let instance = format!("{id}_20261103T100000");
+    let got = server.call(NYU, "CalendarEvent/get", json!({ "ids": [&id, &instance] })).await;
+    assert!(!got.to_string().contains("Geheimnis"), "{got}");
+    let search = json!({ "filter": { "text": "Geheimnis", "after": "2026-10-01T00:00:00", "before": "2026-12-01T00:00:00" }, "expandRecurrences": true });
+    assert_eq!(server.call(NYU, "CalendarEvent/query", search).await["ids"], json!([]));
+    let own = server.call(MINI, "CalendarEvent/get", json!({ "ids": [&instance] })).await;
+    assert!(own.to_string().contains("Geheimnis"), "{own}");
+}
+
 fn at(calendar: &str, title: &str, start: &str, extra: Value) -> Value {
     let mut event = timed(calendar, title);
     event["start"] = json!(start);

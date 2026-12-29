@@ -51,7 +51,8 @@ other mail the server writes to its people:
 - when it is new,
 - when it gets worse (yellow turns red),
 - once a day while it stays red, until an admin clicks *Got it*,
-- and once more when it is fine again.
+- and once more when it is fine again (not for the honeypot: that bots stopped
+  is no news).
 
 An alert only counts as fine when it has not been seen for 15 minutes, so a
 value wobbling around a limit does not write a mail each time. Everything one

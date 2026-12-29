@@ -204,6 +204,10 @@ async fn shared_owner(jmap: &Jmap, me: i64, account: &str) -> Option<Vec<i64>> {
 /// (which `<script src>` loads whatever the Content-Disposition says, past the webmail's
 /// `script-src 'self'`), a style sheet, HTML, SVG and other XML.
 fn is_active_type(content_type: &str) -> bool {
+    // Browsers split at commas and take the last type (`text/plain;,text/javascript`).
+    if content_type.contains(',') {
+        return true;
+    }
     let essence = content_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
     ["javascript", "ecmascript", "jscript", "livescript", "html", "xml", "xsl", "css", "wasm"]
         .iter()

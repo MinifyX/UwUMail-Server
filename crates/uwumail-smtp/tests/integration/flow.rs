@@ -624,6 +624,12 @@ impl RawSession {
         self.read_reply().await
     }
 
+    /// Whether the server closed the connection, waiting a moment for it.
+    async fn closed(&mut self) -> bool {
+        let mut rest = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), self.reader.read_to_end(&mut rest)).await.is_ok()
+    }
+
     /// One BDAT chunk (RFC 3030) with exactly `data`.
     async fn bdat(&mut self, data: &[u8], last: bool) -> String {
         let last = if last { " LAST" } else { "" };
@@ -798,6 +804,72 @@ async fn forwarded_mail_uses_srs_and_bounces_find_the_original_sender() {
 
     let bounces = sender.wait_for_inbox("news@sender.test", 1).await;
     assert_eq!(bounces[0].subject, "Undelivered Mail Returned to Sender");
+}
+
+/// A lone CR leaves this server as a line end, so the checks have to read it as one: hidden behind
+/// one, somebody else's From would go out under our signature (audit 2026-12-29).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lone_cr_hides_no_header_from_the_checks() {
+    let a = start("a.test", &["mini", "ami"], &[]).await;
+    let account = a.smtp.store().account("mini@a.test").await.unwrap().unwrap();
+    let submit = async |raw: &str| {
+        a.smtp
+            .submit(uwumail_smtp::Submission {
+                account: account.clone(),
+                mail_from: "mini@a.test".into(),
+                recipients: vec![uwumail_smtp::SubmissionRecipient::new("ami@a.test")],
+                raw: raw.as_bytes().to_vec(),
+                env_id: None,
+                trace: None,
+            })
+            .await
+    };
+    let hidden = submit("X-Note: a\rFrom: ami@a.test\r\rText\r\nFrom: mini@a.test\r\nSubject: x\r\n\r\nrest\r\n").await;
+    assert!(matches!(hidden, Err(uwumail_smtp::SubmitError::ForbiddenFrom(_))), "{hidden:?}");
+    let two = submit("X-Note: a\rFrom: ami@a.test\r\nFrom: mini@a.test\r\nSubject: x\r\n\r\nrest\r\n").await;
+    assert!(two.is_err(), "{two:?}");
+    submit("From: mini@a.test\r\nSubject: x\r\n\r\none\rtwo\r\n").await.unwrap();
+    assert_eq!(a.wait_for_inbox("ami@a.test", 1).await.len(), 1);
+}
+
+/// The same on mail that only passes through: it stays in the mailbox instead of being forwarded.
+#[tokio::test(flavor = "multi_thread")]
+async fn mail_with_a_lone_cr_in_its_headers_is_not_forwarded_elsewhere() {
+    let unreachable = SocketAddr::from(([127, 0, 0, 1], 9));
+    let a = start("a.test", &["leni"], &[("c.test", unreachable)]).await;
+    for name in ["client.sender.test", "sender.test", "_dmarc.sender.test"] {
+        a.smtp.dns_cache().pin_no_txt(name);
+    }
+    let store = a.smtp.store();
+    let leni = store.account("leni@a.test").await.unwrap().unwrap();
+    let (_, token) = store.add_forward_target(leni.id, "oma@c.test", true).await.unwrap();
+    store.confirm_forward_link(&token.unwrap()).await.unwrap();
+    store.set_forward_keep_copy(leni.id, false).await.unwrap();
+    let mut session = RawSession::connect(a.mx).await;
+    assert!(session.command("EHLO client.sender.test").await.starts_with("250"));
+    assert!(session.command("MAIL FROM:<news@sender.test>").await.starts_with("250"));
+    assert!(session.command("RCPT TO:<leni@a.test>").await.starts_with("250"));
+    assert!(session.command("DATA").await.starts_with("354"));
+    let raw = "X-Note: a\rFrom: chef@a.test\r\rText\r\nFrom: news@sender.test\r\nSubject: Hallo\r\n\r\nrest\r\n.";
+    let reply = session.command(raw).await;
+    assert!(reply.starts_with("250"), "{reply}");
+    assert_eq!(a.wait_for_inbox("leni@a.test", 1).await.len(), 1, "it stays, although she keeps no copies");
+    assert!(store.queue_entries().await.unwrap().is_empty());
+}
+
+/// After too many mistakes the connection really ends, whichever commands they were.
+#[tokio::test(flavor = "multi_thread")]
+async fn guessing_addresses_ends_the_session() {
+    let a = start("a.test", &["leni"], &[]).await;
+    let mut session = RawSession::connect(a.mx).await;
+    assert!(session.command("EHLO client.sender.test").await.starts_with("250"));
+    assert!(session.command("MAIL FROM:<news@sender.test>").await.starts_with("250"));
+    let mut last = String::new();
+    for n in 0..10 {
+        last = session.command(&format!("RCPT TO:<guess{n}@a.test>")).await;
+    }
+    assert!(last.starts_with("421"), "{last}");
+    assert!(session.closed().await, "the server hangs up");
 }
 
 /// Sent on from here, a message passes SPF for our domain: a forged From of our own domain that

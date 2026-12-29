@@ -111,10 +111,25 @@ async fn answer(fake: Router, request: Request) -> Response {
     }
 }
 
+/// Whether another site, or a link somebody opened, made the browser send this request. Such a link
+/// can carry a login of its own (`https://admin:x@…`): the trap is for programs that try logins, and
+/// opening a link must not lock a household out.
+fn sent_by_a_link(headers: &HeaderMap) -> bool {
+    let is = |name: &str, value: &str| {
+        headers.get(name).is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(value.as_bytes()))
+    };
+    is("sec-fetch-mode", "navigate") || is("sec-fetch-site", "cross-site")
+}
+
 async fn switch(State(honeypot): State<Arc<Honeypot>>, request: Request, next: Next) -> Response {
     let client = request.extensions().get::<ClientInfo>().copied().unwrap_or_default();
     let login = match basic_login(request.headers()) {
         Some(login) => match honeypot.store.is_honeypot_login(&login).await {
+            // Answered like a wrong password, in the same time, and nobody is blocked for it.
+            Ok(true) if sent_by_a_link(request.headers()) => {
+                honeypot.store.honeypot_refuse().await;
+                return uwumail_jmap::auth::AuthError::Invalid.into_response();
+            }
             Ok(true) => login,
             Ok(false) => return next.run(request).await,
             Err(err) => {
@@ -297,8 +312,16 @@ mod tests {
             call(&app, Request::get("/jmap/session").header(header::AUTHORIZATION, &real), Body::empty()).await;
         assert_eq!(status, StatusCode::OK);
 
-        // The decoy takes any password and shows a mailbox full of mail.
+        // A link with a decoy's login in it springs no trap (audit 2026-12-29).
         let decoy = basic("admin@example.org", "hunter2");
+        for (name, value) in [("sec-fetch-mode", "navigate"), ("sec-fetch-site", "cross-site")] {
+            let request = Request::get("/jmap/session").header(header::AUTHORIZATION, &decoy).header(name, value);
+            assert_eq!(call(&app, request, Body::empty()).await.0, StatusCode::UNAUTHORIZED, "{name}");
+        }
+        let request = Request::get("/jmap/session").header(header::AUTHORIZATION, &real);
+        assert_eq!(call(&app, request, Body::empty()).await.0, StatusCode::OK, "nobody is locked out");
+
+        // The decoy takes any password and shows a mailbox full of mail.
         let (status, session, _) =
             call(&app, Request::get("/jmap/session").header(header::AUTHORIZATION, &decoy), Body::empty()).await;
         assert_eq!(status, StatusCode::OK, "{session}");

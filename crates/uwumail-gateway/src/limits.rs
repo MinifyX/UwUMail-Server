@@ -72,12 +72,13 @@ impl Drop for Admission {
 
 /// Tunnel handshakes of peers that have not shown yet to be the paired server. Anyone can start
 /// one, and each costs a TLS handshake and a task waiting for its hello: a few at once in all, two
-/// at once and twenty a minute per network (security-audit-0.16.0 GW-5). The paired server's own
+/// at once and twenty a minute per network (security-audit-0.16.0 GW-5), and four per IPv6 site. The paired server's own
 /// address never waits for them.
 pub(crate) struct Handshakes {
     state: Mutex<HandshakeState>,
     max_total: usize,
     max_per_network: usize,
+    max_per_site: usize,
     per_minute: u32,
 }
 
@@ -92,24 +93,30 @@ struct HandshakeState {
 pub(crate) struct HandshakeSlot {
     handshakes: Arc<Handshakes>,
     network: IpAddr,
+    site: Option<IpAddr>,
 }
 
 const HANDSHAKE_WINDOW: Duration = Duration::from_secs(60);
 
 impl Handshakes {
-    pub fn new(max_total: usize, max_per_network: usize, per_minute: u32) -> Arc<Handshakes> {
+    pub fn new(max_total: usize, max_per_network: usize, max_per_site: usize, per_minute: u32) -> Arc<Handshakes> {
         Arc::new(Handshakes {
             state: Mutex::new(HandshakeState::default()),
             max_total: max_total.max(1),
             max_per_network: max_per_network.max(1),
+            max_per_site: max_per_site.max(1),
             per_minute: per_minute.max(1),
         })
     }
 
     pub fn begin(self: &Arc<Self>, ip: IpAddr) -> Option<HandshakeSlot> {
-        let network = network_of(ip);
+        let (network, site) = (network_of(ip), site_of(ip));
         let mut state = self.state.lock().expect("handshakes poisoned");
         if state.total >= self.max_total || state.pending.get(&network).copied().unwrap_or(0) >= self.max_per_network {
+            return None;
+        }
+        // One IPv6 site has 65,536 networks, enough for every place there is.
+        if site.is_some_and(|site| state.pending.get(&site).copied().unwrap_or(0) >= self.max_per_site) {
             return None;
         }
         if state.started.len() > 10_000 {
@@ -124,8 +131,10 @@ impl Handshakes {
         }
         started.0 += 1;
         state.total += 1;
-        *state.pending.entry(network).or_default() += 1;
-        Some(HandshakeSlot { handshakes: self.clone(), network })
+        for key in std::iter::once(network).chain(site) {
+            *state.pending.entry(key).or_default() += 1;
+        }
+        Some(HandshakeSlot { handshakes: self.clone(), network, site })
     }
 }
 
@@ -133,10 +142,12 @@ impl Drop for HandshakeSlot {
     fn drop(&mut self) {
         let mut state = self.handshakes.state.lock().expect("handshakes poisoned");
         state.total -= 1;
-        if let Some(count) = state.pending.get_mut(&self.network) {
-            *count -= 1;
-            if *count == 0 {
-                state.pending.remove(&self.network);
+        for key in std::iter::once(self.network).chain(self.site) {
+            if let Some(count) = state.pending.get_mut(&key) {
+                *count -= 1;
+                if *count == 0 {
+                    state.pending.remove(&key);
+                }
             }
         }
     }
@@ -182,7 +193,7 @@ mod tests {
 
     #[test]
     fn strangers_get_a_few_handshakes() {
-        let handshakes = Handshakes::new(3, 2, 4);
+        let handshakes = Handshakes::new(3, 2, 2, 4);
         let a: IpAddr = "192.0.2.1".parse().unwrap();
         let first = handshakes.begin(a).unwrap();
         let second = handshakes.begin(a).unwrap();
@@ -195,6 +206,17 @@ mod tests {
         drop((third, fourth));
         assert!(handshakes.begin(a).is_none(), "four a minute per network");
         assert!(handshakes.begin("192.0.2.2".parse().unwrap()).is_some(), "others still get theirs");
+    }
+
+    #[test]
+    fn one_ipv6_site_gets_a_few_handshakes() {
+        let handshakes = Handshakes::new(16, 2, 4, 20);
+        let held: Vec<_> =
+            (0..8u16).filter_map(|net| handshakes.begin(format!("2001:db8:0:{net:x}::1").parse().unwrap())).collect();
+        assert_eq!(held.len(), 4);
+        assert!(handshakes.begin("2001:db8:1::1".parse().unwrap()).is_some(), "another site still gets in");
+        drop(held);
+        assert!(handshakes.state.lock().unwrap().pending.is_empty(), "every place is given back");
     }
 
     #[test]

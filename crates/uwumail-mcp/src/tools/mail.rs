@@ -863,7 +863,7 @@ pub(crate) async fn part_bytes(call: &mut Call<'_>, email: i64, part: &str) -> R
     let index: u32 = part.parse().map_err(|_| ToolError::not_found("The attachment"))?;
     let raw = call.store().blob(&record.blob).await?;
     let message =
-        mail_parser::MessageParser::default().parse(&raw).ok_or_else(|| ToolError::not_found("The attachment"))?;
+        uwumail_store::mime_limits::parse_message(&raw).ok_or_else(|| ToolError::not_found("The attachment"))?;
     // Only parts that are attachments, never the body or the whole message.
     if !message.attachments.contains(&index) {
         return Err(ToolError::not_found("The attachment"));
@@ -963,9 +963,19 @@ async fn get_attachment(call: &mut Call<'_>, args: &Value) -> ToolResult {
             .ids(ids))
         }
         "image" => {
-            let (data, mime) = picture(&bytes, call.policy.image_pixels, call.policy.image_bytes).ok_or_else(|| {
-                ToolError::invalid("as", "this attachment is not a picture this server can show; use as=file")
-            })?;
+            let (pixels, max_bytes) = (call.policy.image_pixels, call.policy.image_bytes);
+            let refused =
+                || ToolError::invalid("as", "this attachment is not a picture this server can show; use as=file");
+            // One may take a few hundred MB while it is read: one at a time, and never on the runtime.
+            let permit = DECODING.acquire().await.map_err(|_| refused())?;
+            let (data, mime) = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                picture(&bytes, pixels, max_bytes)
+            })
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(refused)?;
             let mut output = Output::new(
                 call.fence(&format!("Picture: {file_name}"), &attrs),
                 json!({ "name": file_name, "type": mime, "size": data.len(), "trust": trust.to_json() }),
@@ -982,9 +992,27 @@ async fn get_attachment(call: &mut Call<'_>, args: &Value) -> ToolResult {
     }
 }
 
+/// Pictures decoded at once, for the whole server.
+static DECODING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+/// The largest width and height a picture may have, and the memory its decoder may take, as for
+/// profile pictures.
+const MAX_DIMENSION: u32 = uwumail_smtp::profile_pictures::MAX_DIMENSION;
+const MAX_DECODER_BYTES: u64 = MAX_DIMENSION as u64 * MAX_DIMENSION as u64 * 4;
+
+/// Decodes a stranger's picture within limits: a small file can claim to be a gigantic picture.
+fn decode(bytes: &[u8]) -> Option<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DIMENSION);
+    limits.max_image_height = Some(MAX_DIMENSION);
+    limits.max_alloc = Some(MAX_DECODER_BYTES);
+    reader.limits(limits);
+    reader.decode().ok()
+}
+
 /// A picture scaled down to `pixels` on the longer side and written as JPEG within `max_bytes`.
 fn picture(bytes: &[u8], pixels: u32, max_bytes: u32) -> Option<(Vec<u8>, &'static str)> {
-    let image = image::load_from_memory(bytes).ok()?;
+    let image = decode(bytes)?;
     let mut side = pixels.max(64);
     let mut quality = 85u8;
     for _ in 0..8 {

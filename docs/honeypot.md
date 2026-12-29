@@ -120,8 +120,9 @@ always shows the same harmless page, whether the token exists or not.
 
 - Every step is logged: logins, IMAP commands, JMAP methods, DAV requests,
   sending attempts, opened links, blocks.
-- An admin alert (`honeypot`, warning) while there was activity in the last 15
-  minutes; it is mailed when it starts.
+- An admin alert (`honeypot`, warning) until there was no activity for a day; it
+  is mailed when it starts, not when it ends. A login with a bait's password makes it a
+  problem, mailed at once: whatever the bait was left in has been read.
 - The first honeypot login blocks the network for real accounts for 30 days on
   every login path (portal, IMAP, SMTP, JMAP, DAV, ManageSieve, MCP) and for
   new OAuth tokens and app passwords (revoking a token still works). Private, loopback, link-local and CGNAT

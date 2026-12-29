@@ -84,6 +84,13 @@ pub fn header_block_fault(raw: &[u8]) -> Option<&'static str> {
     None
 }
 
+/// Whether the header block holds a CR without its LF. Sending turns it into a line end, so the
+/// next server would read other headers than the ones checked here.
+pub fn has_lone_cr(raw: &[u8]) -> bool {
+    let block = header_block(raw);
+    memchr::memchr_iter(b'\r', block).any(|at| block.get(at + 1) != Some(&b'\n'))
+}
+
 pub fn first_value(raw: &[u8], name: &str) -> Option<String> {
     split(raw).0.iter().find(|h| h.name.eq_ignore_ascii_case(name)).map(RawHeader::value)
 }
@@ -525,5 +532,7 @@ Authentication-Results: mx.example.org; spf=pass\r\nSubject: Hi\r\n\r\nbody\r\n"
     fn normalizes_line_endings() {
         assert_eq!(normalize_line_endings(b"a\nb\r\nc\n"), b"a\r\nb\r\nc\r\n");
         assert_eq!(crlf_only(b"a\nb\r\nc\rd\r"), b"a\r\nb\r\nc\r\nd\r\n");
+        assert!(has_lone_cr(b"X: a\rFrom: b\r\n\r\nText"));
+        assert!(!has_lone_cr(b"X: a\r\nFrom: b\r\n\r\nText\rmore"), "the body does not matter");
     }
 }

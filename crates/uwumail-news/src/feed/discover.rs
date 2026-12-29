@@ -25,6 +25,9 @@ const GUESSES: [&str; 7] = ["/feed", "/rss", "/feed.xml", "/rss.xml", "/atom.xml
 /// Feeds a page may offer to choose from at most; each costs a request.
 pub const MAX_FOUND: usize = 8;
 
+/// `<link>` tags of a page that are looked at; real pages have a few dozen.
+const MAX_LINK_TAGS: usize = 500;
+
 /// Finds the feed behind `input`: a feed URL, a page URL, or a bare host
 /// ("news.example" becomes "https://news.example"). The first of [`discover_all`].
 pub async fn discover(fetcher: &Fetcher, input: &str) -> Result<Found> {
@@ -53,7 +56,7 @@ async fn search(fetcher: &Fetcher, input: &str) -> Result<Vec<Found>> {
         return Ok(vec![Found { url: answer.url, feed, validators: answer.validators }]);
     }
     let mut found: Vec<Found> = Vec::new();
-    for candidate in links_in_page(&answer).into_iter().take(MAX_FOUND) {
+    for candidate in links_in_page(&answer) {
         if let Some(feed) = feed_at(fetcher, &candidate).await
             && !found.iter().any(|f| f.url == feed.url)
         {
@@ -100,14 +103,19 @@ pub fn normalise(input: &str) -> Result<String> {
     Ok(url.to_string())
 }
 
-/// Feeds an HTML page announces in its `<head>`, resolved against the page.
+/// Feeds an HTML page announces in its `<head>`, resolved against the page, at most [`MAX_FOUND`].
 pub fn links_in_page(answer: &Answer) -> Vec<String> {
     let html = String::from_utf8_lossy(&answer.body);
     let base = url::Url::parse(&answer.url).ok();
     let lower = html.to_ascii_lowercase();
     let mut found = Vec::new();
     let mut from = 0;
+    let mut tags = 0;
     while let Some(at) = lower[from..].find("<link") {
+        tags += 1;
+        if tags > MAX_LINK_TAGS || found.len() >= MAX_FOUND {
+            break;
+        }
         let start = from + at;
         let end = lower[start..].find('>').map_or(lower.len(), |e| start + e);
         from = end;
@@ -132,4 +140,25 @@ pub fn links_in_page(answer: &Answer) -> Vec<String> {
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_of_nothing_but_links_costs_no_time() {
+        let link = |n: usize| format!("<link rel=alternate type=application/rss+xml href=/{n}>");
+        let page = |body: String| Answer {
+            url: "https://news.example/".into(),
+            content_type: "text/html".into(),
+            body: body.into_bytes(),
+            validators: Validators::default(),
+            timing: Default::default(),
+        };
+        let started = std::time::Instant::now();
+        assert_eq!(links_in_page(&page((0..80_000).map(link).collect())).len(), MAX_FOUND);
+        assert_eq!(links_in_page(&page("<link rel=icon>".repeat(300_000) + &link(1))).len(), 0);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
 }

@@ -390,6 +390,8 @@ async fn downloads_never_come_as_scripts_or_pages() {
         ("?accept=text/html", "application/octet-stream"),
         ("?accept=image/svg%2Bxml", "application/octet-stream"),
         ("?accept=text/css", "application/octet-stream"),
+        ("?accept=text/plain;%2Ctext/javascript", "application/octet-stream"),
+        ("?accept=text/plain;a=b,%20text/javascript", "application/octet-stream"),
         ("?accept=text/plain", "text/plain"),
         ("?accept=image/png", "image/png"),
     ] {

@@ -98,11 +98,9 @@ fn not_found(err: &russh_sftp::client::error::Error) -> bool {
 
 impl Sftp {
     pub async fn connect(target: &SftpTarget) -> Result<Sftp, Error> {
-        let config = client::Config {
-            inactivity_timeout: Some(Duration::from_secs(300)),
-            keepalive_interval: Some(Duration::from_secs(30)),
-            ..Default::default()
-        };
+        let mut config = client::Config::default();
+        config.inactivity_timeout = Some(Duration::from_secs(300));
+        config.keepalive_interval = Some(Duration::from_secs(30));
         let seen = Arc::new(Mutex::new(None));
         let check = HostKeyCheck { expected: target.host_key.clone(), seen: seen.clone() };
         let connecting = client::connect(Arc::new(config), (target.host.as_str(), target.port), check);

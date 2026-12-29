@@ -186,8 +186,8 @@ impl VpnConfig {
         let provider = self.provider().ok_or_else(|| "choose a VPN provider".to_owned())?;
         let custom = provider.id == "custom";
         for (name, value) in self.values() {
-            if value.len() > VALUE_MAX || value.contains('\'') || value.chars().any(char::is_control) {
-                return Err(format!("{name} may not contain quotes or line breaks"));
+            if value.len() > VALUE_MAX || value.contains(['\'', '\\']) || value.chars().any(char::is_control) {
+                return Err(format!("{name} may not contain quotes, backslashes or line breaks"));
             }
         }
         match self.kind {
@@ -496,6 +496,8 @@ mod tests {
         assert!(pia.check().unwrap_err().contains("OpenVPN"));
         let quote = VpnConfig { countries: "x'\nFOO=1".into(), ..nord() };
         assert!(quote.check().is_err(), "nothing that could end a value in .env.vpn");
+        let backslash = VpnConfig { countries: "x\\".into(), ..nord() };
+        assert!(backslash.check().is_err(), "Compose reads \\' as a quote that goes on");
         let custom = VpnConfig { provider: "custom".into(), wireguard_addresses: "10.64.0.2/32".into(), ..nord() };
         assert!(custom.check().unwrap_err().contains("IP address"));
         let custom = VpnConfig {

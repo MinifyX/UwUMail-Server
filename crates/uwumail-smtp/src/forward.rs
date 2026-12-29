@@ -189,6 +189,12 @@ pub(crate) async fn send(
         }
     }
 
+    // A lone CR in the headers becomes a line end on the way out: the next server would read a From
+    // the checks here never saw, on mail that passes SPF for us. It stays here instead.
+    if !remote.is_empty() && headers::has_lone_cr(message) {
+        tracing::warn!(forwarder = %forwarder.name, "not forwarding to other servers: broken line ends in the headers");
+        return outcome(reached, failed);
+    }
     if !remote.is_empty() {
         let our_domain = forwarder.name.rsplit_once('@').map(|(_, domain)| domain).unwrap_or(&ctx.hostname);
         // Sent on from here, the message passes SPF for the return path's domain. A From that did

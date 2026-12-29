@@ -431,7 +431,7 @@ vpn_env_lines() {
       echo "$key is not text" >&2
       return 1
     }
-    if [ "${#value}" -gt 1024 ] || [[ "$value" == *"'"* ]] || [[ "$value" =~ [[:cntrl:]] ]]; then
+    if [ "${#value}" -gt 1024 ] || [[ "$value" == *[\'\\]* ]] || [[ "$value" =~ [[:cntrl:]] ]]; then
       echo "$key has a value this helper does not pass on" >&2
       return 1
     fi
